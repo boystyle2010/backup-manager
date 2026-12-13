@@ -12,6 +12,7 @@
 [![Rclone Powered](https://img.shields.io/badge/Cloud%20Sync-Rclone-38bdf8?logo=icloud&logoColor=white)](https://rclone.org/)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--CBC-10b981)](https://www.openssl.org/)
 [![Changelog](https://img.shields.io/badge/Changelog-Auto%20Updated-f59e0b)](./CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 </div>
 
@@ -205,6 +206,7 @@ casaos-backup-manager/
 │   ├── login.html            # Sign-in / first-run setup
 │   ├── package.json          # Tailwind v4 build + vendored Alpine.js & Plus Jakarta Sans
 │   └── static/{css,js}/      # glass.css tokens, page logic, i18n (EN/VI), icon sprite
+├── LICENSE                   # MIT
 ├── docs/API.md               # HTTP API contract shared by the UI and any backend
 ├── icon.svg / icon.png       # App icon (512x512, Home OS style)
 ├── Dockerfile                # Container build instructions
@@ -213,3 +215,11 @@ casaos-backup-manager/
 ├── CHANGELOG.md              # Automated release & dependency history
 └── README.md                 # Project documentation
 ```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE) — free to use, modify and distribute, provided the copyright notice is kept. The software is provided "as is", without warranty.
+
+Copyright (c) 2026 boystyle2010. The app icon is original work by the author. Third-party components (Python packages, Alpine.js, Tailwind CSS, Plus Jakarta Sans, Rclone) keep their own licenses.
