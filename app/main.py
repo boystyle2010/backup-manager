@@ -33,9 +33,9 @@ from history import History
 
 APP_VERSION = os.getenv("APP_VERSION", "dev")
 # Kiểm tra bản mới: chỉ đọc GitHub Release công khai của repo này (UPDATE_CHECK=0 để tắt)
-UPDATE_REPO = "boystyle2010/casaos-backup-manager"
+UPDATE_REPO = "boystyle2010/backup-manager"
 UPDATE_CHECK = os.getenv("UPDATE_CHECK", "1") not in ("0", "false", "no")
-app = FastAPI(title="CasaOS Backup Manager", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Backup Manager", docs_url=None, redoc_url=None, openapi_url=None)
 
 # Frontend = static files only (web/ in the repo, built into WEB_ROOT). The backend only speaks JSON,
 # so a future Go server can serve the very same build output with embed.FS.
@@ -47,7 +47,9 @@ SETTINGS_FILE = BACKUP_ROOT / "settings.json"
 CLOUD_INDEX_CACHE = BACKUP_ROOT / "cloud_index_cache.json"
 LAST_REPORT_FILE = BACKUP_ROOT / "last_run_report.json"
 RCLONE_CONFIG_PATH = Path(os.getenv("RCLONE_CONFIG", "/root/.config/rclone/rclone.conf"))
-SELF_CONTAINER = os.getenv("SELF_CONTAINER_NAME", "casaos-backup-manager")
+SELF_CONTAINER = os.getenv("SELF_CONTAINER_NAME", "backup-manager")
+# The container was called "casaos-backup-manager" before the rename: never list ourselves under either name
+SELF_NAMES = {SELF_CONTAINER, "backup-manager", "casaos-backup-manager"}
 APPS_CONFIG_FILE = BACKUP_ROOT / "apps_config.json"
 VERIFY_REPORT_FILE = BACKUP_ROOT / "verify_report.json"
 HISTORY = History(BACKUP_ROOT / "history.json")
@@ -584,7 +586,7 @@ def discover_containers(merged_backups=None):
     result = []
     for c in containers:
         name = c.name.lstrip("/")
-        if name == SELF_CONTAINER:
+        if name in SELF_NAMES:
             continue
         attrs = c.attrs
         mounts = attrs.get("Mounts", [])

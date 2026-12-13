@@ -1,9 +1,9 @@
-name: casaos-backup-manager
+name: backup-manager
 services:
   backup-manager:
-    image: ghcr.io/boystyle2010/casaos-backup-manager:latest
-    container_name: casaos-backup-manager
-    hostname: casaos-backup-manager
+    image: ghcr.io/boystyle2010/backup-manager:latest
+    container_name: backup-manager
+    hostname: backup-manager
     restart: unless-stopped
     environment:
       BACKUP_ROOT: /DATA/Backups
@@ -38,15 +38,15 @@ services:
         source: /var/lib/docker/volumes
         target: /var/lib/docker/volumes
       - type: bind
-        source: /DATA/AppData/casaos-backup-manager/config
+        source: /DATA/AppData/backup-manager/config
         target: /root/.config/rclone
     labels:
-      icon: https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png
+      icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
     x-casaos:
       author: boystyle2010
       category: Utilities
       hostname: ""
-      icon: https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png
+      icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
       index: /
       port_map: "8095"
       scheme: http
@@ -56,13 +56,13 @@ services:
 
 networks:
   default:
-    name: casaos-backup-manager_default
+    name: backup-manager_default
 
 x-casaos:
   author: boystyle2010
   category: self
   hostname: ""
-  icon: https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png
+  icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
   index: /
   is_uncontrolled: false
   port_map: "8095"

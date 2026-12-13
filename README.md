@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png" alt="CasaOS Backup Manager Pro Logo" width="130" height="130" />
+<img src="https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png" alt="Backup Manager Pro Logo" width="130" height="130" />
 
-# CasaOS Backup Manager Pro
+# Backup Manager Pro
 
 **Self-Contained Backup, Disaster Recovery & Cloud Sync Engine for CasaOS, Portainer & Docker Homelabs**
 
-[![Auto Update Base & Publish Docker Image](https://github.com/boystyle2010/casaos-backup-manager/actions/workflows/auto-update-base.yml/badge.svg)](https://github.com/boystyle2010/casaos-backup-manager/actions/workflows/auto-update-base.yml)
-[![GHCR Image](https://img.shields.io/badge/GHCR-ghcr.io%2Fboystyle2010%2Fcasaos--backup--manager-2496ED?logo=docker&logoColor=white)](https://github.com/boystyle2010/casaos-backup-manager/pkgs/container/casaos-backup-manager)
+[![Auto Update Base & Publish Docker Image](https://github.com/boystyle2010/backup-manager/actions/workflows/auto-update-base.yml/badge.svg)](https://github.com/boystyle2010/backup-manager/actions/workflows/auto-update-base.yml)
+[![GHCR Image](https://img.shields.io/badge/GHCR-ghcr.io%2Fboystyle2010%2Fbackup--manager-2496ED?logo=docker&logoColor=white)](https://github.com/boystyle2010/backup-manager/pkgs/container/backup-manager)
 [![Python Base](https://img.shields.io/badge/Python-3.12%2B%20Slim-3776AB?logo=python&logoColor=white)](https://hub.docker.com/_/python)
 [![Rclone Powered](https://img.shields.io/badge/Cloud%20Sync-Rclone-38bdf8?logo=icloud&logoColor=white)](https://rclone.org/)
 [![Encryption](https://img.shields.io/badge/Security-AES--256--CBC-10b981)](https://www.openssl.org/)
@@ -20,7 +20,7 @@
 
 ## Overview
 
-**CasaOS Backup Manager Pro** is a lightweight, self-contained container backup and disaster recovery solution purpose-built for **CasaOS**, **Portainer**, and **Linux Docker Homelabs**. Its **Liquid Glass UI** matches the rest of the ecosystem (**Home OS**, **AppManager Pro**, **OmniDrive Pro**): same tokens, iOS-style Settings, bottom sheets on the phone, and it follows the Home OS theme, accent and language when opened inside Home OS.
+**Backup Manager Pro** is a lightweight, self-contained container backup and disaster recovery solution purpose-built for **CasaOS**, **Portainer**, and **Linux Docker Homelabs**. Its **Liquid Glass UI** matches the rest of the ecosystem (**Home OS**, **AppManager Pro**, **OmniDrive Pro**): same tokens, iOS-style Settings, bottom sheets on the phone, and it follows the Home OS theme, accent and language when opened inside Home OS.
 
 It automatically discovers running and stopped containers, extracts full container specifications (`container_spec.json` including networks, environment variables, port bindings, and volumes), compresses persistent `AppData` directories safely while containers are live, verifies integrity via `SHA-256`, optionally encrypts archives with `AES-256-CBC`, and syncs snapshots to your cloud storage via **Rclone**.
 
@@ -49,19 +49,19 @@ It automatically discovers running and stopped containers, extracts full contain
 
 ## Quick Installation
 
-You can deploy **CasaOS Backup Manager Pro** directly via **CasaOS Custom Install (Import Docker Compose)**, **Portainer Stacks**, or standard **Docker Compose CLI**.
+You can deploy **Backup Manager Pro** directly via **CasaOS Custom Install (Import Docker Compose)**, **Portainer Stacks**, or standard **Docker Compose CLI**.
 
 ### Option 1: Docker Compose / CasaOS / Portainer Stack (Recommended)
 
 Use the pre-built image from GitHub Container Registry (`ghcr.io`):
 
 ```yaml
-name: casaos-backup-manager
+name: backup-manager
 services:
   backup-manager:
-    image: ghcr.io/boystyle2010/casaos-backup-manager:latest
-    container_name: casaos-backup-manager
-    hostname: casaos-backup-manager
+    image: ghcr.io/boystyle2010/backup-manager:latest
+    container_name: backup-manager
+    hostname: backup-manager
     restart: unless-stopped
     cpu_shares: 90
     environment:
@@ -82,15 +82,15 @@ services:
         source: /var/lib/docker/volumes
         target: /var/lib/docker/volumes
       - type: bind
-        source: /DATA/AppData/casaos-backup-manager/config
+        source: /DATA/AppData/backup-manager/config
         target: /root/.config/rclone
     labels:
-      icon: https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png
+      icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
     x-casaos:
       author: boystyle2010
       category: Utilities
       hostname: ""
-      icon: https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png
+      icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
       index: /
       port_map: "8095"
       scheme: http
@@ -100,15 +100,15 @@ services:
 
 networks:
   default:
-    name: casaos-backup-manager_default
+    name: backup-manager_default
 ```
 
 ### Option 2: Deploy via CLI
 
 ```bash
-mkdir -p /DATA/AppData/casaos-backup-manager/config
-cd /DATA/AppData/casaos-backup-manager
-curl -fsSL https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/docker-compose.yml -o docker-compose.yml
+mkdir -p /DATA/AppData/backup-manager/config
+cd /DATA/AppData/backup-manager
+curl -fsSL https://raw.githubusercontent.com/boystyle2010/backup-manager/main/docker-compose.yml -o docker-compose.yml
 docker compose up -d
 ```
 
@@ -132,7 +132,7 @@ On the first visit you create the admin account. The app controls Docker through
 
 ## How to Configure Rclone (Cloud Storage)
 
-Each user configures their own private cloud storage credentials locally. Your `rclone.conf` is stored strictly on your host at `/DATA/AppData/casaos-backup-manager/config/rclone.conf` and is never shared.
+Each user configures their own private cloud storage credentials locally. Your `rclone.conf` is stored strictly on your host at `/DATA/AppData/backup-manager/config/rclone.conf` and is never shared.
 
 ### Method A: Paste `rclone.conf` Directly in the Web UI (Easiest)
 
@@ -141,7 +141,7 @@ Each user configures their own private cloud storage credentials locally. Your `
    rclone config
    ```
    *(Follow the interactive prompts to authenticate Google Drive, OneDrive, Dropbox, S3, etc., then run `rclone config file` to view the generated config content).*
-2. Open **CasaOS Backup Manager** (`http://<SERVER_IP>:8095`) -> tap the gear -> **Cloud connection**.
+2. Open **Backup Manager** (`http://<SERVER_IP>:8095`) -> tap the gear -> **Cloud connection**.
 3. Tap **Edit rclone.conf**.
 4. Paste your configuration block into the editor, for example:
    ```ini
@@ -158,7 +158,7 @@ Each user configures their own private cloud storage credentials locally. Your `
 If you prefer configuring via SSH on your server:
 
 ```bash
-docker exec -it casaos-backup-manager rclone config
+docker exec -it backup-manager rclone config
 ```
 
 ### Method C: Recovery Key (`CBMKEY2`)
@@ -175,12 +175,28 @@ docker exec -it casaos-backup-manager rclone config
 Because our GitHub Actions workflow automatically checks and builds updated base images daily:
 
 - **In CasaOS:** Click the three dots (`...`) on the **Backup Manager** app icon and select **Check then update**.
-- **In Portainer:** Open the `casaos-backup-manager` container -> Click **Recreate** -> Enable **Re-pull image** -> Click **Recreate**.
+- **In Portainer:** Open the `backup-manager` container -> Click **Recreate** -> Enable **Re-pull image** -> Click **Recreate**.
 - **Via CLI:**
   ```bash
-  cd /DATA/AppData/casaos-backup-manager
+  cd /DATA/AppData/backup-manager
   docker compose pull && docker compose up -d
   ```
+
+### Moving from `casaos-backup-manager` (old name)
+
+The project was renamed from `casaos-backup-manager` to `backup-manager`. New images are published as
+`ghcr.io/boystyle2010/backup-manager`; the old image name no longer receives updates. Your backups, account and
+signing keys live in `BACKUP_ROOT` (`/DATA/Backups`) and are not affected. Only the rclone folder moves:
+
+```bash
+docker stop casaos-backup-manager && docker rm casaos-backup-manager
+mv /DATA/AppData/casaos-backup-manager /DATA/AppData/backup-manager
+cd /DATA/AppData/backup-manager
+curl -fsSL https://raw.githubusercontent.com/boystyle2010/backup-manager/main/docker-compose.yml -o docker-compose.yml
+docker compose up -d
+```
+
+In CasaOS / Portainer: remove the old app, then install it again from the new `docker-compose.yml`.
 
 ---
 
@@ -200,7 +216,7 @@ The UI only uses the JSON API described in [`docs/API.md`](docs/API.md) and rela
 ## Project Structure
 
 ```text
-casaos-backup-manager/
+backup-manager/
 ├── .github/workflows/
 │   └── auto-update-base.yml  # Daily CI/CD bot: updates bases, CHANGELOG.md & GHCR image
 ├── app/                      # FastAPI backend (JSON API only)

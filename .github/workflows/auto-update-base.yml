@@ -1,4 +1,4 @@
-name: CasaOS Backup Manager - Auto Update, Multi-Arch Publish & Release
+name: Backup Manager - Auto Update, Multi-Arch Publish & Release
 
 on:
   schedule:
@@ -20,7 +20,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: casaos-backup-manager-pipeline
+  group: backup-manager-pipeline
   cancel-in-progress: false
 
 env:
@@ -28,7 +28,7 @@ env:
 
 jobs:
   build-publish-release:
-    name: "🚀 CasaOS Backup Manager CI/CD"
+    name: "🚀 Backup Manager CI/CD"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]')
@@ -270,12 +270,12 @@ jobs:
           provenance: false
           sbom: false
           labels: |
-            org.opencontainers.image.title=CasaOS Backup Manager Pro
+            org.opencontainers.image.title=Backup Manager Pro
             org.opencontainers.image.description=Self-contained Backup and Recovery Manager for CasaOS
             org.opencontainers.image.version=${{ steps.check.outputs.new_app }}
-            org.opencontainers.image.url=https://github.com/boystyle2010/casaos-backup-manager
-            org.opencontainers.image.source=https://github.com/boystyle2010/casaos-backup-manager
-            io.casaos.icon=https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png
+            org.opencontainers.image.url=https://github.com/boystyle2010/backup-manager
+            org.opencontainers.image.source=https://github.com/boystyle2010/backup-manager
+            io.casaos.icon=https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
           tags: |
             ${{ steps.check.outputs.image_name }}:latest
             ${{ steps.check.outputs.image_name }}:v${{ steps.check.outputs.new_app }}
@@ -410,12 +410,12 @@ jobs:
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release edit "${TAG}" \
-              --title "CasaOS Backup Manager Pro ${TAG}" \
+              --title "Backup Manager Pro ${TAG}" \
               --notes-file /tmp/release_notes.md \
               --latest
           else
             gh release create "${TAG}" \
-              --title "CasaOS Backup Manager Pro ${TAG}" \
+              --title "Backup Manager Pro ${TAG}" \
               --notes-file /tmp/release_notes.md \
               --latest
           fi
@@ -424,7 +424,7 @@ jobs:
         if: always()
         run: |
           cat << EOF >> "$GITHUB_STEP_SUMMARY"
-          # 🛡️ CasaOS Backup Manager Pro CI/CD Summary
+          # 🛡️ Backup Manager Pro CI/CD Summary
 
           | Component | Previous | Latest | Status |
           | :--- | :--- | :--- | :--- |

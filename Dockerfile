@@ -13,11 +13,11 @@ ARG TARGETARCH
 ARG APP_VERSION=1.0.19
 ARG RCLONE_VERSION=v1.76.1
 
-LABEL org.opencontainers.image.title="CasaOS Backup Manager Pro" \
+LABEL org.opencontainers.image.title="Backup Manager Pro" \
       org.opencontainers.image.description="Self-contained Backup and Recovery Manager for CasaOS" \
       org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.source="https://github.com/boystyle2010/casaos-backup-manager" \
-      io.casaos.icon="https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png"
+      org.opencontainers.image.source="https://github.com/boystyle2010/backup-manager" \
+      io.casaos.icon="https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png"
 
 ENV APP_VERSION=${APP_VERSION} \
     WEB_ROOT=/app/web
