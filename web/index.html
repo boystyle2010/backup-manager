@@ -180,7 +180,7 @@
 
         <div class="space-y-2.5">
           <template x-for="app in filteredContainers()" :key="app.id">
-            <div class="glass-card rounded-[22px] p-3 pr-2.5 cursor-pointer select-none" :class="selectMode && selected.includes(app.name) ? 'is-selected' : ''"
+            <div class="glass-card rounded-[22px] p-3.5 cursor-pointer select-none" :class="selectMode && selected.includes(app.name) ? 'is-selected' : ''"
                  @click="selectMode ? toggleSelected(app.name) : (details[app.id] = !details[app.id])" :aria-expanded="!selectMode && !!details[app.id]">
               <div class="flex items-center gap-3">
                 <span x-show="selectMode" class="w-[22px] h-[22px] rounded-full border-2 flex items-center justify-center shrink-0"
@@ -204,15 +204,19 @@
                   </div>
                 </div>
                 <template x-if="!selectMode">
-                  <span class="flex items-center gap-1 shrink-0">
-                    <button type="button" @click.stop="runBackup(app.name)" :disabled="task.active" class="backup-fab glass-btn-primary" :aria-label="t('backup') + ' ' + app.name" :title="t('backup')">
+                  <!-- One capsule: back up now | show details -->
+                  <span class="action-pill glass-btn-primary shrink-0" @click.stop>
+                    <button type="button" @click="runBackup(app.name)" :disabled="task.active" :aria-label="t('backup') + ' ' + app.name" :title="t('backup')">
                       <svg><use href="#i-cloud-up"/></svg>
                     </button>
-                    <svg class="w-4 h-4 text-subtle transition-transform duration-200" :class="details[app.id] ? 'rotate-90' : ''" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                    <span class="action-sep"></span>
+                    <button type="button" @click="details[app.id] = !details[app.id]" :aria-label="details[app.id] ? t('hide') : t('details')" :aria-expanded="!!details[app.id]">
+                      <svg class="transition-transform duration-200" :class="details[app.id] ? 'rotate-90' : ''"><use href="#i-chevron-right"/></svg>
+                    </button>
                   </span>
                 </template>
               </div>
-              <div x-show="details[app.id] && !selectMode" class="mt-3 ml-[56px] mr-1.5 space-y-2 cursor-auto select-text" @click.stop>
+              <div x-show="details[app.id] && !selectMode" class="mt-3 pt-3 border-t hairline space-y-2 cursor-auto select-text" @click.stop>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
                   <div class="glass-inset rounded-xl px-3 py-2 flex items-center justify-between gap-2 min-w-0">
                     <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle shrink-0">Image</span>
@@ -317,7 +321,10 @@
         </template>
       </section>
 
-      <p class="text-center text-[11px] text-subtle pt-2" x-text="'Backup Manager Pro · v' + (data.version || '')"></p>
+      <footer class="text-center text-[11px] leading-relaxed text-subtle pt-2">
+        © 2026 <a href="https://github.com/boystyle2010" target="_blank" rel="noopener noreferrer" class="hover:text-[var(--text-primary)]">boystyle2010</a>
+        · <span x-text="'Backup Manager Pro v' + (data.version || '')"></span>
+      </footer>
     </main>
   </div>
 
