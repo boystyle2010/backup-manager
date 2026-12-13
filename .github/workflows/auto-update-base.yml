@@ -115,6 +115,13 @@ jobs:
             NEW_APP="${MAJOR}.${MINOR}.$((PATCH + 1))"
             NEED_VERSION_BUMP="true"
             UPDATE_TYPE="⬆️ PATCH Upgrade (Dependencies)"
+          elif [ -f CHANGELOG.md ] && ! grep -q "^## ${CUR_APP}\s*$" CHANGELOG.md; then
+            # APP_VERSION was set by hand (or its release has no CHANGELOG block yet):
+            # release that version as-is, no extra bump.
+            LAST_REL=$(gh release list --limit 10 --json tagName --jq '.[].tagName' 2>/dev/null | grep -vx "v${CUR_APP}" | head -1 | sed 's/^v//' || true)
+            [ -n "$LAST_REL" ] && CUR_APP="$LAST_REL"
+            NEED_VERSION_BUMP="true"
+            UPDATE_TYPE="🏷️ Release (version set in Dockerfile)"
           elif [ "${{ github.event_name }}" = "push" ] && [ -n "$PREV_APP" ] && [ "$PREV_APP" = "$CUR_APP" ] && gh release view "v${CUR_APP}" >/dev/null 2>&1; then
             NEW_APP="${MAJOR}.${MINOR}.$((PATCH + 1))"
             NEED_VERSION_BUMP="true"
@@ -202,6 +209,8 @@ jobs:
               COMMIT_MSG=$(git log -1 --pretty=%s | tr -d '"`')
               if [[ ! "$COMMIT_MSG" =~ ^(Add\ files\ via\ upload|Update\ |Create\ |Delete\ |Rename\ |Merge\ ) ]] && [ -n "$COMMIT_MSG" ]; then
                 NOTES_LINES="- **Update:** ${COMMIT_MSG}"
+                BODY_ITEMS=$(git log -1 --pretty=%b | grep -E '^- ' | tr -d '"`' || true)
+                [ -n "$BODY_ITEMS" ] && NOTES_LINES+=$'\n'"${BODY_ITEMS}"
               else
                 echo "$CHANGED_FILES" | grep -q 'app/main\.py' && NOTES_LINES+="- **Core Engine & Security:** Refined backup/restore engine, security guards, and API stability."$'\n'
                 echo "$CHANGED_FILES" | grep -q 'app/templates/' && NOTES_LINES+="- **Web UI:** Updated bilingual glassmorphic interface and dashboard UX."$'\n'
