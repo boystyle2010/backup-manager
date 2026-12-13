@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.2
+_Released: 2026-12-13_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.1` ➡️ **`v1.1.2`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.2` (`sha256:629e254c1f57ce8cf728197176cfff5daae9bb0ad9b66c6e606a6253c35d746e`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Maintenance:** Multi-arch GHCR release sync and cleaned changelog layout.
+
+---
+
 ## 1.1.1
 _Released: 2026-12-13_
 
@@ -86,22 +105,3 @@ _Released: 2026-12-07_
 
 ### 🚀 What's Changed
 - **Python Package (`uvicorn`):** Updated from `0.55.0` ➡️ **`0.56.0`**
-
----
-
-## 1.0.14
-_Released: 2026-12-03_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.0.13` ➡️ **`v1.0.14`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.0`
-- **Core Python Stack:** `FastAPI 0.165.1` • `Uvicorn 0.55.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:v1.0.14` (`sha256:39274f0a64ec974e811235e5b3767147ca8ff124be9888bcc3cf3b788b42bc43`)
-- **Latest Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:latest`
-
-### 🚀 What's Changed
-- **Python Package (`fastapi`):** Updated from `0.165.0` ➡️ **`0.165.1`**
