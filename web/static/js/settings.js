@@ -11,7 +11,7 @@ const EDITABLE = ['backup_mode', 'retention_count', 'max_app_size_gb', 'min_free
 const NUMERIC = ['retention_count', 'max_app_size_gb', 'min_free_ssd_gb', 'gfs_daily', 'gfs_weekly', 'gfs_monthly', 'cloud_retention_count'];
 // Write-only secrets: the server only says "<key>_set"; empty input = keep, "clear" = send "" (remove)
 const SECRETS = ['notify_telegram_token', 'notify_ntfy_token', 'notify_discord_webhook', 'notify_webhook_url'];
-const PAGES = ['home', 'policy', 'schedule', 'encryption', 'verify', 'cloud', 'recovery', 'notify', 'history', 'appearance', 'security', 'about'];
+const PAGES = ['home', 'policy', 'schedule', 'autoapps', 'encryption', 'verify', 'cloud', 'recovery', 'notify', 'history', 'appearance', 'security', 'about'];
 const HIST_KINDS = { backup: ['i-archive', 'from-sky-400 to-blue-600'], restore: ['i-restore', 'from-violet-400 to-fuchsia-500'],
   verify: ['i-check-circle', 'from-emerald-400 to-emerald-600'], cloud_sync: ['i-cloud-up', 'from-indigo-400 to-indigo-600'],
   cloud_pull: ['i-cloud-down', 'from-cyan-400 to-cyan-600'] };
@@ -41,10 +41,11 @@ window.settingsPage = function () {
     secrets: {}, clearSecrets: [],
     sb: {},                                   // schedule builders (cron <-> simple form), per cron field
     hist: { items: [], kind: '', busy: false, open: '' },
+    aa: { q: '', f: 'all' },
     vr: { report: null, busy: false },
     nt: { busy: false, results: null },
     ct: { 1: null, 2: null, busy: 0 },
-    sec: { data: null, pw: '', code: '', setup: null, codes: null, disablePw: '', disableCode: '', busy: false, tokName: '', tokScope: 'backup', newToken: '' },
+    sec: { data: null, pw: '', code: '', setup: null, codes: null, disablePw: '', disableCode: '', busy: false, tokName: '', tokScope: 'backup', newToken: '', hosPw: '', hosCode: '' },
     icons: [{ id: 'emerald', c: ['#3ee39a', '#047857'] }, { id: 'sky', c: ['#7dd3fc', '#0369a1'] }, { id: 'violet', c: ['#c4b5fd', '#6d28d9'] },
       { id: 'sunset', c: ['#fdba74', '#e11d48'] }, { id: 'graphite', c: ['#94a3b8', '#1e293b'] }],
 
@@ -123,6 +124,36 @@ window.settingsPage = function () {
         this.showToast(this.t('saved'));
       } catch (e) { this.showToast(e.message, 'error'); } finally { this.saving = false; }
     },
+    // ---------- automatic backup: which apps (list page with search, scales to many containers) ----------
+    autoCount() { return this.data.containers.filter(c => !this.form.excluded_auto_apps.includes(c.name)).length; },
+    autoSummary() {
+      const total = this.data.containers.length, on = this.autoCount();
+      if (!total) return this.t('noApps');
+      if (on === total) return this.t('aaAllIncluded');
+      if (!on) return this.t('aaNoneIncluded');
+      const off = this.data.containers.filter(c => this.form.excluded_auto_apps.includes(c.name)).map(c => c.name);
+      return this.t('aaExcept') + ' ' + (off.length > 2 ? off.slice(0, 2).join(', ') + ' +' + (off.length - 2) : off.join(', '));
+    },
+    aaMatch(c) {
+      const q = this.aa.q.trim().toLowerCase();
+      return !q || c.name.toLowerCase().includes(q) || (c.image || '').toLowerCase().includes(q);
+    },
+    aaCount(f) {
+      const ex = this.form.excluded_auto_apps;
+      return this.data.containers.filter(c => this.aaMatch(c) && (f === 'all' || (f === 'on') === !ex.includes(c.name))).length;
+    },
+    aaList() {
+      const ex = this.form.excluded_auto_apps;
+      return this.data.containers.filter(c => this.aaMatch(c) && (this.aa.f === 'all' || (this.aa.f === 'on') === !ex.includes(c.name)))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+    aaSetAll(on) {
+      const shown = this.data.containers.filter(c => this.aaMatch(c)).map(c => c.name);
+      const ex = new Set(this.form.excluded_auto_apps);
+      for (const n of shown) on ? ex.delete(n) : ex.add(n);
+      this.form.excluded_auto_apps = [...ex];
+    },
+    tileStyle(name) { const c = CBM_ICON(name).c; return `background: linear-gradient(145deg, ${c[0]}, ${c[1]})`; },
     toggleExcluded(name) {
       const ex = this.form.excluded_auto_apps;
       this.form.excluded_auto_apps = ex.includes(name) ? ex.filter(x => x !== name) : [...ex, name];
@@ -314,7 +345,8 @@ window.settingsPage = function () {
         : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
       const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari'
         : /HomeAssistant|Home Assistant/.test(ua) ? 'Home Assistant' : /curl|python|Go-http/i.test(ua) ? 'Script' : '';
-      return [br, os].filter(Boolean).join(' · ') || this.t('unknownDevice');
+      const label = [br, os].filter(Boolean).join(' · ') || this.t('unknownDevice');
+      return /^Home OS · /.test(ua) ? 'Home OS · ' + label : label;
     },
     deviceIcon(ua) { return /iPhone|Android|iPad/.test(ua || '') ? 'i-phone' : 'i-computer'; },
     async revokeSession(s) {
@@ -366,6 +398,19 @@ window.settingsPage = function () {
         this.sec.disablePw = ''; this.sec.disableCode = ''; this.sec.codes = null;
         await this.loadSecurity(); this.showToast(this.t('tfaOff'));
       } catch (e) { this.showToast(this.errText(e), 'error'); } finally { this.sec.busy = false; }
+    },
+    async createHomeos() {
+      if (this.sec.data?.homeos?.enabled && !confirm(this.t('hosReplaceConfirm'))) return;
+      this.sec.busy = true;
+      try {
+        const r = await CBM_API('api/auth/homeos-link', { method: 'POST', body: { password: this.sec.hosPw } });
+        this.sec.hosCode = r.code; this.sec.hosPw = '';
+        await this.loadSecurity();
+      } catch (e) { this.showToast(this.errText(e), 'error'); } finally { this.sec.busy = false; }
+    },
+    async removeHomeos() {
+      if (!confirm(this.t('hosRemoveConfirm'))) return;
+      try { await CBM_API('api/auth/homeos-link', { method: 'DELETE' }); await this.loadSecurity(); } catch (e) { this.showToast(this.errText(e), 'error'); }
     },
     async createToken() {
       try {

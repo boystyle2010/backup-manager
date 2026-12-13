@@ -42,6 +42,7 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Notifications**: Telegram, ntfy, Discord or any webhook, on errors only or every run, with a test button.
 - **Cloud extras**: connection test with quota, bandwidth limit (timetables supported), second "mirror" remote for 3-2-1, `zstd` compression.
 - **Account security**: two-step verification (TOTP + recovery codes), signed-in device list with remote sign-out, scoped API tokens for Home Assistant / scripts.
+- **Sign-in from Home OS**: create a link code in Settings → Account & security, paste it into Home OS → Settings → Connected apps → Backup Manager Pro, and Backup Manager opens inside Home OS already signed in (one-time signed tickets).
 - **Schedule builder & activity history**: pick days and time instead of writing cron, see the next run, and browse every backup / restore / verification.
 - **Bilingual UI**: Instant toggle between **English (EN)** and **Vietnamese (VI)**, plus Dark/Light theme support.
 

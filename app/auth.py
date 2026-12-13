@@ -38,6 +38,8 @@ class AuthStore:
         self.sessions_file = data_dir / ".sessions.json"
         self.totp_file = data_dir / ".totp.json"
         self.tokens_file = data_dir / ".api_tokens.json"
+        self.homeos_file = data_dir / ".homeos_link.json"
+        self._ticket_nonces: dict[str, int] = {}
         self._sessions = None
         self._sessions_flushed = 0.0
         if self.disabled:
@@ -283,6 +285,70 @@ class AuthStore:
                 self.totp_file.unlink()
             except FileNotFoundError:
                 pass
+
+    # ---------- Sign-in from Home OS (one-time tickets) ----------
+    # Same contract as AppManager Pro / OmniDrive Pro / Ubuntu Update: the user creates a link code
+    # here ("hos_…") and pastes it into Home OS → Settings → Connected apps → Backup Manager.
+    # Home OS then opens /api/auth/homeos?ticket=…&next=… where ticket =
+    #   v1.<base64url JSON {iss:"homeos", user, iat, exp, nonce}>.<base64url HMAC-SHA256(code, "v1." + JSON part)>
+    # valid at most 120 s, each nonce once.
+    def _homeos(self) -> dict:
+        try:
+            data = json.loads(self.homeos_file.read_text())
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def homeos_status(self) -> dict:
+        d = self._homeos()
+        return {"enabled": bool(d.get("code")), "created": d.get("created"), "last_used": d.get("last_used")}
+
+    def homeos_create(self) -> str:
+        code = "hos_" + secrets.token_urlsafe(32)
+        with self._lock:
+            _write_private(self.homeos_file, json.dumps({"code": code, "created": int(time.time()), "last_used": None}))
+            self._ticket_nonces.clear()
+        return code
+
+    def homeos_remove(self):
+        with self._lock:
+            try:
+                self.homeos_file.unlink()
+            except FileNotFoundError:
+                pass
+
+    def homeos_verify(self, ticket: str) -> bool:
+        d = self._homeos()
+        code = d.get("code") or ""
+        if not code or not isinstance(ticket, str) or len(ticket) > 2048:
+            return False
+        parts = ticket.split(".")
+        if len(parts) != 3 or parts[0] != "v1":
+            return False
+        want = hmac.new(code.encode(), ("v1." + parts[1]).encode(), hashlib.sha256).digest()
+        try:
+            got = base64.urlsafe_b64decode(parts[2] + "=" * (-len(parts[2]) % 4))
+            claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except Exception:
+            return False
+        if not hmac.compare_digest(want, got) or not isinstance(claims, dict):
+            return False
+        now = int(time.time())
+        iat, exp, nonce = claims.get("iat"), claims.get("exp"), claims.get("nonce")
+        if claims.get("iss") != "homeos" or not isinstance(iat, int) or not isinstance(exp, int):
+            return False
+        if not isinstance(nonce, str) or not 16 <= len(nonce) <= 128:
+            return False
+        if exp < now or iat > now + 30 or exp - iat > 120:
+            return False
+        with self._lock:
+            self._ticket_nonces = {n: e for n, e in self._ticket_nonces.items() if e >= now}
+            if nonce in self._ticket_nonces:
+                return False                  # replayed
+            self._ticket_nonces[nonce] = exp
+            d["last_used"] = now
+            _write_private(self.homeos_file, json.dumps(d))
+        return True
 
     # ---------- API tokens (for Home Assistant / scripts) ----------
     def _tokens(self) -> list:

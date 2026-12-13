@@ -25,7 +25,7 @@ below works with the UI unchanged.
   `POST /api/backup/{app}` and `POST /api/backup-batch`. Invalid token → 401, route outside the scope → 403.
 - Without a valid session: `/api/*` → 401, pages → 302 `/login?rd=<path>`.
   Public: `/login`, `/api/login`, `/api/logout`, `/api/health`, `/api/auth/status`,
-  `/api/auth/setup`, `/manifest.json`, `/static/*`.
+  `/api/auth/setup`, `/api/auth/homeos`, `/manifest.json`, `/static/*`.
 - Security headers on every response: `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin`, CSP `default-src 'self'` (+ `frame-ancestors 'self' $EMBED_ORIGINS`),
   `X-Frame-Options: SAMEORIGIN` (dropped when `EMBED_ORIGINS` is set), `Cache-Control: no-store` on `/api/*`.
@@ -37,7 +37,7 @@ below works with the UI unchanged.
 | Route | File |
 |---|---|
 | `GET /` | `web/index.html` |
-| `GET /settings` | `web/settings.html` (sub-pages by hash: `#policy`, `#schedule`, `#encryption`, `#verify`, `#cloud`, `#recovery`, `#notify`, `#history`, `#appearance`, `#security`, `#about`) |
+| `GET /settings` | `web/settings.html` (sub-pages by hash: `#policy`, `#schedule`, `#autoapps`, `#encryption`, `#verify`, `#cloud`, `#recovery`, `#notify`, `#history`, `#appearance`, `#security`, `#about`) |
 | `GET /login` | `web/login.html` (302 to `/` when already signed in or auth disabled) |
 | `GET /static/*` | `web/static/*` |
 | `GET /manifest.json` | PWA manifest |
@@ -60,6 +60,9 @@ below works with the UI unchanged.
 | `POST /api/auth/2fa/disable` | `{password, code}` | `{ok}` |
 | `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup"}` | `{token}` (shown once; max 20) |
 | `DELETE /api/auth/tokens/{id}` | – | `{ok}` |
+| `POST /api/auth/homeos-link` | `{password}` | `{code}` — "Sign-in from Home OS" link code `hos_…` (shown once; a new one replaces the old) |
+| `DELETE /api/auth/homeos-link` | – | `{ok}` |
+| `GET /api/auth/homeos?ticket=&next=` | – (public) | 302 to `next` with a new session cookie, or to `/login?rd=next` when the ticket is bad. Ticket (signed by Home OS, same format as AppManager Pro): `v1.<b64url JSON {iss:"homeos", user, iat, exp, nonce}>.<b64url HMAC-SHA256(code, "v1." + JSON part)>`, `exp − iat ≤ 120 s`, each nonce once. `next` must be a path in this app (no `//`, `\`, `/api/`) |
 
 Credential modes: `ADMIN_PASS` env → `env`; else `BACKUP_ROOT/.auth.json` (scrypt) → `stored`;
 else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
@@ -192,7 +195,7 @@ BACKUP_ROOT/
     container_spec.json    docker inspect of the container (0600)
     appdata.tar.gz[.enc]   one top-level dir per mount: mount_0, mount_1, ...
     appdata.tar.zst[.enc]  same, when compression = zstd (manifest "compression": "zstd")
-  apps_config.json  history.json  verify_report.json  .sessions.json  .totp.json  .api_tokens.json
+  apps_config.json  history.json  verify_report.json  .sessions.json  .totp.json  .api_tokens.json  .homeos_link.json
 ```
 
 - `sig` = hex HMAC-SHA256 over the canonical JSON of

@@ -62,7 +62,8 @@ AUTH = AuthStore(BACKUP_ROOT)
 SIGNER = ManifestSigner(BACKUP_ROOT / ".manifest_keys")
 # Trang nhúng (iframe) trực tiếp từ nguồn khác: EMBED_ORIGINS="https://home.example.com" (qua proxy Home OS thì không cần)
 EMBED_ORIGINS = " ".join(o.strip() for o in os.getenv("EMBED_ORIGINS", "").replace(",", " ").split() if re.match(r"^https?://[A-Za-z0-9.:\-\[\]]+$", o.strip()))
-PUBLIC_PATHS = {"/login", "/api/login", "/api/logout", "/api/health", "/api/auth/status", "/api/auth/setup", "/manifest.json"}
+PUBLIC_PATHS = {"/login", "/api/login", "/api/logout", "/api/health", "/api/auth/status", "/api/auth/setup", "/manifest.json",
+                "/api/auth/homeos"}
 PUBLIC_PREFIXES = ("/static/",)
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -1931,6 +1932,7 @@ def api_security_info(request: Request):
         "sessions": [{**s, "current": s["id"] == cur} for s in AUTH.list_sessions()],
         "totp": AUTH.totp_status(),
         "tokens": AUTH.list_tokens(),
+        "homeos": AUTH.homeos_status(),
         "can_manage": AUTH.mode() in ("stored", "env"),
     }
 
@@ -1974,6 +1976,47 @@ async def api_2fa_disable(req: PasswordConfirm, request: Request):
         AUTH.record_fail(_client_ip(request))
         raise HTTPException(status_code=400, detail="totp_invalid")
     AUTH.totp_disable()
+    return {"ok": True}
+
+# ---------- Sign-in from Home OS ----------
+def _safe_next(nxt: str) -> str:
+    """Same rule as Home OS' SafeNext: a path inside this app, never another host or an API URL."""
+    if (not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt or nxt.startswith("/api/")
+            or len(nxt) > 1024 or any(c in nxt for c in "\r\n\t")):
+        return "/"
+    return nxt
+
+@app.get("/api/auth/homeos")
+async def api_auth_homeos(request: Request, ticket: str = "", next: str = "/"):
+    """Opened by Home OS (GET /api/backupmanager/sso → 302 here, through its proxy) with a one-time ticket."""
+    nxt = _safe_next(next)
+    no_store = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if AUTH.mode() == "disabled" or getattr(request.state, "sid", ""):
+        return RedirectResponse(nxt, status_code=302, headers=no_store)      # already signed in: keep that session
+    ip = _client_ip(request)
+    if AUTH.mode() == "setup" or AUTH.is_locked(ip) or not AUTH.homeos_verify(ticket):
+        if ticket and AUTH.mode() != "setup":
+            AUTH.record_fail(ip)
+            print(f"[auth] rejected Home OS ticket from {ip}")
+        return RedirectResponse("/login?rd=" + urllib.parse.quote(nxt, safe="/"), status_code=302, headers=no_store)
+    AUTH.clear_fails(ip)
+    ttl = 30 * 86400
+    token = AUTH.create_session(ttl, ip, "Home OS · " + request.headers.get("user-agent", ""))
+    resp = RedirectResponse(nxt, status_code=302, headers=no_store)
+    resp.set_cookie(key=SESSION_COOKIE, value=token, max_age=ttl, path=_cookie_path(request),
+                    httponly=True, samesite="lax", secure=_is_https(request))
+    return resp
+
+@app.post("/api/auth/homeos-link")
+async def api_homeos_link_create(req: PasswordConfirm, request: Request):
+    if AUTH.mode() not in ("stored", "env"):
+        raise HTTPException(status_code=400, detail="not_available")
+    await _require_password(request, req.password)
+    return {"code": AUTH.homeos_create()}
+
+@app.delete("/api/auth/homeos-link")
+def api_homeos_link_remove():
+    AUTH.homeos_remove()
     return {"ok": True}
 
 class TokenRequest(BaseModel):

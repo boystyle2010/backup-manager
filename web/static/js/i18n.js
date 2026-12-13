@@ -194,7 +194,7 @@
     dow_0: 'CN', dow_1: 'T2', dow_2: 'T3', dow_3: 'T4', dow_4: 'T5', dow_5: 'T6', dow_6: 'T7',
     dowS_0: 'CN', dowS_1: 'T2', dowS_2: 'T3', dowS_3: 'T4', dowS_4: 'T5', dowS_5: 'T6', dowS_6: 'T7',
     cronHint2: 'Chọn lịch đơn giản, hoặc "Cron" để nhập biểu thức tuỳ ý (phút giờ ngày tháng thứ).',
-    autoAppsFoot: 'Cũng chỉnh được trong cài đặt riêng của từng app.',
+    autoAppsFoot: 'Chọn app nào chạy theo lịch. Cũng chỉnh được trong cài đặt riêng của từng app.',
     vProblems: 'lỗi', vAllOk: 'Tất cả ổn', vRunning: 'Đang kiểm tra…', vNever: 'Chưa kiểm tra lần nào', vLast: 'Kiểm tra', vChecks: 'mục',
     vRunNow: 'Kiểm tra ngay', vIssues: 'Cần xử lý', vAuto: 'Tự động', vScheduled: 'Kiểm tra định kỳ', vWhat: 'Nội dung kiểm tra',
     vHash: 'Chữ ký & mã băm SHA-256', vHashSub: 'Phát hiện gói bị hỏng hoặc bị sửa', always: 'Luôn bật',
@@ -244,7 +244,15 @@
     apExcludes: 'Loại trừ', apExcludesPh: 'Mỗi dòng một mẫu, vd:\ncache\n*.log\nthumbs/', apExcludesFoot: 'Đường dẫn tương đối trong thư mục dữ liệu, hỗ trợ * và ?. Khớp tên thư mục thì bỏ cả thư mục.',
     apHooks: 'Lệnh trước / sau', apPre: 'Trước khi sao lưu', apPost: 'Sau khi sao lưu',
     apHooksFoot: 'Chạy BÊN TRONG container của app (docker exec, sh -c), tối đa 15 phút. Ví dụ: pg_dumpall -U postgres > /var/lib/postgresql/data/dump.sql. Lệnh trước lỗi = bỏ qua app.',
-    apSaved: 'Đã lưu cài đặt của app', apCustom: 'Tuỳ chỉnh'
+    apSaved: 'Đã lưu cài đặt của app', apCustom: 'Tuỳ chỉnh',
+    pg_autoapps: 'Ứng dụng tự động', autoAppsRow: 'Ứng dụng được sao lưu', aaAllIncluded: 'Tất cả ứng dụng', aaNoneIncluded: 'Không có ứng dụng nào',
+    aaExcept: 'Trừ', aa_all: 'Tất cả', aa_on: 'Bật', aa_off: 'Tắt', aaOnAll: 'Bật tất cả', aaOffAll: 'Tắt tất cả',
+    aaOnShown: 'Bật các app đang hiện', aaOffShown: 'Tắt các app đang hiện', stopped: 'Đã dừng',
+    hosTitle: 'Đăng nhập từ Home OS', hosRow: 'Tự đăng nhập khi mở trong Home OS', hosCreate: 'Tạo mã', hosNew: 'Tạo mã mới',
+    hosOnce: 'Sao chép mã liên kết ngay — nó chỉ hiện một lần.',
+    hosPaste: 'Dán vào Home OS → Cài đặt → Ứng dụng liên kết → Backup Manager → Mã đăng nhập từ Home OS.',
+    hosFoot: 'Home OS ký một vé dùng 1 lần (hạn 2 phút) bằng mã này, nên mở Backup Manager trong Home OS sẽ không phải đăng nhập lại. Tạo mã mới hoặc xoá thì mã cũ hết hiệu lực.',
+    hosReplaceConfirm: 'Tạo mã mới? Mã cũ trong Home OS sẽ hết hiệu lực.', hosRemoveConfirm: 'Tắt đăng nhập từ Home OS?'
   });
   Object.assign(S.en, {
     grpMonitor: 'Monitoring', pg_notify: 'Notifications', pg_verify: 'Backup verification', pg_history: 'Activity history',
@@ -262,7 +270,7 @@
     dow_0: 'Sun', dow_1: 'Mon', dow_2: 'Tue', dow_3: 'Wed', dow_4: 'Thu', dow_5: 'Fri', dow_6: 'Sat',
     dowS_0: 'S', dowS_1: 'M', dowS_2: 'T', dowS_3: 'W', dowS_4: 'T', dowS_5: 'F', dowS_6: 'S',
     cronHint2: 'Pick a simple schedule, or "Cron" for any expression (minute hour day month weekday).',
-    autoAppsFoot: 'Also available in each app\'s own settings.',
+    autoAppsFoot: 'Choose which apps run on the schedule. Also available in each app\'s own settings.',
     vProblems: 'problems', vAllOk: 'All good', vRunning: 'Verifying…', vNever: 'Never verified', vLast: 'Checked', vChecks: 'checks',
     vRunNow: 'Verify now', vIssues: 'Needs attention', vAuto: 'Automatic', vScheduled: 'Scheduled verification', vWhat: 'What is checked',
     vHash: 'Signature & SHA-256', vHashSub: 'Detects damaged or modified archives', always: 'Always',
@@ -310,7 +318,15 @@
     apExcludes: 'Exclusions', apExcludesPh: 'One pattern per line, e.g.:\ncache\n*.log\nthumbs/', apExcludesFoot: 'Paths relative to the data folder, * and ? supported. Matching a folder skips the whole folder.',
     apHooks: 'Before / after commands', apPre: 'Before backup', apPost: 'After backup',
     apHooksFoot: 'Runs INSIDE the app\'s container (docker exec, sh -c), 15 minutes max. Example: pg_dumpall -U postgres > /var/lib/postgresql/data/dump.sql. A failing "before" command skips the app.',
-    apSaved: 'App settings saved', apCustom: 'Custom'
+    apSaved: 'App settings saved', apCustom: 'Custom',
+    pg_autoapps: 'Automatic apps', autoAppsRow: 'Apps backed up', aaAllIncluded: 'All apps', aaNoneIncluded: 'No apps',
+    aaExcept: 'All except', aa_all: 'All', aa_on: 'On', aa_off: 'Off', aaOnAll: 'Turn all on', aaOffAll: 'Turn all off',
+    aaOnShown: 'Turn shown on', aaOffShown: 'Turn shown off', stopped: 'Stopped',
+    hosTitle: 'Sign-in from Home OS', hosRow: 'Sign in automatically inside Home OS', hosCreate: 'Create code', hosNew: 'New code',
+    hosOnce: 'Copy the link code now — it is shown only once.',
+    hosPaste: 'Paste it into Home OS → Settings → Connected apps → Backup Manager → Sign-in code from Home OS.',
+    hosFoot: 'Home OS signs a one-time ticket (valid 2 minutes) with this code, so Backup Manager opens inside Home OS already signed in. A new code or removing it makes the old one stop working.',
+    hosReplaceConfirm: 'Create a new code? The old one in Home OS stops working.', hosRemoveConfirm: 'Turn off sign-in from Home OS?'
   });
 
   // Verification issues come from the server in English
