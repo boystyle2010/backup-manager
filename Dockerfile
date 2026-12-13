@@ -20,7 +20,7 @@ LABEL org.opencontainers.image.title="Backup Manager Pro" \
       io.casaos.icon="https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png"
 
 ENV APP_VERSION=${APP_VERSION} \
-    WEB_ROOT=/app/web
+    WEB_ROOT=/opt/backup-manager/web
 
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     curl \
@@ -36,17 +36,19 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && rm -f /tmp/rclone.deb \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
+# Code lives in /opt/backup-manager, not /app: very old compose files mounted a host folder on /app,
+# which would hide the new code and run an outdated main.py.
+WORKDIR /opt/backup-manager
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-COPY app/ /app/
-COPY --from=web /web/ /app/web/
+COPY app/ /opt/backup-manager/
+COPY --from=web /web/ /opt/backup-manager/web/
 
 EXPOSE 8095
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
     CMD curl -sS -o /dev/null --max-time 5 http://127.0.0.1:8095/api/health || exit 1
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8095"]
+CMD ["uvicorn", "main:app", "--app-dir", "/opt/backup-manager", "--host", "0.0.0.0", "--port", "8095"]
