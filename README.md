@@ -56,7 +56,7 @@ You can deploy **Backup Manager Pro** directly via **CasaOS Custom Install (Impo
 
 ### Option 1: Docker Compose / CasaOS / Portainer Stack (Recommended)
 
-Use the pre-built image from GitHub Container Registry (`ghcr.io`):
+Use the pre-built image from GitHub Container Registry (`ghcr.io`, amd64 + arm64). The file is ready for CasaOS (icon, title, descriptions), AppManager / Portainer and plain `docker compose`; the `homeos.core: backup` label makes Home OS show it as its Backup Manager app:
 
 ```yaml
 name: backup-manager
@@ -70,8 +70,23 @@ services:
     environment:
       BACKUP_ROOT: /DATA/Backups
       TZ: America/Denver
+      # Đăng nhập: lần đầu mở Web UI sẽ yêu cầu tạo tài khoản quản trị (lưu băm scrypt trong BACKUP_ROOT/.auth.json).
+      # Hoặc đặt sẵn qua biến môi trường (khi đó không đổi mật khẩu trên giao diện được):
+      # ADMIN_USER: admin
+      # ADMIN_PASS: changeme_strong_password
+      # Chỉ tin X-Forwarded-For từ reverse proxy này (CIDR, phân cách dấu phẩy) — dùng cho giới hạn đăng nhập sai:
+      # TRUSTED_PROXIES: 172.17.0.1/32
+      # Thư mục được phép ghi đè khi khôi phục (mặc định như dưới):
+      # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes
+      # Cho phép nhúng iframe từ origin khác (Home OS cùng origin qua /proxy thì không cần):
+      # EMBED_ORIGINS: https://home.example.lan
+      # Tắt kiểm tra bản mới trên GitHub Releases (Cài đặt → Giới thiệu):
+      # UPDATE_CHECK: "0"
+      # Tắt hẳn đăng nhập (KHÔNG khuyến nghị: app có quyền root qua docker.sock):
+      # AUTH_DISABLED: "1"
     ports:
-      - target: 8095
+      - mode: ingress
+        target: 8095
         published: "8095"
         protocol: tcp
     volumes:
@@ -89,21 +104,72 @@ services:
         target: /root/.config/rclone
     labels:
       icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
+      homeos.core: backup
     x-casaos:
-      author: boystyle2010
-      category: Utilities
-      hostname: ""
-      icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
-      index: /
-      port_map: "8095"
-      scheme: http
-      title:
-        en: Backup Manager
-        en_us: Backup Manager
+      envs:
+        - container: BACKUP_ROOT
+          description:
+            en_us: Folder where backups, settings and the account are stored
+            vi_vn: Thư mục lưu bản sao lưu, cài đặt và tài khoản
+        - container: TZ
+          description:
+            en_us: Time zone for schedules
+            vi_vn: Múi giờ cho lịch sao lưu
+      ports:
+        - container: "8095"
+          description:
+            en_us: Web UI port
+            vi_vn: Cổng giao diện web
+      volumes:
+        - container: /var/run/docker.sock
+          description:
+            en_us: Docker socket (find, stop and recreate containers)
+            vi_vn: Docker socket (tìm, dừng và tạo lại container)
+        - container: /DATA
+          description:
+            en_us: CasaOS data (AppData to back up, Backups folder)
+            vi_vn: Dữ liệu CasaOS (AppData cần sao lưu, thư mục Backups)
+        - container: /var/lib/docker/volumes
+          description:
+            en_us: Docker named volumes
+            vi_vn: Docker named volume
+        - container: /root/.config/rclone
+          description:
+            en_us: rclone.conf for Cloud sync
+            vi_vn: rclone.conf để đồng bộ Cloud
 
 networks:
   default:
     name: backup-manager_default
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: backup-manager
+  author: boystyle2010
+  developer: boystyle2010
+  category: Utilities
+  hostname: ""
+  icon: https://raw.githubusercontent.com/boystyle2010/backup-manager/main/icon.png
+  index: /
+  is_uncontrolled: false
+  port_map: "8095"
+  scheme: http
+  store_app_id: backup-manager
+  title:
+    custom: Backup Manager Pro
+    en_us: Backup Manager Pro
+  tagline:
+    en_us: Backup, restore and Cloud sync for your Docker apps
+    vi_vn: Sao lưu, khôi phục và đồng bộ Cloud cho các app Docker
+  description:
+    en_us: Backs up the data and settings of every container, encrypts and syncs them to the Cloud with rclone, and restores or recreates an app in one tap.
+    vi_vn: Sao lưu dữ liệu và cấu hình của mọi container, mã hoá và đồng bộ lên Cloud bằng rclone, khôi phục hoặc tạo lại app chỉ với một chạm.
+  tips:
+    before_install:
+      en_us: The app controls Docker through docker.sock. Create the admin account on the first visit.
+      vi_vn: App điều khiển Docker qua docker.sock. Tạo tài khoản quản trị ở lần mở đầu tiên.
 ```
 
 ### Option 2: Deploy via CLI
