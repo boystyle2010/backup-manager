@@ -140,6 +140,18 @@ button.ios-row:hover, a.ios-row:hover { background: var(--glass-surface-hover); 
 .ios-row + .ios-row { border-top: 1px solid var(--glass-border); }
 .ios-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-tertiary); padding: 0 6px 7px; }
 .ios-foot { font-size: 11.5px; color: var(--text-tertiary); padding: 7px 6px 0; line-height: 1.45; }
+:where(html[data-page="settings"]) .ios-group {
+  background-color: var(--glass-bg); background-image: var(--glass-sheen); box-shadow: var(--glass-shadow); border-radius: 22px;
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); transform: translateZ(0);
+}
+.set-label { font-size: 15px; font-weight: 600; color: var(--text-secondary); padding: 0 8px 9px; }
+.set-row { width: 100%; min-height: 74px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; text-align: left; transition: background-color .15s ease; }
+button.set-row:hover { background: var(--glass-surface-hover); }
+.set-row + .set-row { border-top: 1px solid var(--glass-border); }
+.set-ic { width: 44px; height: 44px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 6px 14px -8px rgba(0,0,0,.45); }
+.set-ic svg { width: 23px; height: 23px; }
+.field-ic { position: absolute; z-index: 2; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--text-secondary); pointer-events: none; }
 .ios-chevron { width: 15px; height: 15px; color: var(--text-tertiary); flex-shrink: 0; }
 .ios-ic { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
 .ios-ic svg { width: 17px; height: 17px; }
@@ -322,7 +334,7 @@ html[data-radius="crisp"] { --radius-lg: .25rem; --radius-xl: .3125rem; --radius
 html[data-radius="crisp"] :is(.rounded-\[20px\], .rounded-\[22px\], .rounded-\[26px\], .rounded-\[28px\]), html[data-radius="crisp"] .ios-group,
 html[data-radius="crisp"] .sheet, html[data-radius="crisp"] .toast { border-radius: 10px; }
 html[data-radius="crisp"] .segmented, html[data-radius="crisp"] .glass-input, html[data-radius="crisp"] .code-input, html[data-radius="crisp"] .app-tile { border-radius: 8px; }
-html[data-radius="crisp"] .segmented > button, html[data-radius="crisp"] .ios-ic { border-radius: 6px; }
+html[data-radius="crisp"] .segmented > button, html[data-radius="crisp"] .ios-ic, html[data-radius="crisp"] .set-ic { border-radius: 6px; }
 html[data-radius="crisp"] :is(.capsule, .pill-group, .icon-btn) { border-radius: 9px; }
 html[data-radius="crisp"] .chip { border-radius: 4px; }
 

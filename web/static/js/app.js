@@ -38,10 +38,11 @@ window.backupManager = function () {
       try {
         const out = await CBM_API('api/overview' + (refreshCloud ? '?refresh_cloud=true' : ''));
         this.data = out;
+        if (!this.loaded) window.dispatchEvent(new Event('cbm:ready'));
         this.loaded = true;
         if (out.last_report && out.last_report.unread_by_admin && !(out.task && out.task.active)) this.reportOpen = true;
         if (out.task && out.task.active) { this.task = out.task; this.poll(); }
-      } catch (e) { this.showToast(e.message, 'error'); }
+      } catch (e) { window.dispatchEvent(new Event('cbm:ready')); this.showToast(e.message, 'error'); }
     },
     async refresh() {
       this.refreshing = true;

@@ -90,26 +90,56 @@
   };
   document.addEventListener('DOMContentLoaded', function () { window.CBM_APPLY_ICON(ui().icon); });
 
-  // ---- splash (main page, when opened as an app: Home Screen PWA or inside Home OS) ----
-  var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-  if (h.dataset.page === 'app' && (standalone || emb) && ui().splash !== false && !sessionStorage.getItem('cbm_splashed')) {
-    try { sessionStorage.setItem('cbm_splashed', '1'); } catch (e) {}
-    var css = document.createElement('style');
-    css.textContent = '#cbm-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;' +
-      'background:var(--bg-base,#090f1d);transition:opacity .35s ease}#cbm-splash.out{opacity:0;pointer-events:none}' +
-      '#cbm-splash img{width:96px;height:96px;border-radius:22.5%;box-shadow:0 18px 40px -16px rgba(0,0,0,.6);animation:cbm-pop .5s cubic-bezier(.2,.9,.3,1.2)}' +
-      '#cbm-splash b{font:800 17px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.01em;color:var(--text-primary,#fff);opacity:.9}' +
-      '@keyframes cbm-pop{from{transform:scale(.82);opacity:0}to{transform:none;opacity:1}}@media (prefers-reduced-motion:reduce){#cbm-splash img{animation:none}}';
-    document.head.appendChild(css);
-    document.addEventListener('DOMContentLoaded', function () {
+  // ---- splash screen ----
+  // Main page, once per app start (not on reload / back in the same tab session), in the browser and as a
+  // Home Screen app. Not inside Home OS (it has its own splash), like AppManager Pro. Settings → Appearance
+  // turns it off and "Preview" plays it (CBM_SPLASH(true)). Closes when the first data has loaded
+  // (event "cbm:ready"), at least 1.2 s, at most 6 s, with the icon zooming out and a circular reveal.
+  var SPLASH_CSS = '#cbm-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;' +
+    'background:radial-gradient(120% 80% at 50% 35%,color-mix(in srgb,var(--bg-base,#090f1d) 82%,#34d399),var(--bg-base,#090f1d));' +
+    'clip-path:circle(150% at 50% 45%);transition:clip-path .55s cubic-bezier(.6,0,.2,1),opacity .55s ease}' +
+    '#cbm-splash.out{clip-path:circle(0% at 50% 45%);opacity:.6;pointer-events:none}' +
+    '#cbm-splash img{width:104px;height:104px;border-radius:23%;box-shadow:0 22px 48px -18px rgba(0,0,0,.6);animation:cbm-pop .6s cubic-bezier(.2,.9,.3,1.25) both}' +
+    '#cbm-splash.out img{transform:scale(1.5);opacity:0;transition:transform .45s ease,opacity .35s ease}' +
+    '#cbm-splash .t{font:800 22px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.02em;color:var(--text-primary,#fff);display:flex;align-items:center;gap:8px;animation:cbm-up .6s .15s ease both}' +
+    '#cbm-splash .t i{font:800 11px/1 system-ui,sans-serif;font-style:normal;padding:4px 7px;border-radius:7px;color:#93c5fd;border:1px solid rgba(147,197,253,.45);background:rgba(59,130,246,.15)}' +
+    '#cbm-splash .bar{width:120px;height:4px;border-radius:4px;background:rgba(148,163,184,.25);overflow:hidden;animation:cbm-up .6s .25s ease both}' +
+    '#cbm-splash .bar:after{content:"";display:block;height:100%;width:40%;border-radius:4px;background:linear-gradient(90deg,#34d399,#38bdf8);animation:cbm-bar 1s ease-in-out infinite}' +
+    '@keyframes cbm-pop{from{transform:scale(.6) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}' +
+    '@keyframes cbm-up{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}' +
+    '@keyframes cbm-bar{from{transform:translateX(-100%)}to{transform:translateX(250%)}}' +
+    'html.cbm-pre body>*:not(#cbm-splash){visibility:hidden}' +
+    '@media (prefers-reduced-motion:reduce){#cbm-splash,#cbm-splash *{animation:none!important;transition:opacity .2s!important}#cbm-splash.out{clip-path:none;opacity:0}}';
+  window.CBM_SPLASH = function (preview) {
+    if (document.getElementById('cbm-splash')) return;
+    if (!document.getElementById('cbm-splash-css')) {
+      var css = document.createElement('style'); css.id = 'cbm-splash-css'; css.textContent = SPLASH_CSS; document.head.appendChild(css);
+    }
+    var show = function () {
       var el = document.createElement('div');
       el.id = 'cbm-splash';
-      el.innerHTML = '<img alt="" src="' + window.CBM_ICON_URL(ui().icon) + '"><b>Backup Manager</b>';
+      el.setAttribute('aria-hidden', 'true');
+      el.innerHTML = '<img alt="" src="' + window.CBM_ICON_URL(ui().icon) + '"><div class="t">Backup Manager <i>Pro</i></div><div class="bar"></div>';
       document.body.appendChild(el);
-      var t0 = Date.now();
-      var hide = function () { setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 400); }, Math.max(0, 650 - (Date.now() - t0))); };
-      if (document.readyState === 'complete') hide(); else window.addEventListener('load', hide);
-    });
+      h.classList.remove('cbm-pre');
+      var t0 = Date.now(), done = false;
+      var hide = function () {
+        if (done) return; done = true;
+        setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 600); }, Math.max(0, (preview ? 1800 : 1200) - (Date.now() - t0)));
+      };
+      if (preview) { hide(); return; }
+      window.addEventListener('cbm:ready', hide, { once: true });
+      setTimeout(hide, 6000);
+      if (preview === false) el.addEventListener('click', hide);
+    };
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  };
+  var navType = '';
+  try { var nav = performance.getEntriesByType('navigation')[0]; navType = nav ? nav.type : ''; } catch (e) {}
+  if (h.dataset.page === 'app' && !emb && ui().splash !== false && !sessionStorage.getItem('cbm_splashed') && navType !== 'back_forward') {
+    try { sessionStorage.setItem('cbm_splashed', '1'); } catch (e) {}
+    h.classList.add('cbm-pre');
+    window.CBM_SPLASH(false);
   }
 
   window.CBM_APPLY_UI();

@@ -65,21 +65,24 @@
         <label x-show="!tfa" class="block space-y-1.5">
           <span class="ios-label !p-0" x-text="t('username')"></span>
           <span class="relative block">
-            <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2"><use href="#i-user"/></svg>
-            <input type="text" x-model="username" autocomplete="username" autocapitalize="off" spellcheck="false" required class="glass-input w-full h-12 pl-10 pr-3 text-[15px]" />
+            <input type="text" x-model="username" autocomplete="username" autocapitalize="off" spellcheck="false" required class="glass-input w-full h-12 pl-11 pr-3 text-[15px]" />
+            <svg class="field-ic"><use href="#i-user"/></svg>
           </span>
         </label>
         <label x-show="!tfa" class="block space-y-1.5">
           <span class="ios-label !p-0" x-text="t('password')"></span>
           <span class="relative block">
-            <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2"><use href="#i-lock"/></svg>
-            <input :type="showPass ? 'text' : 'password'" x-model="password" :autocomplete="setup ? 'new-password' : 'current-password'" required class="glass-input w-full h-12 pl-10 pr-11 text-[15px]" />
-            <button type="button" @click="showPass = !showPass" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-subtle"><svg class="w-4 h-4"><use :href="showPass ? '#i-eye-off' : '#i-eye'"/></svg></button>
+            <input :type="showPass ? 'text' : 'password'" x-model="password" :autocomplete="setup ? 'new-password' : 'current-password'" required class="glass-input w-full h-12 pl-11 pr-12 text-[15px]" />
+            <svg class="field-ic"><use href="#i-lock"/></svg>
+            <button type="button" @click="showPass = !showPass" :aria-label="t('showPassword')" class="absolute z-[2] right-2 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-full text-muted"><svg class="w-4 h-4"><use :href="showPass ? '#i-eye-off' : '#i-eye'"/></svg></button>
           </span>
         </label>
         <label x-show="setup" class="block space-y-1.5">
           <span class="ios-label !p-0" x-text="t('passwordConfirm')"></span>
-          <input :type="showPass ? 'text' : 'password'" x-model="password2" autocomplete="new-password" :required="setup" class="glass-input w-full h-12 px-3.5 text-[15px]" />
+          <span class="relative block">
+            <input :type="showPass ? 'text' : 'password'" x-model="password2" autocomplete="new-password" :required="setup" class="glass-input w-full h-12 pl-11 pr-3 text-[15px]" />
+            <svg class="field-ic"><use href="#i-lock"/></svg>
+          </span>
         </label>
 
         <label x-show="!setup && !tfa" class="flex items-center justify-between gap-3 pt-1 cursor-pointer">
