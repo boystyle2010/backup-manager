@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.0
+_Released: 2026-12-13_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.0.19` ➡️ **`v1.1.0`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.0` (`sha256:370ecdc2d3287a6901c3c0dfa3a3e2ef62c1bf40e427416c01db6ffcb222ddf8`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Backup Manager Pro 1.1.0: Settings v2, two-step sign-in, sign-in from Home OS, new name backup-manager
+- Notifications: Telegram, ntfy, Discord or webhook, with a test button
+- Scheduled backup verification (SHA-256, signature, test extract, Cloud comparison)
+- GFS retention (daily / weekly / monthly), separate Cloud count, per-app overrides
+- Per-app settings: stop during backup, exclude patterns, pre/post commands
+- Cloud: connection test with quota, bandwidth limit, mirror remote, zstd compression
+- Schedule builder with next run, activity history, searchable automatic-apps list
+- Two-step verification, signed-in devices, scoped API tokens, one-time sign-in from Home OS
+- Appearance options, icon variants, splash screen, update check in About
+- Fix: a Sunday schedule ran on Monday
+- New image name ghcr.io/boystyle2010/backup-manager (the old name still gets :latest)
+- CI: a version set by hand in the Dockerfile now gets its CHANGELOG block and release notes
+
+---
+
 ## 1.0.18
 _Released: 2026-12-10_
 
@@ -73,22 +103,3 @@ _Released: 2026-11-19_
 
 ### 🚀 What's Changed
 - **Core Engine & Security:** Refined backup/restore engine, security guards, and API stability.
-
----
-
-## 1.0.11
-_Released: 2026-11-19_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.0.10` ➡️ **`v1.0.11`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.0`
-- **Core Python Stack:** `FastAPI 0.165.0` • `Uvicorn 0.54.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:v1.0.11` (`sha256:f842575eafcac514da90391fb68af28a13eafc619361f251de7b8109d2062030`)
-- **Latest Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:latest`
-
-### 🚀 What's Changed
-- **Web UI:** Updated bilingual glassmorphic interface and dashboard UX.
