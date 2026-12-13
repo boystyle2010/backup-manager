@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Backup Manager Pro: a drive with a "time-back" arrow (restore point) above it.
+       Same style as the Home OS / AppManager / OmniDrive icons: full-bleed vivid gradient,
+       soft top light, bold white artwork inside the iOS safe area, no SVG filters. -->
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#3ee39a"/><stop offset="1" stop-color="#047857"/></linearGradient>
+    <radialGradient id="acc" cx="0.9" cy="1" r="0.75"><stop offset="0" stop-color="#0ea5e9" stop-opacity="0.75"/><stop offset="1" stop-color="#0ea5e9" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sky" cx="0.3" cy="0" r="0.9"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="0.6" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6fff3"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b8f63" stop-opacity="0.55"/><stop offset="1" stop-color="#065f46" stop-opacity="0.55"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="url(#acc)"/>
+  <rect width="512" height="512" fill="url(#sky)"/>
+
+  <!-- restore arrow + clock hands (same "history" glyph Home OS uses for this app) -->
+  <g transform="translate(256 194) scale(8.6) translate(-12 -12)" fill="none" stroke="#ffffff" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+    <path d="M3 3v5h5"/>
+    <path d="M12 7v5l4 2"/>
+  </g>
+
+  <!-- drive -->
+  <rect x="108" y="318" width="296" height="98" rx="30" fill="url(#edge)"/>
+  <rect x="108" y="306" width="296" height="98" rx="30" fill="url(#w)"/>
+  <rect x="142" y="345" width="132" height="20" rx="10" fill="#0f9f6e" opacity="0.28"/>
+  <circle cx="336" cy="355" r="15" fill="#10b981"/>
+  <circle cx="372" cy="355" r="15" fill="#0ea5e9"/>
+</svg>

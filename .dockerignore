@@ -1,0 +1,7 @@
+.git
+.github
+**/node_modules
+**/__pycache__
+web/static/css/app.css
+web/static/vendor
+*.md

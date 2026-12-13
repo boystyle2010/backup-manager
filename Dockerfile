@@ -1,3 +1,12 @@
+# ---- Stage 1: build the web UI (Tailwind v4 + vendored Alpine/fonts; no CDN at runtime) ----
+FROM --platform=$BUILDPLATFORM node:lts-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build && rm -rf node_modules package.json package-lock.json scripts static/css/tailwind.input.css
+
+# ---- Stage 2: runtime ----
 FROM python:3.15-slim
 
 ARG TARGETARCH
@@ -10,7 +19,8 @@ LABEL org.opencontainers.image.title="CasaOS Backup Manager Pro" \
       org.opencontainers.image.source="https://github.com/boystyle2010/casaos-backup-manager" \
       io.casaos.icon="https://raw.githubusercontent.com/boystyle2010/casaos-backup-manager/main/icon.png"
 
-ENV APP_VERSION=${APP_VERSION}
+ENV APP_VERSION=${APP_VERSION} \
+    WEB_ROOT=/app/web
 
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     curl \
@@ -32,10 +42,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 COPY app/ /app/
+COPY --from=web /web/ /app/web/
 
 EXPOSE 8095
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD curl -sS -o /dev/null --max-time 5 http://127.0.0.1:8095/ || exit 1
+    CMD curl -sS -o /dev/null --max-time 5 http://127.0.0.1:8095/api/health || exit 1
 
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8095"]

@@ -1,0 +1,216 @@
+/* Main page: containers, snapshots, backup / restore / delete / cloud push-pull, task progress. */
+window.backupManager = function () {
+  return Object.assign(CBM_BASE(), {
+    loaded: false,
+    refreshing: false,
+    tab: sessionStorage.getItem('cbm_tab') || 'apps',
+    search: '',
+    filterApp: 'ALL',
+    details: {},
+    versionsOpen: {},
+    selectMode: false,
+    selected: [],
+    reportOpen: false,
+    taskMin: false,
+    pollTimer: null,
+    task: { active: false, title: '', detail: '', progress: 0, status: 'idle' },
+    cloud: { open: false, mode: 'push', target: 'ALL', apps: [], loading: false },
+    rs: { open: false, snap: null, versions: [], versionId: '', source: 'ssd', recreate: false, allowUnverified: false },
+    del: { open: false, group: null, versionId: '', busy: false },
+    data: {
+      version: '', auth: { mode: 'stored' },
+      disk: { free_gb: 0, used_gb: 0, total_gb: 0, percent: 0, appdata_size_mb: 0, backup_size_mb: 0 },
+      containers: [], app_names: [], ssd_apps: [], cloud_apps: [], backups: [],
+      last_report: { report_id: '', succeeded: [], skipped: [] },
+      settings: { backup_mode: 'local_cloud' }, rclone: { configured: false, remotes: [] }
+    },
+
+    init() {
+      this.$watch('tab', v => sessionStorage.setItem('cbm_tab', v));
+      this.embedInit();
+      this.load(true);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && this.loaded) this.load(false); });
+    },
+
+    // ---------- data ----------
+    async load(refreshCloud) {
+      try {
+        const out = await CBM_API('api/overview' + (refreshCloud ? '?refresh_cloud=true' : ''));
+        this.data = out;
+        this.loaded = true;
+        if (out.last_report && out.last_report.unread_by_admin && !(out.task && out.task.active)) this.reportOpen = true;
+        if (out.task && out.task.active) { this.task = out.task; this.poll(); }
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+    async refresh() {
+      this.refreshing = true;
+      try { await this.load(true); } finally { setTimeout(() => { this.refreshing = false; }, 250); }
+    },
+    headerSummary() {
+      const r = this.data.last_report;
+      if (!r || !r.report_id) return this.t('subtitle');
+      const ok = (r.succeeded || []).length, skip = (r.skipped || []).length;
+      if (this.lang === 'vi') return skip ? `Đã lưu ${ok}, bỏ qua ${skip} · Xem báo cáo` : `Đã lưu ${ok} app · ${this.relTime(r.timestamp)}`;
+      return skip ? `${ok} saved, ${skip} skipped · View report` : `${ok} apps saved · ${this.relTime(r.timestamp)}`;
+    },
+    modeLabel(m) { return this.t('mode_' + (m || 'local')); },
+    runningCount() { return this.data.containers.filter(c => c.status === 'running').length; },
+    appIcon(name) { return CBM_ICON(name).icon; },
+    tileStyle(name) { const c = CBM_ICON(name).c; return `background: linear-gradient(145deg, ${c[0]}, ${c[1]})`; },
+
+    filteredContainers() {
+      const q = this.search.trim().toLowerCase();
+      if (!q) return this.data.containers;
+      return this.data.containers.filter(c => c.name.toLowerCase().includes(q) || (c.image || '').toLowerCase().includes(q));
+    },
+    // Size of the newest snapshot of an app (shown next to "2 h ago" on the app row)
+    latestSize(name) {
+      let best = null;
+      for (const b of this.data.backups) if (b.app_name === name && (!best || b.version_id > best.version_id)) best = b;
+      return best ? best.size_mb : 0;
+    },
+
+    groupedBackups() {
+      const groups = {};
+      for (const b of this.data.backups || []) {
+        if (this.filterApp !== 'ALL' && b.app_name !== this.filterApp) continue;
+        const g = groups[b.app_name] || (groups[b.app_name] = { ...b, versions: [], on_ssd: false, on_cloud: false, encrypted: false });
+        g.versions.push(b);
+        g.on_ssd = g.on_ssd || !!b.on_ssd;
+        g.on_cloud = g.on_cloud || !!b.on_cloud;
+        g.encrypted = g.encrypted || !!b.encrypted;
+      }
+      return Object.values(groups);
+    },
+
+    // ---------- selection ----------
+    toggleSelectMode() { this.selectMode = !this.selectMode; this.selected = []; },
+    toggleSelected(name) { this.selected = this.selected.includes(name) ? this.selected.filter(x => x !== name) : [...this.selected, name]; },
+    toggleSelectAll() {
+      const all = this.filteredContainers().map(c => c.name);
+      this.selected = this.selected.length === all.length ? [] : all;
+    },
+
+    // ---------- tasks ----------
+    startTask(title, detail) {
+      this.task = { active: true, title, detail, progress: 5, status: 'running' };
+      this.poll();
+    },
+    poll() {
+      clearInterval(this.pollTimer);
+      this.taskMin = false;
+      this.pollTimer = setInterval(async () => {
+        try {
+          const st = await CBM_API('api/task-status');
+          this.task = st;
+          if (!st.active) {
+            clearInterval(this.pollTimer); this.pollTimer = null;
+            if (st.status === 'completed') this.showToast(this.tr(st.title) + (st.detail ? ' — ' + this.tr(st.detail) : ''));
+            else if (st.status === 'cancelled') this.showToast(st.title, 'error');
+            else if (st.status === 'error' || st.status === 'needs_confirm') this.showToast(st.detail || st.title, 'error');
+            await this.load(false);
+          }
+        } catch (e) { clearInterval(this.pollTimer); this.pollTimer = null; }
+      }, 1000);
+    },
+    async cancelTask() {
+      try {
+        await CBM_API('api/task/cancel', { method: 'POST' });
+        this.task.active = false;
+        this.showToast(this.t('taskCancelled'), 'error');
+        await this.load(false);
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+    async runBackup(name) {
+      try {
+        await CBM_API('api/backup/' + encodeURIComponent(name), { method: 'POST' });
+        this.startTask(this.t('backup') + '…', name === 'ALL' ? this.t('allApps') : name);
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+    async runSelectedBackups() {
+      const names = [...this.selected];
+      if (!names.length) return;
+      this.selectMode = false; this.selected = [];
+      try {
+        await CBM_API('api/backup-batch', { method: 'POST', body: { app_names: names } });
+        this.startTask(this.t('backup') + '…', names.join(', '));
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+
+    // ---------- report ----------
+    async ackReport() {
+      this.reportOpen = false;
+      if (this.data.last_report && this.data.last_report.unread_by_admin) {
+        this.data.last_report.unread_by_admin = false;
+        try { await CBM_API('api/report/ack', { method: 'POST' }); } catch (e) {}
+      }
+    },
+
+    // ---------- cloud push / pull ----------
+    async openCloud(mode) {
+      Object.assign(this.cloud, { open: true, mode, target: 'ALL', apps: mode === 'push' ? (this.data.ssd_apps || []) : (this.data.cloud_apps || []), loading: mode === 'pull' });
+      if (mode === 'pull') {
+        try { this.cloud.apps = (await CBM_API('api/cloud/apps')).apps || []; } catch (e) {} finally { this.cloud.loading = false; }
+      }
+    },
+    async confirmCloud() {
+      const { mode, target } = this.cloud;
+      this.cloud.open = false;
+      try {
+        await CBM_API(mode === 'push' ? 'api/cloud/sync-up' : 'api/cloud/pull-catalog', { method: 'POST', body: { app_name: target } });
+        this.startTask(mode === 'push' ? this.t('pushTitle') : this.t('pullTitle'), target === 'ALL' ? this.t('allApps') : target);
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+
+    // ---------- restore ----------
+    openRestore(group, versionId) {
+      const versions = group.versions || [group];
+      const snap = versions.find(v => v.version_id === versionId) || versions[0];
+      Object.assign(this.rs, {
+        open: true, versions, snap, versionId: snap.version_id, source: snap.on_ssd ? 'ssd' : 'cloud',
+        recreate: localStorage.getItem('cbm_recreate') === 'true', allowUnverified: false
+      });
+    },
+    onRestoreVersion() {
+      const s = this.rs.versions.find(v => v.version_id === this.rs.versionId);
+      if (!s) return;
+      this.rs.snap = s; this.rs.allowUnverified = false;
+      if (this.rs.source === 'ssd' && !s.on_ssd) this.rs.source = 'cloud';
+      else if (this.rs.source === 'cloud' && !s.on_cloud) this.rs.source = 'ssd';
+    },
+    async confirmRestore() {
+      const { snap, source, recreate, allowUnverified } = this.rs;
+      if (!snap) return;
+      this.rs.open = false;
+      localStorage.setItem('cbm_recreate', String(recreate));
+      try {
+        await CBM_API('api/restore', { method: 'POST', body: { app_name: snap.app_name, version_id: snap.version_id, source, recreate_container: recreate, allow_unverified: allowUnverified } });
+        this.startTask(this.t('restore') + ' ' + snap.app_name + '…', snap.timestamp_str + ' (' + source.toUpperCase() + ')');
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+
+    // ---------- delete ----------
+    openDelete(group, versionId) {
+      const many = (group.versions || []).length > 1;
+      Object.assign(this.del, { open: true, group, busy: false, versionId: versionId || (many ? 'ALL' : group.versions[0].version_id) });
+    },
+    delTotal() { return (this.del.group?.versions || []).reduce((a, v) => a + Number(v.size_mb || 0), 0); },
+    delSnap() {
+      const g = this.del.group;
+      if (!g) return {};
+      if (this.del.versionId === 'ALL') return { on_ssd: g.on_ssd, on_cloud: g.on_cloud };
+      return g.versions.find(v => v.version_id === this.del.versionId) || {};
+    },
+    async confirmDelete(target) {
+      const g = this.del.group, vid = this.del.versionId;
+      if (!g || !vid || this.del.busy) return;
+      this.del.busy = true;
+      try {
+        await CBM_API(`api/backup/${encodeURIComponent(g.app_name)}/${encodeURIComponent(vid)}?target=${target}`, { method: 'DELETE' });
+        this.del.open = false;
+        this.showToast(vid === 'ALL' ? this.t('deletedAll') + g.app_name : this.t('deleted'));
+        await this.load(false);
+      } catch (e) { this.showToast(e.message, 'error'); } finally { this.del.busy = false; }
+    }
+  });
+};

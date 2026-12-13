@@ -11,6 +11,7 @@ on:
       - "Dockerfile"
       - "requirements.txt"
       - "app/**"
+      - "web/**"
       - "icon.png"
       - ".github/workflows/auto-update-base.yml"
 

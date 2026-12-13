@@ -1,12 +1,10 @@
 import os
 import re
-import hmac
 import json
-import time
-import base64
-import shutil
-import secrets
 import hashlib
+import time
+import shutil
+import asyncio
 import tarfile
 import threading
 import subprocess
@@ -16,101 +14,99 @@ from pathlib import Path
 
 import docker
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-app = FastAPI(title="CasaOS Backup Manager")
-templates = Jinja2Templates(directory="templates")
+from auth import AuthStore, SESSION_COOKIE, validate_new_credentials
+from safety import (
+    ValidationError, is_safe_name, sanitize_settings, public_settings, valid_rclone_conf,
+    safe_restore_target, check_manifest_shape, ManifestSigner, file_sha256,
+    encrypt_recovery_key, decrypt_recovery_key,
+)
+
+APP_VERSION = os.getenv("APP_VERSION", "dev")
+app = FastAPI(title="CasaOS Backup Manager", docs_url=None, redoc_url=None, openapi_url=None)
+
+# Frontend = static files only (web/ in the repo, built into WEB_ROOT). The backend only speaks JSON,
+# so a future Go server can serve the very same build output with embed.FS.
+WEB_ROOT = Path(os.getenv("WEB_ROOT", Path(__file__).resolve().parent.parent / "web"))
 
 BACKUP_ROOT = Path(os.getenv("BACKUP_ROOT", "/DATA/Backups"))
 APPS_BACKUP_DIR = BACKUP_ROOT / "apps"
 SETTINGS_FILE = BACKUP_ROOT / "settings.json"
 CLOUD_INDEX_CACHE = BACKUP_ROOT / "cloud_index_cache.json"
 LAST_REPORT_FILE = BACKUP_ROOT / "last_run_report.json"
-RCLONE_CONFIG_PATH = Path("/root/.config/rclone/rclone.conf")
+RCLONE_CONFIG_PATH = Path(os.getenv("RCLONE_CONFIG", "/root/.config/rclone/rclone.conf"))
+SELF_CONTAINER = os.getenv("SELF_CONTAINER_NAME", "casaos-backup-manager")
 
 APPS_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 RCLONE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 # ================= BẢO MẬT & ĐĂNG NHẬP SESSION =================
-ADMIN_USER = os.getenv("ADMIN_USER", "admin")
-ADMIN_PASS = os.getenv("ADMIN_PASS", "")
-SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
-
-SESSION_SECRET_FILE = BACKUP_ROOT / ".session_secret"
-if not SESSION_SECRET_FILE.exists():
-    SESSION_SECRET_FILE.write_text(secrets.token_hex(32))
-    try:
-        os.chmod(SESSION_SECRET_FILE, 0o600)
-    except Exception:
-        pass
-_RAW_SECRET = SESSION_SECRET_FILE.read_text().strip()
-_LOGIN_FAILS: dict[str, list[float]] = {}
-_LOGIN_LOCK = threading.Lock()
-
-def _session_key() -> bytes:
-    # Kết hợp secret + user + pass: đổi mật khẩu trong Compose sẽ tự đăng xuất các máy cũ
-    return hashlib.sha256(f"{_RAW_SECRET}:{ADMIN_USER}:{ADMIN_PASS}".encode("utf-8")).digest()
-
-def create_session_cookie(username: str, ttl: int) -> str:
-    exp = int(time.time()) + ttl
-    payload = base64.urlsafe_b64encode(f"{username}|{exp}".encode("utf-8")).decode("ascii")
-    sig = hmac.new(_session_key(), payload.encode("ascii"), hashlib.sha256).hexdigest()
-    return f"{payload}.{sig}"
-
-def verify_session_cookie(token: str) -> bool:
-    if not token or "." not in token:
-        return False
-    try:
-        payload, sig = token.rsplit(".", 1)
-        expected = hmac.new(_session_key(), payload.encode("ascii"), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(sig, expected):
-            return False
-        decoded = base64.urlsafe_b64decode(payload.encode("ascii")).decode("utf-8")
-        user, exp_str = decoded.rsplit("|", 1)
-        return hmac.compare_digest(user, ADMIN_USER) and int(exp_str) > int(time.time())
-    except Exception:
-        return False
-
-def _client_ip(request: Request) -> str:
-    return (
-        request.headers.get("cf-connecting-ip")
-        or request.headers.get("x-real-ip")
-        or (request.headers.get("x-forwarded-for", "").split(",")[0].strip())
-        or (request.client.host if request.client else "local")
-    )
+AUTH = AuthStore(BACKUP_ROOT)
+SIGNER = ManifestSigner(BACKUP_ROOT / ".manifest_keys")
+# Trang nhúng (iframe) trực tiếp từ nguồn khác: EMBED_ORIGINS="https://home.example.com" (qua proxy Home OS thì không cần)
+EMBED_ORIGINS = " ".join(o.strip() for o in os.getenv("EMBED_ORIGINS", "").replace(",", " ").split() if re.match(r"^https?://[A-Za-z0-9.:\-\[\]]+$", o.strip()))
+PUBLIC_PATHS = {"/login", "/api/login", "/api/logout", "/api/health", "/api/auth/status", "/api/auth/setup", "/manifest.json"}
+PUBLIC_PREFIXES = ("/static/",)
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 def validate_safe_segment(val: str) -> str:
-    if not val or val in (".", "..") or not SAFE_NAME_RE.match(val):
+    if not is_safe_name(val):
         raise HTTPException(status_code=400, detail="Tên ứng dụng hoặc phiên bản không hợp lệ!")
     return val
 
-def atomic_write_json(filepath: Path, data: dict):
+def _write_private_json(filepath: Path, data: dict):
     tmp = filepath.with_suffix(filepath.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     os.replace(tmp, filepath)
 
+def atomic_write_json(filepath: Path, data: dict):
+    # Mọi file JSON của app (cài đặt chứa mật khẩu mã hoá, manifest, cache) chỉ root đọc được
+    _write_private_json(filepath, data)
+
+def _cookie_path(request: Request) -> str:
+    # Mở qua proxy Home OS (/proxy/<id>/): cookie chỉ gửi cho app này, không lộ sang app khác cùng origin
+    prefix = request.headers.get("x-forwarded-prefix", "")
+    return prefix + "/" if re.fullmatch(r"/proxy/[A-Za-z0-9_-]{1,64}", prefix) else "/"
+
+def _security_headers(resp, path: str):
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "same-origin")
+    ancestors = ("'self' " + EMBED_ORIGINS).strip()
+    if not EMBED_ORIGINS:
+        h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    h.setdefault("Content-Security-Policy",
+                 "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+                 "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; "
+                 f"base-uri 'self'; form-action 'self'; frame-ancestors {ancestors}")
+    if path.startswith("/api/"):
+        h.setdefault("Cache-Control", "no-store")
+    return resp
+
 @app.middleware("http")
-async def session_auth_middleware(request: Request, call_next):
-    if not ADMIN_PASS:
-        return await call_next(request)
-
+async def security_middleware(request: Request, call_next):
     path = request.url.path
-    if path in ("/login", "/api/login", "/api/logout", "/api/health"):
-        return await call_next(request)
+    # CSRF: mọi request thay đổi dữ liệu phải có header tuỳ chỉnh (trình duyệt không cho trang khác gửi header này
+    # sang đây nếu không qua CORS preflight — app không bật CORS) và không được đến từ site khác.
+    if request.method in UNSAFE_METHODS and path.startswith("/api/"):
+        if request.headers.get("x-cbm-csrf") != "1" or request.headers.get("sec-fetch-site") == "cross-site":
+            return _security_headers(JSONResponse({"detail": "CSRF check failed"}, status_code=403), path)
 
-    if verify_session_cookie(request.cookies.get("cbm_sess", "")):
-        return await call_next(request)
+    if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES) or AUTH.verify_session(request.cookies.get(SESSION_COOKIE, "")):
+        return _security_headers(await call_next(request), path)
 
     if path.startswith("/api/"):
-        return JSONResponse({"detail": "Unauthorized"}, status_code=401)
-
-    rd = request.url.path + (("?" + request.url.query) if request.url.query else "")
-    return RedirectResponse(url=f"/login?rd={urllib.parse.quote(rd, safe='/')}", status_code=302)
+        return _security_headers(JSONResponse({"detail": "Unauthorized"}, status_code=401), path)
+    rd = path + (("?" + request.url.query) if request.url.query else "")
+    # Proxy Home OS tự thêm tiền tố /proxy/<id> vào Location
+    return _security_headers(RedirectResponse(url=f"/login?rd={urllib.parse.quote(rd, safe='/')}", status_code=302), path)
 
 IGNORED_MOUNT_SOURCES = [
     "/var/run/docker.sock",
@@ -416,6 +412,9 @@ def refresh_cloud_cache():
             parts = line.strip().split("/")
             if len(parts) >= 3 and parts[-1] == "manifest.json":
                 app_name, ver_id = parts[0], parts[1]
+                # Tên thư mục từ Cloud là dữ liệu bên ngoài: chỉ nhận tên an toàn (chống path traversal)
+                if not (is_safe_name(app_name) and is_safe_name(ver_id)):
+                    continue
                 key = f"{app_name}/{ver_id}"
                 found_keys.add(key)
                 if key not in cache:
@@ -430,9 +429,11 @@ def refresh_cloud_cache():
                             ["rclone", "cat", f"{remote}/apps/{app_name}/{ver_id}/manifest.json"],
                             capture_output=True, text=True, timeout=12
                         )
-                        if cat_res.returncode == 0:
+                        if cat_res.returncode == 0 and len(cat_res.stdout) < 1024 * 1024:
                             try:
-                                cache[key] = json.loads(cat_res.stdout)
+                                mf_data = json.loads(cat_res.stdout)
+                                if isinstance(mf_data, dict) and mf_data.get("app_name") == app_name:
+                                    cache[key] = mf_data
                             except Exception:
                                 pass
 
@@ -454,6 +455,8 @@ def get_merged_backups():
                     if mf.exists():
                         try:
                             data = json.loads(mf.read_text())
+                            if data.get("app_name") != app_dir.name or data.get("version_id") != ver_dir.name:
+                                continue
                             key = f"{data['app_name']}/{data['version_id']}"
                             data["on_ssd"] = True
                             data["on_cloud"] = key in cloud_cache
@@ -462,13 +465,14 @@ def get_merged_backups():
                             pass
 
     for key, c_data in cloud_cache.items():
-        if key not in merged and isinstance(c_data, dict) and "app_name" in c_data:
+        if key not in merged and isinstance(c_data, dict) and is_safe_name(c_data.get("app_name")) and is_safe_name(c_data.get("version_id")):
             item = c_data.copy()
             item["on_ssd"] = False
             item["on_cloud"] = True
             merged[key] = item
 
     for item in merged.values():
+        item["signed"] = isinstance(item.get("sig"), str)
         if not item.get("size_mb") or float(item.get("size_mb", 0)) <= 0:
             item["size_mb"] = 0.01
     return sorted(merged.values(), key=lambda x: x.get("version_id", ""), reverse=True)
@@ -481,7 +485,7 @@ def discover_containers(merged_backups=None):
     result = []
     for c in containers:
         name = c.name.lstrip("/")
-        if name == "casaos-backup-manager":
+        if name == SELF_CONTAINER:
             continue
         attrs = c.attrs
         mounts = attrs.get("Mounts", [])
@@ -561,7 +565,7 @@ def apply_retention(app_name: str, keep_count: int):
                 capture_output=True, text=True, timeout=35
             )
             if res.returncode == 0:
-                cloud_vers = sorted([v.strip().rstrip("/") for v in res.stdout.splitlines() if v.strip()], reverse=True)
+                cloud_vers = sorted([v.strip().rstrip("/") for v in res.stdout.splitlines() if is_safe_name(v.strip().rstrip("/"))], reverse=True)
                 for old_ver in cloud_vers[keep_count:]:
                     cache.pop(f"{app_name}/{old_ver}", None)
                     to_remove_vers.add((app_name, old_ver))
@@ -572,6 +576,8 @@ def apply_retention(app_name: str, keep_count: int):
 
     if remote and to_remove_vers and get_rclone_remotes():
         for a_name, v_id in sorted(to_remove_vers):
+            if not (is_safe_name(a_name) and is_safe_name(v_id)):
+                continue
             _purge_cloud_dir_sync(f"{remote}/apps/{a_name}/{v_id}")
 
     invalidate_dir_cache()
@@ -594,7 +600,7 @@ def enforce_all_retentions():
                 all_apps.add(k.split("/")[0])
             if isinstance(v, dict) and v.get("app_name"):
                 all_apps.add(v["app_name"])
-        for app_name in sorted(all_apps):
+        for app_name in sorted(a for a in all_apps if is_safe_name(a)):
             apply_retention(app_name, keep_count)
     except Exception as e:
         print(f"[RETENTION CLEANUP ERROR] {e}")
@@ -778,8 +784,8 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
             update_task(True, "backup", f"Đang sao lưu {app_name}...", "Trích xuất cấu hình container_spec.json", 20, "running")
 
         spec_file = target_dir / "container_spec.json"
-        with open(spec_file, "w") as f:
-            json.dump(attrs, f, indent=2)
+        # container_spec chứa biến môi trường (có thể có mật khẩu / token) -> chỉ root đọc
+        atomic_write_json(spec_file, attrs)
 
         archive_path = target_dir / "appdata.tar.gz"
         backed_up_mounts = []
@@ -902,12 +908,14 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
             "archive_file": final_file.name,
             "encrypted": encrypted,
             "sha256": checksum,
+            "spec_sha256": file_sha256(spec_file),
             "size_mb": size_mb,
             "mounts_map": backed_up_mounts,
             "synced_cloud": False
         }
-        with open(target_dir / "manifest.json", "w") as f:
-            json.dump(manifest, f, indent=2)
+        # Chữ ký HMAC: khi khôi phục từ Cloud, manifest / container_spec bị sửa sẽ bị từ chối
+        manifest["sig"] = SIGNER.sign(manifest)
+        atomic_write_json(target_dir / "manifest.json", manifest)
 
         if settings.get("backup_mode") in ["cloud", "local_cloud"]:
             if manage_task_state:
@@ -1129,8 +1137,14 @@ def recreate_container_from_spec(client, app_name: str, spec: dict):
     )
     client.api.start(res["Id"])
 
-def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recreate_container: bool = False) -> dict:
+class UnverifiedBackupError(Exception):
+    pass
+
+def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recreate_container: bool = False,
+                       allow_unverified: bool = False) -> dict:
     CANCEL_EVENT.clear()
+    validate_safe_segment(app_name)
+    validate_safe_segment(version_id)
     try:
         ver_dir = APPS_BACKUP_DIR / app_name / version_id
         settings = load_settings()
@@ -1153,7 +1167,20 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             raise HTTPException(status_code=404, detail="Không tìm thấy gói backup trên cả SSD và Cloud")
 
         manifest = json.loads(manifest_file.read_text())
+        try:
+            check_manifest_shape(manifest, app_name, version_id)
+        except ValidationError as ve:
+            raise HTTPException(status_code=400, detail=f"Gói sao lưu không hợp lệ: {ve}")
         spec = json.loads(spec_file.read_text())
+
+        # Xác thực nguồn gốc: manifest có chữ ký phải đúng chữ ký + khớp mã băm container_spec.json.
+        # Bản cũ chưa có chữ ký: chỉ khôi phục khi người dùng xác nhận (allow_unverified).
+        signed = isinstance(manifest.get("sig"), str)
+        if signed:
+            if not SIGNER.verify(manifest) or file_sha256(spec_file) != manifest.get("spec_sha256"):
+                raise HTTPException(status_code=400, detail="Chữ ký gói sao lưu không hợp lệ: gói có thể đã bị sửa đổi. Đã từ chối khôi phục!")
+        elif not allow_unverified:
+            raise UnverifiedBackupError("Bản sao lưu này chưa có chữ ký xác thực (tạo bởi phiên bản cũ). Hãy xác nhận để khôi phục.")
 
         archive_file = ver_dir / manifest["archive_file"]
         if not archive_file.exists():
@@ -1163,6 +1190,12 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         current_hash = sha256sum(archive_file)
         if current_hash != manifest.get("sha256"):
             raise HTTPException(status_code=400, detail="Lỗi toàn vẹn dữ liệu: Mã SHA-256 không khớp!")
+
+        # Chỉ ghi vào thư mục được phép (RESTORE_ROOTS, mặc định /DATA & Docker volumes)
+        for m_info in manifest.get("mounts_map", []):
+            src = m_info.get("source", "")
+            if should_backup_mount(src, app_name) and not safe_restore_target(src, BACKUP_ROOT):
+                raise HTTPException(status_code=400, detail=f"Đường dẫn khôi phục không được phép: {src}")
 
         tar_to_extract = archive_file
 
@@ -1203,16 +1236,22 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             for m_info in manifest.get("mounts_map", []):
                 if not should_backup_mount(m_info.get("source", ""), app_name):
                     continue
+                if not safe_restore_target(m_info.get("source", ""), BACKUP_ROOT):
+                    continue
                 arc_path = temp_extract / m_info["arcname"]
                 dest_src = Path(m_info["source"])
                 if arc_path.exists():
                     dest_src.parent.mkdir(parents=True, exist_ok=True)
                     if os.path.isdir(arc_path):
-                        if dest_src.exists():
+                        if dest_src.is_symlink():
+                            dest_src.unlink()
+                        elif dest_src.exists():
                             shutil.rmtree(dest_src, ignore_errors=True)
                         shutil.copytree(arc_path, dest_src, symlinks=True, dirs_exist_ok=True)
                     else:
-                        shutil.copy2(arc_path, dest_src)
+                        if dest_src.is_symlink():
+                            dest_src.unlink()
+                        shutil.copy2(arc_path, dest_src, follow_symlinks=False)
         finally:
             shutil.rmtree(temp_extract, ignore_errors=True)
             if manifest.get("encrypted") and tar_to_extract.exists():
@@ -1234,6 +1273,9 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         update_task(False, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
         return {"status": "success", "message": msg}
 
+    except UnverifiedBackupError as ue:
+        update_task(False, "restore", "Cần xác nhận khôi phục", str(ue), 100, "needs_confirm")
+        raise HTTPException(status_code=409, detail=str(ue))
     except TaskCancelledError as ce:
         update_task(False, "restore", "Đã hủy khôi phục", str(ce), 100, "cancelled")
         raise HTTPException(status_code=400, detail=str(ce))
@@ -1287,76 +1329,130 @@ reload_scheduler()
 threading.Thread(target=enforce_all_retentions, daemon=True).start()
 
 # ================= API ENDPOINTS =================
+# Hợp đồng API (để port sang Go): docs/API.md
 @app.get("/api/health")
 def api_health():
     return {"status": "ok"}
 
-@app.get("/login", response_class=HTMLResponse)
+def _page(name: str):
+    f = WEB_ROOT / name
+    if not f.is_file():
+        raise HTTPException(status_code=500, detail=f"Web UI chưa được build ({name}). Chạy: cd web && npm ci && npm run build")
+    return FileResponse(f, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+@app.get("/login")
 async def login_page(request: Request):
-    if not ADMIN_PASS or verify_session_cookie(request.cookies.get("cbm_sess", "")):
+    if AUTH.mode() == "disabled" or AUTH.verify_session(request.cookies.get(SESSION_COOKIE, "")):
         return RedirectResponse(url="/", status_code=302)
-    return templates.TemplateResponse(request=request, name="login.html")
+    return _page("login.html")
+
+@app.get("/")
+async def index():
+    return _page("index.html")
+
+@app.get("/settings")
+async def settings_page():
+    return _page("settings.html")
+
+@app.get("/manifest.json")
+def web_manifest():
+    return JSONResponse({
+        "name": "Backup Manager", "short_name": "Backup", "start_url": "./", "scope": "./", "display": "standalone",
+        "background_color": "#090f1d", "theme_color": "#090f1d",
+        "icons": [{"src": "static/icon.png", "sizes": "512x512", "type": "image/png"}],
+    })
+
+@app.get("/api/auth/status")
+def api_auth_status(request: Request):
+    mode = AUTH.mode()
+    return {
+        "mode": mode,                       # disabled | env | stored | setup
+        "setup_required": mode == "setup",
+        "logged_in": AUTH.verify_session(request.cookies.get(SESSION_COOKIE, "")),
+        "can_change_password": mode == "stored",
+        "version": APP_VERSION,
+    }
 
 class LoginRequest(BaseModel):
     username: str
     password: str
     remember: bool = True
 
-@app.post("/api/login")
-async def api_login(req: LoginRequest, request: Request):
-    if request.headers.get("x-cbm-csrf") != "1":
-        raise HTTPException(status_code=403, detail="Missing CSRF header")
-    if not ADMIN_PASS:
-        return {"ok": True}
-
-    ip = _client_ip(request)
-    now = time.time()
-    with _LOGIN_LOCK:
-        recent = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < 300]
-        _LOGIN_FAILS[ip] = recent
-        if len(recent) >= 10:
-            raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
-
-    ok = hmac.compare_digest(req.username.strip(), ADMIN_USER) and hmac.compare_digest(req.password, ADMIN_PASS)
-    if not ok:
-        with _LOGIN_LOCK:
-            _LOGIN_FAILS.setdefault(ip, []).append(now)
-        time.sleep(0.4)
-        raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
-
-    with _LOGIN_LOCK:
-        _LOGIN_FAILS.pop(ip, None)
-
-    ttl = 30 * 86400 if req.remember else 86400
-    token = create_session_cookie(ADMIN_USER, ttl)
-    is_https = (
+def _is_https(request: Request) -> bool:
+    return (
         request.headers.get("x-forwarded-proto", "").lower() == "https"
         or "https" in request.headers.get("cf-visitor", "").lower()
         or request.url.scheme == "https"
     )
+
+def _session_response(request: Request, remember: bool) -> JSONResponse:
+    ttl = 30 * 86400 if remember else 86400
     resp = JSONResponse({"ok": True})
-    resp.set_cookie(
-        key="cbm_sess",
-        value=token,
-        max_age=ttl,
-        path="/",
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-    )
+    resp.set_cookie(key=SESSION_COOKIE, value=AUTH.create_session(ttl), max_age=ttl, path=_cookie_path(request),
+                    httponly=True, samesite="lax", secure=_is_https(request))
     return resp
+
+@app.post("/api/login")
+async def api_login(req: LoginRequest, request: Request):
+    if AUTH.mode() in ("disabled",):
+        return {"ok": True}
+    if AUTH.mode() == "setup":
+        raise HTTPException(status_code=409, detail="setup_required")
+    ip = AUTH.client_ip(request.client.host if request.client else "", request.headers)
+    if AUTH.is_locked(ip):
+        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    ok = await asyncio.to_thread(AUTH.check_password, req.username[:128], req.password[:512])
+    if not ok:
+        AUTH.record_fail(ip)
+        print(f"[auth] failed login from {ip}")
+        await asyncio.sleep(0.5)  # không chặn event loop
+        raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
+    AUTH.clear_fails(ip)
+    return _session_response(request, req.remember)
+
+class SetupRequest(BaseModel):
+    username: str
+    password: str
+
+@app.post("/api/auth/setup")
+async def api_auth_setup(req: SetupRequest, request: Request):
+    """Tạo tài khoản quản trị lần đầu — chỉ được khi chưa có tài khoản nào (không ADMIN_PASS, chưa có .auth.json)."""
+    if AUTH.mode() != "setup":
+        raise HTTPException(status_code=409, detail="already_configured")
+    err = validate_new_credentials(req.username.strip(), req.password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    if not await asyncio.to_thread(AUTH.create_first_account, req.username.strip(), req.password):
+        raise HTTPException(status_code=409, detail="already_configured")
+    print(f"[auth] admin account '{req.username.strip()}' created from {request.client.host if request.client else '?'}")
+    return _session_response(request, True)
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+@app.post("/api/auth/password")
+async def api_change_password(req: PasswordChangeRequest, request: Request):
+    if AUTH.mode() != "stored":
+        raise HTTPException(status_code=400, detail="Mật khẩu đang được đặt bằng ADMIN_PASS trong docker-compose")
+    ip = AUTH.client_ip(request.client.host if request.client else "", request.headers)
+    if AUTH.is_locked(ip):
+        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    if not await asyncio.to_thread(AUTH.check_password, AUTH.username(), req.current_password[:512]):
+        AUTH.record_fail(ip)
+        raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
+    err = validate_new_credentials(AUTH.username(), req.new_password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    await asyncio.to_thread(AUTH.change_password, req.new_password)
+    # Đổi mật khẩu = mọi phiên cũ hết hạn; cấp phiên mới cho thiết bị đang dùng
+    return _session_response(request, True)
 
 @app.post("/api/logout")
 async def api_logout(request: Request):
-    if request.headers.get("x-cbm-csrf") != "1":
-        raise HTTPException(status_code=403, detail="Missing CSRF header")
     resp = JSONResponse({"ok": True})
-    resp.delete_cookie(key="cbm_sess", path="/")
+    resp.delete_cookie(key=SESSION_COOKIE, path=_cookie_path(request))
     return resp
-
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request):
-    return templates.TemplateResponse(request=request, name="index.html")
 
 @app.get("/api/task-status")
 def api_task_status():
@@ -1394,44 +1490,56 @@ def api_get_cloud_apps():
             capture_output=True, text=True, timeout=15
         )
         if res.returncode == 0:
-            apps = sorted([line.strip().rstrip("/") for line in res.stdout.splitlines() if line.strip()])
-            return {"apps": apps}
+            apps = sorted({line.strip().rstrip("/") for line in res.stdout.splitlines()} - {""})
+            return {"apps": [a for a in apps if is_safe_name(a)]}
     except Exception:
         pass
     cache = load_cloud_cache()
-    apps = sorted(list({v.get("app_name") for v in cache.values() if isinstance(v, dict) and v.get("app_name")}))
+    apps = sorted({v.get("app_name") for v in cache.values() if isinstance(v, dict) and is_safe_name(v.get("app_name"))})
     return {"apps": apps}
 
-@app.get("/api/recovery-key")
-def api_export_recovery_key():
-    rclone_txt = RCLONE_CONFIG_PATH.read_text() if RCLONE_CONFIG_PATH.exists() else ""
-    payload = {
-        "rclone_conf": rclone_txt,
-        "settings": load_settings()
-    }
-    b64 = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("utf-8")
-    return {"recovery_key": f"CBMKEY:{b64}"}
+class RecoveryExportRequest(BaseModel):
+    passphrase: str
 
-@app.post("/api/recovery-key")
-async def api_import_recovery_key(request: Request):
-    body = await request.json()
-    raw_key = body.get("recovery_key", "").strip()
-    if raw_key.startswith("CBMKEY:"):
-        raw_key = raw_key[len("CBMKEY:"):]
+@app.post("/api/recovery-key/export")
+def api_export_recovery_key(req: RecoveryExportRequest):
+    """Khoá khôi phục chứa rclone.conf (token Google Drive…) + mật khẩu mã hoá -> luôn mã hoá bằng cụm mật khẩu
+    (scrypt + AES-256-GCM). Định dạng: CBMKEY2:<base64url(salt|nonce|ciphertext)>."""
+    if len(req.passphrase) < 8 or len(req.passphrase) > 256:
+        raise HTTPException(status_code=400, detail="Cụm mật khẩu bảo vệ khoá cần ít nhất 8 ký tự")
+    payload = {
+        "rclone_conf": RCLONE_CONFIG_PATH.read_text() if RCLONE_CONFIG_PATH.exists() else "",
+        "settings": load_settings(),
+        "manifest_keys": SIGNER.keys(),
+    }
+    return {"recovery_key": encrypt_recovery_key(payload, req.passphrase)}
+
+class RecoveryImportRequest(BaseModel):
+    recovery_key: str
+    passphrase: str = ""
+
+@app.post("/api/recovery-key/import")
+def api_import_recovery_key(req: RecoveryImportRequest):
     try:
-        decoded = json.loads(base64.b64decode(raw_key.encode("utf-8")).decode("utf-8"))
-        if "rclone_conf" in decoded and decoded["rclone_conf"]:
-            RCLONE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            RCLONE_CONFIG_PATH.write_text(decoded["rclone_conf"].strip() + "\n")
-        if "settings" in decoded and isinstance(decoded["settings"], dict):
-            current = load_settings()
-            current.update(decoded["settings"])
-            save_settings(current)
-            reload_scheduler()
-        refresh_cloud_cache()
-        return {"status": "restored", "remotes": get_rclone_remotes()}
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Khóa khôi phục không hợp lệ: {str(e)}")
+        decoded = decrypt_recovery_key(req.recovery_key, req.passphrase)
+        conf = valid_rclone_conf(decoded["rclone_conf"]) if decoded.get("rclone_conf") else None
+        new_settings = None
+        if isinstance(decoded.get("settings"), dict):
+            new_settings = sanitize_settings(decoded["settings"], load_settings())
+    except ValidationError as ve:
+        raise HTTPException(status_code=400, detail=f"Khóa khôi phục không hợp lệ: {ve}")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Khóa khôi phục không hợp lệ")
+    if conf:
+        RCLONE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        RCLONE_CONFIG_PATH.write_text(conf)
+        os.chmod(RCLONE_CONFIG_PATH, 0o600)
+    if new_settings is not None:
+        save_settings(new_settings)
+        reload_scheduler()
+    SIGNER.add_keys(decoded.get("manifest_keys"))
+    refresh_cloud_cache()
+    return {"status": "restored", "remotes": get_rclone_remotes()}
 
 @app.get("/api/overview")
 def api_overview(refresh_cloud: bool = False):
@@ -1446,16 +1554,12 @@ def api_overview(refresh_cloud: bool = False):
     ssd_apps = sorted(list({b["app_name"] for b in merged_backups if b.get("on_ssd")}))
     cloud_apps = sorted(list({b["app_name"] for b in merged_backups if b.get("on_cloud")}))
     all_app_names = sorted(list({c["name"] for c in containers} | {b["app_name"] for b in merged_backups}))
-
-    rclone_conf_content = ""
-    if RCLONE_CONFIG_PATH.exists():
-        try:
-            rclone_conf_content = RCLONE_CONFIG_PATH.read_text()
-        except Exception:
-            pass
+    remotes = get_rclone_remotes()
 
     return {
-        "auth_enabled": bool(ADMIN_PASS),
+        "version": APP_VERSION,
+        "auth": {"mode": AUTH.mode(), "user": AUTH.username(), "can_change_password": AUTH.mode() == "stored"},
+        "auth_enabled": AUTH.mode() != "disabled",
         "disk": {
             "total_gb": round(total / (1024**3), 1),
             "used_gb": round(used / (1024**3), 1),
@@ -1468,14 +1572,11 @@ def api_overview(refresh_cloud: bool = False):
         "app_names": all_app_names,
         "ssd_apps": ssd_apps,
         "cloud_apps": cloud_apps,
-        "backups": merged_backups,
-        "settings": settings,
+        "backups": [{k: v for k, v in b.items() if k != "sig"} for b in merged_backups],
+        "settings": public_settings(settings),
         "last_report": load_last_report(),
-        "rclone": (lambda r: {
-            "configured": len(r) > 0,
-            "remotes": r,
-            "config_text": rclone_conf_content
-        })(get_rclone_remotes()),
+        # Nội dung rclone.conf (token OAuth) KHÔNG gửi kèm ở đây: lấy riêng qua GET /api/rclone/config khi mở trình sửa
+        "rclone": {"configured": len(remotes) > 0, "remotes": remotes},
         "task": TASK_STATE
     }
 
@@ -1486,7 +1587,7 @@ class BatchBackupRequest(BaseModel):
 def api_backup_batch(req: BatchBackupRequest):
     if TASK_STATE.get("active"):
         raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
-    if not req.app_names:
+    if not req.app_names or len(req.app_names) > 500:
         raise HTTPException(status_code=400, detail="Chưa chọn ứng dụng nào!")
     for name in req.app_names:
         validate_safe_segment(name)
@@ -1512,18 +1613,21 @@ class RestoreRequest(BaseModel):
     version_id: str
     source: str = "ssd"
     recreate_container: bool = False
+    allow_unverified: bool = False
 
 @app.post("/api/restore")
 def api_restore(req: RestoreRequest):
     validate_safe_segment(req.app_name)
     validate_safe_segment(req.version_id)
+    if req.source not in ("ssd", "cloud"):
+        raise HTTPException(status_code=400, detail="Nguồn khôi phục không hợp lệ")
     if TASK_STATE.get("active"):
         raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
     CANCEL_EVENT.clear()
     update_task(True, "restore", f"Đang bung dữ liệu [{req.app_name}]...", "Đang chuẩn bị...", 10, "running")
     t = threading.Thread(
         target=restore_single_app,
-        args=(req.app_name, req.version_id, req.source, req.recreate_container),
+        args=(req.app_name, req.version_id, req.source, req.recreate_container, req.allow_unverified),
         daemon=True
     )
     t.start()
@@ -1542,6 +1646,8 @@ def _background_cloud_purge(remote_target_path: str):
 def api_delete_backup(app_name: str, version_id: str, target: str = "both"):
     validate_safe_segment(app_name)
     validate_safe_segment(version_id)
+    if target not in ("ssd", "cloud", "both"):
+        raise HTTPException(status_code=400, detail="target không hợp lệ")
     app_dir = APPS_BACKUP_DIR / app_name
     settings = load_settings()
     remote = settings.get("rclone_remote", "").strip().rstrip("/")
@@ -1585,20 +1691,38 @@ def api_delete_backup(app_name: str, version_id: str, target: str = "both"):
 
 @app.post("/api/settings")
 async def api_save_settings(request: Request):
-    body = await request.json()
-    settings = load_settings()
-    settings.update(body)
+    try:
+        body = await request.json()
+        settings = sanitize_settings(body, load_settings())
+    except ValidationError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Dữ liệu không hợp lệ")
     save_settings(settings)
     reload_scheduler()
     threading.Thread(target=enforce_all_retentions, daemon=True).start()
-    return {"status": "saved", "settings": settings}
+    return {"status": "saved", "settings": public_settings(settings)}
+
+@app.get("/api/rclone/config")
+def api_get_rclone_config():
+    text = ""
+    if RCLONE_CONFIG_PATH.exists():
+        try:
+            text = RCLONE_CONFIG_PATH.read_text()
+        except Exception:
+            pass
+    return {"config_text": text, "path": str(RCLONE_CONFIG_PATH)}
 
 @app.post("/api/rclone/config")
 async def api_save_rclone_config(request: Request):
-    body = await request.json()
-    config_text = body.get("config_text", "").strip()
+    try:
+        body = await request.json()
+        text = valid_rclone_conf(body.get("config_text", "") if isinstance(body, dict) else None)
+    except (ValidationError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
     RCLONE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RCLONE_CONFIG_PATH.write_text(config_text + "\n")
+    RCLONE_CONFIG_PATH.write_text(text)
+    os.chmod(RCLONE_CONFIG_PATH, 0o600)
     remotes = get_rclone_remotes()
     return {"status": "saved", "remotes": remotes}
 
@@ -1630,3 +1754,7 @@ def api_cloud_pull(req: CloudActionRequest = CloudActionRequest()):
     t = threading.Thread(target=pull_from_cloud_worker, kwargs={"app_name": req.app_name}, daemon=True)
     t.start()
     return {"status": "started"}
+
+# File tĩnh của giao diện (CSS/JS/font/icon đã build). Mount cuối cùng để không che API.
+if (WEB_ROOT / "static").is_dir():
+    app.mount("/static", StaticFiles(directory=WEB_ROOT / "static"), name="static")

@@ -1,0 +1,23 @@
+/*
+ * Tailwind CSS v4 — source file. Built by `npm run build` (and by the Dockerfile "web" stage)
+ * into static/css/app.css (not committed). Same setup as AppManager Pro so tokens stay in sync.
+ */
+@import "tailwindcss" source(none);
+
+/* Only scan the UI files */
+@source "../../index.html";
+@source "../../login.html";
+@source "../../settings.html";
+@source "../js";
+
+/* Default = dark. html.light switches to the light theme (same convention as AppManager / Home OS). */
+@custom-variant light (&:where(.light, .light *));
+
+@import "./glass.css";
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}

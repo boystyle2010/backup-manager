@@ -8,9 +8,18 @@ services:
     environment:
       BACKUP_ROOT: /DATA/Backups
       TZ: America/Denver
-      # (Tùy chọn bảo mật) Bỏ dấu # nếu muốn khóa toàn bộ Web UI & API bằng Basic Auth
+      # Đăng nhập: lần đầu mở Web UI sẽ yêu cầu tạo tài khoản quản trị (lưu băm scrypt trong BACKUP_ROOT/.auth.json).
+      # Hoặc đặt sẵn qua biến môi trường (khi đó không đổi mật khẩu trên giao diện được):
       # ADMIN_USER: admin
       # ADMIN_PASS: changeme_strong_password
+      # Chỉ tin X-Forwarded-For từ reverse proxy này (CIDR, phân cách dấu phẩy) — dùng cho giới hạn đăng nhập sai:
+      # TRUSTED_PROXIES: 172.17.0.1/32
+      # Thư mục được phép ghi đè khi khôi phục (mặc định như dưới):
+      # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes
+      # Cho phép nhúng iframe từ origin khác (Home OS cùng origin qua /proxy thì không cần):
+      # EMBED_ORIGINS: https://home.example.lan
+      # Tắt hẳn đăng nhập (KHÔNG khuyến nghị: app có quyền root qua docker.sock):
+      # AUTH_DISABLED: "1"
     ports:
       - mode: ingress
         target: 8095

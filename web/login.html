@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark" data-page="login">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090f1d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Backup Manager · Sign in</title>
+  <link rel="icon" type="image/png" href="static/icon.png" />
+  <link rel="apple-touch-icon" href="static/icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <script src="static/js/boot.js"></script>
+  <link rel="stylesheet" href="static/css/app.css" />
+  <script src="static/js/i18n.js"></script>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/icons.js"></script>
+  <script src="static/js/common.js"></script>
+  <script src="static/js/login.js"></script>
+  <script defer src="static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="loginPage()">
+  <div class="ambient-bg"></div>
+  <div class="ambient-grid"></div>
+  <div id="icon-sprite"></div>
+
+  <main class="page-layer min-h-screen flex items-center justify-center px-4 py-10" style="padding-top: calc(40px + var(--sat))">
+    <div class="w-full max-w-[400px]" x-cloak>
+      <div class="flex flex-col items-center text-center gap-3 mb-6">
+        <span class="brand-squircle block w-[76px] h-[76px]"><img src="static/icon.png" alt="" /></span>
+        <div>
+          <div class="text-[24px] font-extrabold tracking-tight flex items-center justify-center gap-2">Backup Manager <span class="pro-badge">Pro</span></div>
+          <div class="text-[13px] text-muted mt-1" x-text="setup ? t('setupSub') : t('loginSub')"></div>
+        </div>
+      </div>
+
+      <form @submit.prevent="submit()" class="glass-panel rounded-[28px] p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h1 class="text-[18px] font-extrabold" x-text="setup ? t('setupTitle') : t('loginTitle')"></h1>
+          <button type="button" @click="toggleLang()" class="glass-btn h-8 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1">
+            <svg class="w-3.5 h-3.5"><use href="#i-globe"/></svg><span x-text="lang.toUpperCase()"></span>
+          </button>
+        </div>
+
+        <div x-show="error" class="rounded-2xl border chip-rose px-3.5 py-2.5 text-[13px] font-semibold flex gap-2">
+          <svg class="w-4 h-4 shrink-0 mt-0.5"><use href="#i-warn"/></svg><span x-text="error"></span>
+        </div>
+
+        <label class="block space-y-1.5">
+          <span class="ios-label !p-0" x-text="t('username')"></span>
+          <span class="relative block">
+            <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2"><use href="#i-user"/></svg>
+            <input type="text" x-model="username" autocomplete="username" autocapitalize="off" spellcheck="false" required class="glass-input w-full h-12 pl-10 pr-3 text-[15px]" />
+          </span>
+        </label>
+        <label class="block space-y-1.5">
+          <span class="ios-label !p-0" x-text="t('password')"></span>
+          <span class="relative block">
+            <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2"><use href="#i-lock"/></svg>
+            <input :type="showPass ? 'text' : 'password'" x-model="password" :autocomplete="setup ? 'new-password' : 'current-password'" required class="glass-input w-full h-12 pl-10 pr-11 text-[15px]" />
+            <button type="button" @click="showPass = !showPass" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-subtle"><svg class="w-4 h-4"><use :href="showPass ? '#i-eye-off' : '#i-eye'"/></svg></button>
+          </span>
+        </label>
+        <label x-show="setup" class="block space-y-1.5">
+          <span class="ios-label !p-0" x-text="t('passwordConfirm')"></span>
+          <input :type="showPass ? 'text' : 'password'" x-model="password2" autocomplete="new-password" :required="setup" class="glass-input w-full h-12 px-3.5 text-[15px]" />
+        </label>
+
+        <label x-show="!setup" class="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+          <span class="text-[13.5px] font-semibold" x-text="t('remember')"></span>
+          <button type="button" class="ios-switch" :class="remember ? 'is-on' : ''" @click="remember = !remember" role="switch" :aria-checked="remember"></button>
+        </label>
+
+        <button type="submit" :disabled="busy" class="glass-btn-primary w-full h-12 rounded-2xl text-[15px] font-bold inline-flex items-center justify-center gap-2">
+          <svg x-show="busy" class="w-4 h-4 spin"><use href="#i-spinner"/></svg>
+          <span x-text="busy ? t('signingIn') : (setup ? t('createAccount') : t('signIn'))"></span>
+        </button>
+      </form>
+
+      <div class="flex items-center justify-center gap-1.5 flex-wrap mt-5">
+        <span class="chip chip-sky"><svg><use href="#i-drive"/></svg>SSD</span>
+        <span class="chip chip-violet"><svg><use href="#i-cloud"/></svg>Rclone</span>
+        <span class="chip chip-amber"><svg><use href="#i-lock"/></svg>AES-256</span>
+        <span class="chip chip-emerald"><svg><use href="#i-calendar"/></svg>Cron</span>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

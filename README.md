@@ -19,7 +19,7 @@
 
 ## Overview
 
-**CasaOS Backup Manager Pro** is a lightweight, self-contained container backup and disaster recovery solution purpose-built for **CasaOS**, **Portainer**, and **Linux Docker Homelabs**. Engineered with an **Ultra Glassmorphism & Bento Telemetry UI**, it delivers a native, zero-lag experience on both desktop browsers and iOS Safari.
+**CasaOS Backup Manager Pro** is a lightweight, self-contained container backup and disaster recovery solution purpose-built for **CasaOS**, **Portainer**, and **Linux Docker Homelabs**. Its **Liquid Glass UI** matches the rest of the ecosystem (**Home OS**, **AppManager Pro**, **OmniDrive Pro**): same tokens, iOS-style Settings, bottom sheets on the phone, and it follows the Home OS theme, accent and language when opened inside Home OS.
 
 It automatically discovers running and stopped containers, extracts full container specifications (`container_spec.json` including networks, environment variables, port bindings, and volumes), compresses persistent `AppData` directories safely while containers are live, verifies integrity via `SHA-256`, optionally encrypts archives with `AES-256-CBC`, and syncs snapshots to your cloud storage via **Rclone**.
 
@@ -32,7 +32,8 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Full Container Recreation**: Restores not only persistent volume data but can also recreate missing Docker networks and redeploy containers from scratch on a fresh OS installation.
 - **Dedicated Home Assistant Schedule**: Separate cron scheduling for Home Assistant with automatic pre-backup cleanup of `.sync-conflict` files, `.corrupt` databases, and old logs.
 - **End-to-End AES-256 Encryption**: Password-protected encryption (`PBKDF2` + `AES-256-CBC`) before uploading snapshots to Google Drive, OneDrive, S3, or WebDAV.
-- **1-Tap Cloud Recovery Key (`CBMKEY`)**: Export your entire Rclone configuration and app settings into a single Base64 recovery string for instant setup on new servers.
+- **Encrypted Recovery Key (`CBMKEY2`)**: Export your Rclone configuration, settings and backup-signing keys as one string protected by your own passphrase (scrypt + AES-256-GCM) for instant setup on new servers.
+- **Secure by default**: first-run admin account (scrypt), sessions that end on password change, CSRF protection, login rate limiting, signed backup manifests (tampered Cloud backups are refused), restore paths limited to `RESTORE_ROOTS`, strict security headers, no third-party scripts.
 - **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for newer Python base images, Rclone releases, and PyPI dependencies, automatically testing, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.
 - **Bilingual UI**: Instant toggle between **English (EN)** and **Vietnamese (VI)**, plus Dark/Light theme support.
 
@@ -108,6 +109,16 @@ Once started, open your browser at:
 http://<YOUR_SERVER_IP>:8095
 ```
 
+On the first visit you create the admin account. The app controls Docker through `docker.sock` (root on the host), so keep it behind a login — see the optional variables below.
+
+| Variable | Purpose |
+|---|---|
+| `ADMIN_USER` / `ADMIN_PASS` | Set the login in the compose file instead of the first-run screen |
+| `TRUSTED_PROXIES` | CIDRs of your reverse proxy; only then `X-Forwarded-For` is used for the login rate limit |
+| `RESTORE_ROOTS` | Folders a restore may write to (default `/DATA,/var/lib/docker/volumes`) |
+| `EMBED_ORIGINS` | Other origins allowed to show the app in an iframe |
+| `AUTH_DISABLED=1` | Turn the login off (not recommended) |
+
 ---
 
 ## How to Configure Rclone (Cloud Storage)
@@ -121,8 +132,8 @@ Each user configures their own private cloud storage credentials locally. Your `
    rclone config
    ```
    *(Follow the interactive prompts to authenticate Google Drive, OneDrive, Dropbox, S3, etc., then run `rclone config file` to view the generated config content).*
-2. Open **CasaOS Backup Manager** (`http://<SERVER_IP>:8095`) -> Go to the **Settings** tab.
-3. Under **Cloud Storage (Rclone)**, click **Edit rclone.conf**.
+2. Open **CasaOS Backup Manager** (`http://<SERVER_IP>:8095`) -> tap the gear -> **Cloud connection**.
+3. Tap **Edit rclone.conf**.
 4. Paste your configuration block into the editor, for example:
    ```ini
    [gdrive]
@@ -141,11 +152,12 @@ If you prefer configuring via SSH on your server:
 docker exec -it casaos-backup-manager rclone config
 ```
 
-### Method C: 1-Tap Recovery Key (`CBMKEY`)
+### Method C: Recovery Key (`CBMKEY2`)
 
-1. Once your cloud connection and backup policies are configured, go to **Settings** -> **Cloud Recovery Key** and click **Copy Key**.
-2. Save the `CBMKEY:ey...` string in a secure note or password manager.
-3. On any new server installation, simply click **Paste Key**, insert your `CBMKEY`, and click **Restore** to recover your cloud connection and schedules in one tap.
+1. Once your cloud connection and backup policies are configured, go to **Settings** -> **Recovery key**, choose a passphrase (8+ characters) and tap **Export**.
+2. Save the `CBMKEY2:...` string in a password manager; keep the passphrase separately.
+3. On a new server, open **Settings** -> **Recovery key**, paste the key, enter the passphrase and tap **Import** to recover your cloud connection, schedules and the keys that verify your Cloud backups.
+   Old `CBMKEY:` keys from earlier versions can still be imported.
 
 ---
 
@@ -163,17 +175,37 @@ Because our GitHub Actions workflow automatically checks and builds updated base
 
 ---
 
+## Developing the UI
+
+The Docker image builds the UI itself. To work on it locally:
+
+```bash
+cd web && npm ci && npm run build      # or: npm run watch
+cd ../app && BACKUP_ROOT=/tmp/cbm uvicorn main:app --port 8095
+```
+
+The UI only uses the JSON API described in [`docs/API.md`](docs/API.md) and relative URLs, so it works at `/`, behind the Home OS proxy, and with any backend that follows that contract.
+
+---
+
 ## Project Structure
 
 ```text
 casaos-backup-manager/
 ├── .github/workflows/
 │   └── auto-update-base.yml  # Daily CI/CD bot: updates bases, CHANGELOG.md & GHCR image
-├── app/
-│   ├── main.py               # FastAPI Backend (Docker SDK, Rclone engine, SHA-256, Cron)
-│   └── templates/
-│       └── index.html        # Glassmorphic Bento UI (TailwindCSS + Alpine.js, EN/VI)
-├── icon.png                  # 3D Transparent PNG Icon (512x512)
+├── app/                      # FastAPI backend (JSON API only)
+│   ├── main.py               # Docker SDK, Rclone engine, SHA-256, Cron, API routes
+│   ├── auth.py               # Login, first-run setup, sessions, rate limit
+│   └── safety.py             # Input validation, restore path checks, manifest signing, recovery key
+├── web/                      # Static UI (no server templates) — reusable as-is by a Go backend
+│   ├── index.html            # Dashboard (apps, backups, restore/delete sheets)
+│   ├── settings.html         # Settings (iOS-style sub-pages)
+│   ├── login.html            # Sign-in / first-run setup
+│   ├── package.json          # Tailwind v4 build + vendored Alpine.js & Plus Jakarta Sans
+│   └── static/{css,js}/      # glass.css tokens, page logic, i18n (EN/VI), icon sprite
+├── docs/API.md               # HTTP API contract shared by the UI and any backend
+├── icon.svg / icon.png       # App icon (512x512, Home OS style)
 ├── Dockerfile                # Container build instructions
 ├── requirements.txt          # Pinned Python dependencies
 ├── docker-compose.yml        # Ready-to-use deployment stack

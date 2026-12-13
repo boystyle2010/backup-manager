@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark" data-page="settings">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090f1d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Backup Manager · Settings</title>
+  <link rel="icon" type="image/png" href="static/icon.png" />
+  <link rel="apple-touch-icon" href="static/icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <script src="static/js/boot.js"></script>
+  <link rel="stylesheet" href="static/css/app.css" />
+  <script src="static/js/i18n.js"></script>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/icons.js"></script>
+  <script src="static/js/common.js"></script>
+  <script src="static/js/settings.js"></script>
+  <script defer src="static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="settingsPage()">
+  <div class="ambient-bg"></div>
+  <div id="icon-sprite"></div>
+
+  <div class="page-layer min-h-screen" x-cloak>
+    <div class="max-w-2xl mx-auto px-4 pb-40" style="padding-top: calc(12px + var(--sat))">
+      <!-- top bar -->
+      <div class="flex items-center gap-2 h-[50px]">
+        <button x-show="page !== 'home'" type="button" @click="settingsBack()" class="icon-btn glass-btn"><svg><use href="#i-chevron-left"/></svg></button>
+        <h2 class="flex-1 min-w-0 truncate font-extrabold" :class="page === 'home' ? 'text-[30px] tracking-tight' : 'text-[17px] text-center'" x-text="pageTitle()"></h2>
+        <a href="./" class="icon-btn glass-btn" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
+      </div>
+
+      <!-- HOME -->
+      <div x-show="page === 'home'" class="space-y-6 pt-3">
+        <div>
+          <div class="ios-label" x-text="t('grpBackup')"></div>
+          <div class="ios-group">
+            <template x-for="it in menu().backup" :key="it.id">
+              <button type="button" class="ios-row" @click="goPage(it.id)">
+                <span class="flex items-center gap-3 min-w-0"><span class="ios-ic" :class="it.cls"><svg><use :href="'#' + it.icon"/></svg></span><span class="text-[14.5px] font-semibold truncate" x-text="t(it.label)"></span></span>
+                <span class="flex items-center gap-1.5 min-w-0"><span class="text-[13px] text-muted truncate max-w-[9rem]" x-text="it.desc"></span><span x-show="it.dot" class="w-2 h-2 rounded-full bg-sky-400"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></span>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('grpCloud')"></div>
+          <div class="ios-group">
+            <template x-for="it in menu().cloud" :key="it.id">
+              <button type="button" class="ios-row" @click="goPage(it.id)">
+                <span class="flex items-center gap-3 min-w-0"><span class="ios-ic" :class="it.cls"><svg><use :href="'#' + it.icon"/></svg></span><span class="text-[14.5px] font-semibold truncate" x-text="t(it.label)"></span></span>
+                <span class="flex items-center gap-1.5 min-w-0"><span class="text-[13px] text-muted truncate max-w-[9rem]" x-text="it.desc"></span><span x-show="it.dot" class="w-2 h-2 rounded-full bg-sky-400"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></span>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('grpGeneral')"></div>
+          <div class="ios-group">
+            <template x-for="it in menu().general" :key="it.id">
+              <button type="button" class="ios-row" @click="goPage(it.id)">
+                <span class="flex items-center gap-3 min-w-0"><span class="ios-ic" :class="it.cls"><svg><use :href="'#' + it.icon"/></svg></span><span class="text-[14.5px] font-semibold truncate" x-text="t(it.label)"></span></span>
+                <span class="flex items-center gap-1.5 min-w-0"><span class="text-[13px] text-muted truncate max-w-[9rem]" x-text="it.desc"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></span>
+              </button>
+            </template>
+          </div>
+        </div>
+        <button x-show="data.auth.mode !== 'disabled'" type="button" @click="logout()" class="ios-group w-full ios-row justify-center text-[14.5px] font-bold text-rose-400" x-text="t('logout')"></button>
+      </div>
+
+      <!-- POLICY -->
+      <div x-show="page === 'policy'" class="space-y-6 pt-3">
+        <div>
+          <div class="ios-label" x-text="t('backupMode')"></div>
+          <div class="ios-group">
+            <template x-for="m in ['local', 'local_cloud', 'cloud']" :key="m">
+              <button type="button" class="ios-row" @click="form.backup_mode = m">
+                <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('mode_' + m)"></span><span class="block text-[12px] text-muted" x-text="t('mode_' + m + '_desc')"></span></span>
+                <svg x-show="form.backup_mode === m" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('limits')"></div>
+          <div class="ios-group">
+            <label class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('retention')"></span><input type="number" min="1" max="100" x-model.number="form.retention_count" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /></label>
+            <label class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('maxAppSize')"></span><span class="flex items-center gap-1.5"><input type="number" min="0.1" step="1" x-model.number="form.max_app_size_gb" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /><span class="text-[12px] text-muted">GB</span></span></label>
+            <label class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('minFree')"></span><span class="flex items-center gap-1.5"><input type="number" min="0" step="1" x-model.number="form.min_free_ssd_gb" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /><span class="text-[12px] text-muted">GB</span></span></label>
+          </div>
+          <div class="ios-foot" x-text="t('limitsFoot')"></div>
+        </div>
+      </div>
+
+      <!-- SCHEDULE -->
+      <div x-show="page === 'schedule'" class="space-y-6 pt-3">
+        <div>
+          <div class="ios-group">
+            <div class="ios-row">
+              <span class="text-[14.5px] font-semibold" x-text="t('autoSchedule')"></span>
+              <button type="button" class="ios-switch" :class="form.schedule_enabled ? 'is-on' : ''" @click="form.schedule_enabled = !form.schedule_enabled" role="switch"></button>
+            </div>
+            <div class="ios-row" x-show="form.schedule_enabled">
+              <input type="text" x-model.trim="form.schedule" placeholder="0 3 * * *" class="glass-input flex-1 h-10 px-3 font-mono-code text-[13.5px]" />
+              <select @change="if ($event.target.value) form.schedule = $event.target.value; $event.target.value = ''" class="glass-input h-10 pl-3 text-[12.5px] font-semibold">
+                <option value="" x-text="t('preset')"></option>
+                <option value="0 3 * * *">03:00</option>
+                <option value="0 2 * * *">02:00</option>
+                <option value="0 3 * * 0" x-text="t('weekly')"></option>
+                <option value="0 */12 * * *">12h</option>
+              </select>
+            </div>
+          </div>
+          <div class="ios-foot" x-text="t('cronHint')"></div>
+        </div>
+        <div x-show="form.schedule_enabled">
+          <div class="ios-label" x-text="t('autoApps')"></div>
+          <div class="flex flex-wrap gap-1.5">
+            <template x-for="c in data.containers" :key="c.name">
+              <button type="button" @click="toggleExcluded(c.name)" class="glass-btn h-8 px-3 rounded-full text-[12.5px] font-semibold inline-flex items-center gap-1.5"
+                      :class="form.excluded_auto_apps.includes(c.name) ? 'opacity-50 line-through' : 'text-sky-400'">
+                <span class="w-1.5 h-1.5 rounded-full" :class="form.excluded_auto_apps.includes(c.name) ? 'bg-slate-500' : 'bg-sky-400'"></span><span x-text="c.name"></span>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('haSchedule')"></div>
+          <div class="ios-group">
+            <div class="ios-row">
+              <span class="flex items-center gap-3"><span class="ios-ic bg-gradient-to-br from-sky-400 to-cyan-600"><svg><use href="#i-home"/></svg></span><span class="text-[14.5px] font-semibold" x-text="t('haScheduleOn')"></span></span>
+              <button type="button" class="ios-switch" :class="form.ha_schedule_enabled ? 'is-on' : ''" @click="form.ha_schedule_enabled = !form.ha_schedule_enabled" role="switch"></button>
+            </div>
+            <div class="ios-row" x-show="form.ha_schedule_enabled">
+              <select x-model="form.ha_schedule" class="glass-input w-full h-10 pl-3 text-[13.5px] font-semibold">
+                <option value="30 3 * * 0" x-text="t('haWeekly')"></option>
+                <option value="30 3 1,15 * *" x-text="t('haBiweekly')"></option>
+                <option value="30 3 1 * *" x-text="t('haMonthly')"></option>
+                <template x-if="!['30 3 * * 0', '30 3 1,15 * *', '30 3 1 * *'].includes(form.ha_schedule)"><option :value="form.ha_schedule" x-text="form.ha_schedule"></option></template>
+              </select>
+            </div>
+            <div class="ios-row">
+              <span class="text-[14px] font-semibold" x-text="t('haClean')"></span>
+              <button type="button" class="ios-switch" :class="form.ha_auto_clean ? 'is-on' : ''" @click="form.ha_auto_clean = !form.ha_auto_clean" role="switch"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ENCRYPTION -->
+      <div x-show="page === 'encryption'" class="space-y-6 pt-3">
+        <div>
+          <div class="ios-group">
+            <div class="ios-row">
+              <span class="text-[14.5px] font-semibold" x-text="t('encryption')"></span>
+              <button type="button" class="ios-switch" :class="form.encryption_enabled ? 'is-on' : ''" @click="form.encryption_enabled = !form.encryption_enabled" role="switch"></button>
+            </div>
+            <div class="ios-row">
+              <label class="relative flex-1">
+                <input :type="showPw ? 'text' : 'password'" x-model="form.encryption_password" autocomplete="new-password"
+                       :placeholder="data.settings.encryption_password_set ? t('encPwKeep') : t('encPwNew')" class="glass-input w-full h-10 pl-3 pr-10 text-[14px]" />
+                <button type="button" @click="showPw = !showPw" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-subtle"><svg class="w-4 h-4"><use :href="showPw ? '#i-eye-off' : '#i-eye'"/></svg></button>
+              </label>
+            </div>
+          </div>
+          <div class="ios-foot" x-text="t('encFoot')"></div>
+        </div>
+      </div>
+
+      <!-- CLOUD -->
+      <div x-show="page === 'cloud'" class="space-y-6 pt-3">
+        <div class="glass-card rounded-[22px] p-4 flex items-center gap-3">
+          <span class="ios-ic !w-11 !h-11 !rounded-xl" :class="data.rclone.configured ? 'bg-gradient-to-br from-emerald-400 to-emerald-600' : 'bg-gradient-to-br from-amber-400 to-orange-500'"><svg><use href="#i-cloud"/></svg></span>
+          <div class="min-w-0">
+            <div class="text-[15px] font-bold" x-text="data.rclone.configured ? t('cloudReady') : t('cloudNotSet')"></div>
+            <div class="text-[12px] text-muted truncate" x-text="data.rclone.configured ? data.rclone.remotes.join(', ') : t('cloudSetupHint')"></div>
+            <div class="text-[12px] text-muted truncate"><span x-text="t('lastSync') + ': '"></span><span x-text="tr(data.settings.last_cloud_sync)"></span></div>
+            <div x-show="data.settings.last_cloud_error" class="text-[12px] text-rose-400 truncate" x-text="data.settings.last_cloud_error"></div>
+          </div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('remotePath')"></div>
+          <div class="ios-group"><div class="ios-row"><input type="text" x-model.trim="form.rclone_remote" placeholder="gdrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" /></div></div>
+          <div class="ios-foot" x-text="t('remoteFoot')"></div>
+        </div>
+        <div>
+          <div class="ios-label">rclone.conf</div>
+          <div class="ios-group">
+            <button type="button" class="ios-row" @click="toggleRcloneEditor()">
+              <span class="flex items-center gap-3"><span class="ios-ic bg-gradient-to-br from-slate-500 to-slate-700"><svg><use href="#i-terminal"/></svg></span><span class="text-[14.5px] font-semibold" x-text="t('editRclone')"></span></span>
+              <svg class="ios-chevron transition-transform" :class="rclone.open ? 'rotate-90' : ''"><use href="#i-chevron-right"/></svg>
+            </button>
+          </div>
+          <div x-show="rclone.open" class="mt-2 space-y-2">
+            <textarea x-model="rclone.text" rows="9" spellcheck="false" autocapitalize="off" class="code-input w-full p-3 font-mono-code"></textarea>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11.5px] text-subtle font-mono-code truncate" x-text="rclone.path"></span>
+              <button type="button" @click="saveRclone()" class="glass-btn-success h-9 px-4 rounded-xl text-[13px] font-bold" x-text="t('saveRclone')"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RECOVERY KEY -->
+      <div x-show="page === 'recovery'" class="space-y-6 pt-3">
+        <div class="ios-foot !pt-0 !text-[13px]" x-text="t('recoveryIntro')"></div>
+        <div>
+          <div class="ios-label" x-text="t('recoveryExport')"></div>
+          <div class="ios-group">
+            <div class="ios-row"><input type="password" x-model="rk.pass" autocomplete="new-password" :placeholder="t('recoveryPass')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+            <button type="button" class="ios-row text-sky-400 font-bold text-[14.5px] justify-center" :disabled="rk.pass.length < 8 || rk.busy" @click="exportKey()" x-text="t('recoveryCopy')"></button>
+            <div class="ios-row" x-show="rk.out"><textarea readonly x-model="rk.out" rows="3" @focus="$event.target.select()" class="glass-input w-full p-3 font-mono-code text-[11.5px]"></textarea></div>
+          </div>
+          <div class="ios-foot" x-text="t('recoveryExportFoot')"></div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('recoveryImport')"></div>
+          <div class="ios-group">
+            <div class="ios-row"><textarea x-model.trim="rk.key" rows="3" spellcheck="false" placeholder="CBMKEY2:…" class="glass-input w-full p-3 font-mono-code text-[12px]"></textarea></div>
+            <div class="ios-row"><input type="password" x-model="rk.importPass" autocomplete="off" :placeholder="t('recoveryPassImport')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+            <button type="button" class="ios-row text-violet-400 font-bold text-[14.5px] justify-center" :disabled="!rk.key || rk.busy" @click="importKey()" x-text="t('recoveryApply')"></button>
+          </div>
+          <div class="ios-foot" x-text="t('recoveryImportFoot')"></div>
+        </div>
+      </div>
+
+      <!-- APPEARANCE -->
+      <div x-show="page === 'appearance'" class="space-y-6 pt-3">
+        <div x-show="embedded" class="ios-foot !pt-0 !text-[13px]" x-text="t('followsHomeOS')"></div>
+        <div>
+          <div class="ios-label" x-text="t('theme')"></div>
+          <div class="segmented">
+            <template x-for="m in ['dark', 'light', 'auto']" :key="m">
+              <button type="button" @click="setUi('theme', m)" :class="ui.theme === m ? 'is-active' : ''">
+                <svg class="w-4 h-4"><use :href="m === 'dark' ? '#i-moon' : m === 'light' ? '#i-sun' : '#i-auto'"/></svg><span x-text="t('theme_' + m)"></span>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('accent')"></div>
+          <div class="ios-group"><div class="ios-row !justify-start gap-3">
+            <template x-for="a in accents" :key="a.id">
+              <button type="button" @click="setUi('accent', a.id)" class="w-9 h-9 rounded-full flex items-center justify-center" :style="`background:${a.hex}`" :aria-label="a.id">
+                <svg x-show="(ui.accent || 'sky') === a.id" class="w-4 h-4 text-white"><use href="#i-check"/></svg>
+              </button>
+            </template>
+          </div></div>
+        </div>
+        <div>
+          <div class="ios-label" x-text="t('language')"></div>
+          <div class="ios-group">
+            <template x-for="l in [['vi', 'Tiếng Việt'], ['en', 'English']]" :key="l[0]">
+              <button type="button" class="ios-row" @click="setLang(l[0])">
+                <span class="text-[14.5px] font-semibold" x-text="l[1]"></span>
+                <svg x-show="lang === l[0]" class="w-5 h-5 text-sky-400"><use href="#i-check"/></svg>
+              </button>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECURITY -->
+      <div x-show="page === 'security'" class="space-y-6 pt-3">
+        <div class="glass-card rounded-[22px] p-4 flex items-center gap-3">
+          <span class="ios-ic !w-11 !h-11 !rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600"><svg><use href="#i-shield"/></svg></span>
+          <div class="min-w-0">
+            <div class="text-[15px] font-bold" x-text="data.auth.user || 'admin'"></div>
+            <div class="text-[12px] text-muted" x-text="t('authMode_' + data.auth.mode)"></div>
+          </div>
+        </div>
+        <div x-show="data.auth.can_change_password">
+          <div class="ios-label" x-text="t('changePassword')"></div>
+          <div class="ios-group">
+            <div class="ios-row"><input type="password" x-model="pw.current" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+            <div class="ios-row"><input type="password" x-model="pw.next" autocomplete="new-password" :placeholder="t('pwNew')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+            <div class="ios-row"><input type="password" x-model="pw.confirm" autocomplete="new-password" :placeholder="t('pwConfirm')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+            <button type="button" class="ios-row justify-center text-sky-400 font-bold text-[14.5px]" :disabled="!pw.current || pw.next.length < 8 || pw.next !== pw.confirm || pw.busy" @click="changePassword()" x-text="t('pwSave')"></button>
+          </div>
+          <div class="ios-foot" x-text="t('pwFoot')"></div>
+        </div>
+        <div x-show="data.auth.mode === 'env'" class="ios-foot !text-[13px]" x-text="t('pwEnvFoot')"></div>
+      </div>
+
+      <!-- ABOUT -->
+      <div x-show="page === 'about'" class="space-y-6 pt-3">
+        <div class="flex flex-col items-center text-center gap-2 pt-2">
+          <span class="brand-squircle block w-20 h-20"><img src="static/icon.png" alt="" /></span>
+          <div class="text-[20px] font-extrabold flex items-center gap-1.5">Backup Manager <span class="pro-badge">Pro</span></div>
+          <div class="text-[13px] text-muted" x-text="t('subtitle')"></div>
+        </div>
+        <div class="ios-group">
+          <div class="ios-row text-[14px]"><span x-text="t('version')"></span><span class="text-muted font-mono-code" x-text="data.version"></span></div>
+          <a class="ios-row text-[14px]" href="https://github.com/boystyle2010/casaos-backup-manager" target="_blank" rel="noopener noreferrer"><span>GitHub</span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></a>
+          <a class="ios-row text-[14px]" href="https://github.com/boystyle2010/casaos-backup-manager/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><span x-text="t('changelog')"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Unsaved changes capsule (Home OS / AppManager style) -->
+    <div x-show="changes() > 0" x-transition.opacity class="fixed z-[55] inset-x-3 max-w-md mx-auto" style="bottom: calc(14px + var(--sab))">
+      <div class="glass-panel capsule h-14 pl-5 pr-2 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+        <span class="flex-1 min-w-0 text-[14px] font-bold truncate" x-text="changes() + ' ' + t(changes() === 1 ? 'change' : 'changes')"></span>
+        <button type="button" @click="discard()" class="glass-btn capsule h-10 px-4 text-[13.5px] font-bold" x-text="t('discard')"></button>
+        <button type="button" @click="saveSettings()" :disabled="saving" class="glass-btn-primary capsule h-10 px-5 text-[13.5px] font-bold inline-flex items-center gap-1.5">
+          <svg x-show="saving" class="w-4 h-4 spin"><use href="#i-spinner"/></svg><span x-text="t('save')"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div x-show="toast.msg" x-transition.opacity class="fixed z-[80] inset-x-3 max-w-md mx-auto" style="top: calc(10px + var(--sat))" x-cloak>
+    <div class="glass-panel toast px-4 py-3 flex items-center gap-3 text-[13px]">
+      <span class="ios-ic !w-7 !h-7" :class="toast.type === 'error' ? 'bg-rose-500' : 'bg-emerald-500'"><svg><use :href="toast.type === 'error' ? '#i-warn' : '#i-check'"/></svg></span>
+      <span class="flex-1 font-semibold leading-snug break-words" x-text="toast.msg"></span>
+      <button type="button" @click="toast.msg = ''" class="text-subtle"><svg class="w-4 h-4"><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+</body>
+</html>
