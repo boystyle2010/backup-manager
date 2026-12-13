@@ -28,7 +28,7 @@ It automatically discovers running and stopped containers, extracts full contain
 
 ## Key Features
 
-- **Bento Telemetry Dashboard**: Real-time monitoring of active containers, snapshot counts, cloud sync status, and system SSD usage (`AppData` vs. `Backups`).
+- **Dashboard**: one row per app with its tile, size, last backup and a single pill for Backup / Restore / Delete; live progress, snapshot counts, Cloud sync status and SSD usage (`AppData` vs. `Backups`).
 - **Smart SSD Disk Guard**: Configurable per-container size limits (e.g., skip containers exceeding `10 GB`) and minimum free SSD space guards (e.g., abort and clean up temporary files if free space drops below `5 GB`).
 - **Full Container Recreation**: Restores not only persistent volume data but can also recreate missing Docker networks and redeploy containers from scratch on a fresh OS installation.
 - **Dedicated Home Assistant Schedule**: Separate cron scheduling for Home Assistant with automatic pre-backup cleanup of `.sync-conflict` files, `.corrupt` databases, and old logs.
@@ -44,7 +44,9 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Account security**: two-step verification (TOTP + recovery codes), signed-in device list with remote sign-out, scoped API tokens for Home Assistant / scripts.
 - **Sign-in from Home OS**: create a link code in Settings → Account & security, paste it into Home OS → Settings → Connected apps → Backup Manager Pro, and Backup Manager opens inside Home OS already signed in (one-time signed tickets).
 - **Schedule builder & activity history**: pick days and time instead of writing cron, see the next run, and browse every backup / restore / verification.
-- **Bilingual UI**: Instant toggle between **English (EN)** and **Vietnamese (VI)**, plus Dark/Light theme support.
+- **Automatic-apps list**: choose which apps the schedule backs up from a searchable list (filter on / off, turn all or only the shown apps on or off) — made for servers with 100+ apps.
+- **Appearance**: English / Vietnamese, light / dark / auto, accent colour, corner radius, glass strength, four icon variants and a splash screen; Settings → About checks GitHub Releases for a new version.
+- **Mobile first**: built for iPhone Safari and the Home OS app frame (safe areas, bottom sheets, large touch targets).
 
 ---
 
@@ -128,6 +130,10 @@ On the first visit you create the admin account. The app controls Docker through
 | `EMBED_ORIGINS` | Other origins allowed to show the app in an iframe |
 | `UPDATE_CHECK=0` | Do not check GitHub Releases for a new version (Settings → About) |
 | `AUTH_DISABLED=1` | Turn the login off (not recommended) |
+| `SELF_CONTAINER_NAME` | Name of this container if you changed it (it is never stopped or backed up by itself) |
+| `BACKUP_ROOT` | Where backups, settings and the account live (default `/DATA/Backups`) |
+
+Everything the app stores (account, sessions, 2FA, API tokens, Home OS link, settings, history, signing keys) is kept in `BACKUP_ROOT`, next to the backups, so moving or reinstalling the container keeps it. Secrets (notification tokens, link codes, API tokens) are shown once and never sent back to the browser.
 
 ---
 
@@ -210,7 +216,15 @@ cd web && npm ci && npm run build      # or: npm run watch
 cd ../app && BACKUP_ROOT=/tmp/cbm uvicorn main:app --port 8095
 ```
 
+`web/static/vendor/` and `web/static/css/app.css` are build output and are not committed.
+
 The UI only uses the JSON API described in [`docs/API.md`](docs/API.md) and relative URLs, so it works at `/`, behind the Home OS proxy, and with any backend that follows that contract.
+
+---
+
+## Releases
+
+Pushing to `main` (changes under `app/`, `web/`, `Dockerfile`, …) runs the workflow: it bumps the patch version (or uses `ARG APP_VERSION` from the `Dockerfile` when that line changed), writes `CHANGELOG.md`, builds the amd64 + arm64 image, pushes it to `ghcr.io/boystyle2010/backup-manager` (and `:latest` of the old `casaos-backup-manager` name) and creates the GitHub release.
 
 ---
 
@@ -231,15 +245,21 @@ backup-manager/
 │   ├── index.html            # Dashboard (apps, backups, restore/delete sheets)
 │   ├── settings.html         # Settings (iOS-style sub-pages)
 │   ├── login.html            # Sign-in / first-run setup
-│   ├── package.json          # Tailwind v4 build + vendored Alpine.js & Plus Jakarta Sans
-│   └── static/{css,js}/      # glass.css tokens, page logic, i18n (EN/VI), icon sprite
+│   ├── package.json          # Tailwind v4 build + vendored Alpine.js, QR code & Plus Jakarta Sans
+│   ├── scripts/vendor.mjs    # Copies the vendored libraries into static/vendor
+│   └── static/
+│       ├── css/              # glass.css tokens + Tailwind input (app.css is built)
+│       ├── js/               # api, boot, app, settings, login, i18n (EN/VI), icon sprite
+│       └── icons/            # Icon variants (sky, violet, sunset, graphite)
+├── docs/
+│   ├── API.md                # HTTP API contract shared by the UI and any backend
+│   └── PLAN-GO-TAILWIND.md   # Plan for the Go backend + Tailwind 4 clean-up
 ├── LICENSE                   # MIT
-├── docs/API.md               # HTTP API contract shared by the UI and any backend
 ├── icon.svg / icon.png       # App icon (512x512, Home OS style)
 ├── Dockerfile                # Container build instructions
 ├── requirements.txt          # Pinned Python dependencies
 ├── docker-compose.yml        # Ready-to-use deployment stack
-├── CHANGELOG.md              # Automated release & dependency history
+├── CHANGELOG.md              # Release & dependency history (written by CI, do not edit)
 └── README.md                 # Project documentation
 ```
 

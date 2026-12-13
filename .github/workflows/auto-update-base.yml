@@ -125,7 +125,10 @@ jobs:
             sed -i "s|^ARG APP_VERSION=.*|ARG APP_VERSION=${NEW_APP}|" Dockerfile
           fi
 
-          IMAGE_NAME=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          # Fixed image name, so it does not depend on the GitHub repository name.
+          # The old name keeps receiving :latest so existing installs still update.
+          IMAGE_NAME=$(echo "ghcr.io/${{ github.repository_owner }}/backup-manager" | tr '[:upper:]' '[:lower:]')
+          LEGACY_IMAGE=$(echo "ghcr.io/${{ github.repository_owner }}/casaos-backup-manager" | tr '[:upper:]' '[:lower:]')
           BUILD_DATE=$(TZ=America/Denver date +'%Y.%m.%d')
           TODAY=$(TZ=America/Denver date +'%Y-%m-%d')
 
@@ -153,6 +156,7 @@ jobs:
             echo "should_build=${SHOULD_BUILD}"
             echo "update_type=${UPDATE_TYPE}"
             echo "image_name=${IMAGE_NAME}"
+            echo "legacy_image=${LEGACY_IMAGE}"
             echo "build_date=${BUILD_DATE}"
             echo "today=${TODAY}"
           } >> "$GITHUB_OUTPUT"
@@ -280,6 +284,8 @@ jobs:
             ${{ steps.check.outputs.image_name }}:latest
             ${{ steps.check.outputs.image_name }}:v${{ steps.check.outputs.new_app }}
             ${{ steps.check.outputs.image_name }}:${{ steps.check.outputs.build_date }}
+            ${{ steps.check.outputs.legacy_image }}:latest
+            ${{ steps.check.outputs.legacy_image }}:v${{ steps.check.outputs.new_app }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
