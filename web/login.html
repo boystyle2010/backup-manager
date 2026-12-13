@@ -26,16 +26,16 @@
   <main class="page-layer min-h-screen flex items-center justify-center px-4 py-10" style="padding-top: calc(40px + var(--sat))">
     <div class="w-full max-w-[400px]" x-cloak>
       <div class="flex flex-col items-center text-center gap-3 mb-6">
-        <span class="brand-squircle block w-[76px] h-[76px]"><img src="static/icon.png" alt="" /></span>
+        <span class="brand-squircle block w-[76px] h-[76px]"><img src="static/icon.png" alt="" data-brand-icon /></span>
         <div>
           <div class="text-[24px] font-extrabold tracking-tight flex items-center justify-center gap-2">Backup Manager <span class="pro-badge">Pro</span></div>
-          <div class="text-[13px] text-muted mt-1" x-text="setup ? t('setupSub') : t('loginSub')"></div>
+          <div class="text-[13px] text-muted mt-1" x-text="setup ? t('setupSub') : (tfa ? t('tfaLoginSub') : t('loginSub'))"></div>
         </div>
       </div>
 
       <form @submit.prevent="submit()" class="glass-panel rounded-[28px] p-5 sm:p-6 space-y-4">
         <div class="flex items-center justify-between">
-          <h1 class="text-[18px] font-extrabold" x-text="setup ? t('setupTitle') : t('loginTitle')"></h1>
+          <h1 class="text-[18px] font-extrabold" x-text="setup ? t('setupTitle') : (tfa ? t('tfa') : t('loginTitle'))"></h1>
           <button type="button" @click="toggleLang()" class="glass-btn h-8 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1">
             <svg class="w-3.5 h-3.5"><use href="#i-globe"/></svg><span x-text="lang.toUpperCase()"></span>
           </button>
@@ -45,14 +45,31 @@
           <svg class="w-4 h-4 shrink-0 mt-0.5"><use href="#i-warn"/></svg><span x-text="error"></span>
         </div>
 
-        <label class="block space-y-1.5">
+        <!-- step 2: two-factor code -->
+        <template x-if="tfa">
+          <div class="space-y-3">
+            <div class="flex items-center gap-3 glass-inset rounded-2xl px-3.5 py-3">
+              <span class="ios-ic bg-gradient-to-br from-emerald-400 to-emerald-600"><svg><use href="#i-phone"/></svg></span>
+              <span class="text-[13px] text-muted min-w-0 truncate" x-text="username"></span>
+            </div>
+            <input id="tfa-code" type="text" x-model="code" :inputmode="useRecovery ? 'text' : 'numeric'" :autocomplete="useRecovery ? 'off' : 'one-time-code'"
+                   :maxlength="useRecovery ? 9 : 7" :placeholder="useRecovery ? t('tfaRecovery') : '123456'" autocapitalize="off" spellcheck="false"
+                   class="glass-input w-full h-14 px-3 text-center font-bold" :class="useRecovery ? 'text-[17px] font-mono-code' : 'text-[24px] tracking-[0.4em]'" />
+            <div class="flex items-center justify-between text-[12.5px] font-semibold">
+              <button type="button" @click="backToPassword()" class="text-muted" x-text="t('back')"></button>
+              <button type="button" @click="useRecovery = !useRecovery; code = ''" class="text-sky-400" x-text="useRecovery ? t('tfaUseApp') : t('tfaUseRecovery')"></button>
+            </div>
+          </div>
+        </template>
+
+        <label x-show="!tfa" class="block space-y-1.5">
           <span class="ios-label !p-0" x-text="t('username')"></span>
           <span class="relative block">
             <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2"><use href="#i-user"/></svg>
             <input type="text" x-model="username" autocomplete="username" autocapitalize="off" spellcheck="false" required class="glass-input w-full h-12 pl-10 pr-3 text-[15px]" />
           </span>
         </label>
-        <label class="block space-y-1.5">
+        <label x-show="!tfa" class="block space-y-1.5">
           <span class="ios-label !p-0" x-text="t('password')"></span>
           <span class="relative block">
             <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2"><use href="#i-lock"/></svg>
@@ -65,14 +82,14 @@
           <input :type="showPass ? 'text' : 'password'" x-model="password2" autocomplete="new-password" :required="setup" class="glass-input w-full h-12 px-3.5 text-[15px]" />
         </label>
 
-        <label x-show="!setup" class="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+        <label x-show="!setup && !tfa" class="flex items-center justify-between gap-3 pt-1 cursor-pointer">
           <span class="text-[13.5px] font-semibold" x-text="t('remember')"></span>
           <button type="button" class="ios-switch" :class="remember ? 'is-on' : ''" @click="remember = !remember" role="switch" :aria-checked="remember"></button>
         </label>
 
-        <button type="submit" :disabled="busy" class="glass-btn-primary w-full h-12 rounded-2xl text-[15px] font-bold inline-flex items-center justify-center gap-2">
+        <button type="submit" :disabled="busy || (tfa && code.replace(/\s/g, '').length < 6)" class="glass-btn-primary w-full h-12 rounded-2xl text-[15px] font-bold inline-flex items-center justify-center gap-2">
           <svg x-show="busy" class="w-4 h-4 spin"><use href="#i-spinner"/></svg>
-          <span x-text="busy ? t('signingIn') : (setup ? t('createAccount') : t('signIn'))"></span>
+          <span x-text="busy ? t('signingIn') : (setup ? t('createAccount') : (tfa ? t('verify') : t('signIn')))"></span>
         </button>
       </form>
 

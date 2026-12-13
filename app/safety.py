@@ -17,7 +17,7 @@ SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 ARCNAME_RE = re.compile(r"^mount_\d{1,4}$")
 # rclone remote "name:path" — name per rclone rules, path without control chars; never starts with "-" (flag injection)
 REMOTE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_. -]{0,63}:[^\x00-\x1f\x7f]{0,400}$")
-ARCHIVE_FILES = {"appdata.tar.gz", "appdata.tar.gz.enc"}
+ARCHIVE_FILES = {"appdata.tar.gz", "appdata.tar.gz.enc", "appdata.tar.zst", "appdata.tar.zst.enc"}
 ENC_PASSWORD_MAX = 256
 RCLONE_CONF_MAX = 256 * 1024
 
@@ -45,11 +45,27 @@ def _num(v, key, lo, hi, integer=False):
     return int(v) if integer else float(v)
 
 
+_DOW_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def cron_trigger(expr: str, **kw) -> CronTrigger:
+    """CronTrigger from a standard 5-field crontab.
+
+    APScheduler 3 numbers weekdays 0 = Monday, while crontab uses 0 (or 7) = Sunday, so
+    "0 3 * * 0" would fire on Mondays. Numeric weekdays are rewritten to names (sun, mon, ...)
+    which both agree on. Step values ("*/2") are left as they are.
+    """
+    parts = expr.strip().split()
+    if len(parts) == 5:
+        parts[4] = re.sub(r"(?<![/\d])([0-7])(?!\d)", lambda m: _DOW_NAMES[int(m.group(1))], parts[4])
+    return CronTrigger.from_crontab(" ".join(parts), **kw)
+
+
 def _cron(v, key):
     if not isinstance(v, str) or len(v) > 100:
         raise ValidationError(f"{key}: invalid cron expression")
     try:
-        CronTrigger.from_crontab(v.strip())
+        cron_trigger(v)
     except Exception:
         raise ValidationError(f"{key}: invalid cron expression")
     return v.strip()
@@ -94,16 +110,124 @@ def sanitize_settings(body: dict, current: dict) -> dict:
             if not isinstance(val, str) or len(val) > ENC_PASSWORD_MAX:
                 raise ValidationError("encryption_password: too long")
             out[key] = val
+        # ---- retention ----
+        elif key == "retention_mode":
+            if val not in ("count", "gfs"):
+                raise ValidationError("retention_mode: invalid value")
+            out[key] = val
+        elif key in ("gfs_daily", "gfs_weekly", "gfs_monthly"):
+            out[key] = _num(val, key, 0, 120, integer=True)
+        elif key == "cloud_retention_count":
+            out[key] = _num(val, key, 0, 500, integer=True)   # 0 = same rule as the SSD
+        # ---- compression / cloud transfer ----
+        elif key == "compression":
+            if val not in ("gzip", "zstd"):
+                raise ValidationError("compression: invalid value")
+            out[key] = val
+        elif key == "rclone_bwlimit":
+            if not isinstance(val, str) or not BWLIMIT_RE.match(val.strip()):
+                raise ValidationError("rclone_bwlimit: use e.g. 10M, off, or 08:00,2M 23:00,off")
+            out[key] = val.strip()
+        elif key == "rclone_remote_2":
+            if not isinstance(val, str):
+                raise ValidationError("rclone_remote_2: expected text")
+            val = val.strip().rstrip("/")
+            if val and not REMOTE_RE.match(val):
+                raise ValidationError("rclone_remote_2: use the form remote:folder")
+            out[key] = val
+        # ---- verification ----
+        elif key in ("verify_enabled", "verify_cloud", "verify_extract"):
+            out[key] = _bool(val, key)
+        elif key == "verify_schedule":
+            out[key] = _cron(val, key)
+        # ---- notifications ----
+        elif key == "notify_on":
+            if val not in ("off", "errors", "always"):
+                raise ValidationError("notify_on: invalid value")
+            out[key] = val
+        elif key == "notify_lang":
+            if val not in ("vi", "en"):
+                raise ValidationError("notify_lang: invalid value")
+            out[key] = val
+        elif key == "notify_telegram_chat":
+            if not isinstance(val, str) or (val.strip() and not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{4,64}", val.strip())):
+                raise ValidationError("notify_telegram_chat: numeric chat id or @channel")
+            out[key] = val.strip()
+        elif key == "notify_ntfy_url":
+            out[key] = _url(val, key)
+        elif key in NOTIFY_SECRETS:
+            # secrets: null = keep, "" = remove; never sent back to the browser
+            if val is None:
+                continue
+            if not isinstance(val, str) or len(val) > 512 or "\x00" in val or "\n" in val:
+                raise ValidationError(f"{key}: invalid value")
+            val = val.strip()
+            if val and key == "notify_telegram_token" and not re.fullmatch(r"\d{3,15}:[A-Za-z0-9_-]{20,80}", val):
+                raise ValidationError("notify_telegram_token: looks wrong (123456:ABC...)")
+            if val and key in ("notify_discord_webhook", "notify_webhook_url"):
+                _url(val, key)
+            out[key] = val
     if out.get("encryption_enabled") and not out.get("encryption_password"):
         raise ValidationError("encryption_password: required when encryption is on")
     return out
 
 
+SECRET_KEYS = ("encryption_password",)
+NOTIFY_SECRETS = ("notify_telegram_token", "notify_ntfy_token", "notify_discord_webhook", "notify_webhook_url")
+BWLIMIT_RE = re.compile(r"^(|off|\d+(\.\d+)?[BKMGTP]?(:\d+(\.\d+)?[BKMGTP]?)?|(\d{2}:\d{2},(off|\d+(\.\d+)?[BKMGTP]?)\s*){1,8})$", re.I)
+
+
+def _url(val, key) -> str:
+    if not isinstance(val, str) or len(val) > 512:
+        raise ValidationError(f"{key}: invalid URL")
+    val = val.strip()
+    if val and not re.fullmatch(r"https?://[^\s\x00]{3,500}", val):
+        raise ValidationError(f"{key}: must start with http:// or https://")
+    return val
+
+
 def public_settings(settings: dict) -> dict:
-    """Settings as sent to the browser: secrets removed."""
-    pub = {k: v for k, v in settings.items() if k != "encryption_password"}
-    pub["encryption_password_set"] = bool(settings.get("encryption_password"))
+    """Settings as sent to the browser: secrets removed (only "<key>_set" flags)."""
+    hidden = SECRET_KEYS + NOTIFY_SECRETS
+    pub = {k: v for k, v in settings.items() if k not in hidden}
+    for k in hidden:
+        pub[k + "_set"] = bool(settings.get(k))
     return pub
+
+
+# ---------------- per-app settings ----------------
+APP_CMD_MAX = 1000
+
+
+def sanitize_app_settings(body: dict) -> dict:
+    """Settings of one app (apps_config.json). Commands run INSIDE that app's own container (docker exec)."""
+    if not isinstance(body, dict):
+        raise ValidationError("app settings: expected an object")
+    out = {}
+    out["stop_during_backup"] = _bool(body.get("stop_during_backup", False), "stop_during_backup")
+    out["auto"] = _bool(body.get("auto", True), "auto")
+    ex = body.get("excludes", [])
+    if not isinstance(ex, list) or len(ex) > 50:
+        raise ValidationError("excludes: at most 50 patterns")
+    clean = []
+    for pat in ex:
+        if not isinstance(pat, str):
+            raise ValidationError("excludes: text only")
+        pat = pat.strip().strip("/")
+        if not pat:
+            continue
+        if len(pat) > 200 or "\x00" in pat or pat.startswith("..") or "/../" in "/" + pat + "/":
+            raise ValidationError(f"excludes: invalid pattern {pat[:40]}")
+        clean.append(pat)
+    out["excludes"] = clean
+    for k in ("pre_cmd", "post_cmd"):
+        v = body.get(k, "")
+        if not isinstance(v, str) or len(v) > APP_CMD_MAX or "\x00" in v:
+            raise ValidationError(f"{k}: at most {APP_CMD_MAX} characters")
+        out[k] = v.strip()
+    rc = body.get("retention_count", 0)
+    out["retention_count"] = _num(rc, "retention_count", 0, 100, integer=True)  # 0 = global rule
+    return out
 
 
 def valid_rclone_conf(text) -> str:

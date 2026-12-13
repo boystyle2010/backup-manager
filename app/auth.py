@@ -35,6 +35,11 @@ class AuthStore:
         self._fails: dict[str, list[float]] = {}
         self._global_fails: list[float] = []
         self._trusted = _parse_networks(os.getenv("TRUSTED_PROXIES", ""))
+        self.sessions_file = data_dir / ".sessions.json"
+        self.totp_file = data_dir / ".totp.json"
+        self.tokens_file = data_dir / ".api_tokens.json"
+        self._sessions = None
+        self._sessions_flushed = 0.0
         if self.disabled:
             print("[SECURITY WARNING] AUTH_DISABLED=true: the web UI and API are open to anyone who can reach this port.")
 
@@ -107,6 +112,8 @@ class AuthStore:
             if not s:
                 raise ValueError("Password is managed by ADMIN_PASS in docker-compose")
             self._save_account(s["user"], new_password, ver=int(s.get("ver", 1)) + 1)
+            self._sessions = {}
+            self._save_sessions()
 
     def _save_account(self, username: str, password: str, ver: int):
         salt = secrets.token_hex(16)
@@ -119,29 +126,204 @@ class AuthStore:
         }))
 
     # ---------- sessions ----------
+    # The cookie is signed (key = server secret + credential fingerprint) AND must name a session that still
+    # exists in .sessions.json, so a single device can be signed out from Settings -> Security.
     def _key(self) -> bytes:
         return hashlib.sha256(f"{self._secret}:{self._fingerprint()}".encode()).digest()
 
-    def create_session(self, ttl: int) -> str:
-        exp = int(time.time()) + ttl
-        payload = base64.urlsafe_b64encode(f"{self.username()}|{exp}".encode()).decode("ascii")
+    def _load_sessions(self) -> dict:
+        if self._sessions is None:
+            try:
+                data = json.loads(self.sessions_file.read_text())
+                self._sessions = data if isinstance(data, dict) else {}
+            except Exception:
+                self._sessions = {}
+        return self._sessions
+
+    def _save_sessions(self):
+        _write_private(self.sessions_file, json.dumps(self._sessions or {}))
+        self._sessions_flushed = time.time()
+
+    def create_session(self, ttl: int, ip: str = "", ua: str = "") -> str:
+        now = int(time.time())
+        exp = now + ttl
+        sid = secrets.token_hex(12)
+        with self._lock:
+            sess = self._load_sessions()
+            for k in [k for k, v in sess.items() if v.get("exp", 0) < now]:
+                sess.pop(k, None)
+            if len(sess) >= 50:  # bounded: drop the oldest
+                for k in sorted(sess, key=lambda k: sess[k].get("last_seen", 0))[: len(sess) - 49]:
+                    sess.pop(k, None)
+            sess[sid] = {"created": now, "exp": exp, "last_seen": now, "ip": ip[:64], "ua": ua[:200]}
+            self._save_sessions()
+        payload = base64.urlsafe_b64encode(f"{self.username()}|{exp}|{sid}".encode()).decode("ascii")
         sig = hmac.new(self._key(), payload.encode("ascii"), hashlib.sha256).hexdigest()
         return f"{payload}.{sig}"
 
-    def verify_session(self, token: str) -> bool:
+    def verify_session(self, token: str, ip: str = "") -> str:
+        """Returns the session id ("" when invalid). Auth disabled -> "disabled"."""
         if self.mode() in ("disabled",):
-            return True
+            return "disabled"
         if self.mode() == "setup" or not token or "." not in token or len(token) > 512:
-            return False
+            return ""
         try:
             payload, sig = token.rsplit(".", 1)
             expected = hmac.new(self._key(), payload.encode("ascii"), hashlib.sha256).hexdigest()
             if not hmac.compare_digest(sig, expected):
-                return False
-            user, exp = base64.urlsafe_b64decode(payload.encode("ascii")).decode().rsplit("|", 1)
-            return hmac.compare_digest(user.encode(), self.username().encode()) and int(exp) > time.time()
+                return ""
+            user, exp, sid = base64.urlsafe_b64decode(payload.encode("ascii")).decode().rsplit("|", 2)
+            if not hmac.compare_digest(user.encode(), self.username().encode()) or int(exp) <= time.time():
+                return ""
+            with self._lock:
+                sess = self._load_sessions()
+                info = sess.get(sid)
+                if not info:
+                    return ""
+                now = int(time.time())
+                if now - info.get("last_seen", 0) > 60:
+                    info["last_seen"] = now
+                    if ip:
+                        info["ip"] = ip[:64]
+                    if time.time() - self._sessions_flushed > 300:
+                        self._save_sessions()
+            return sid
         except Exception:
-            return False
+            return ""
+
+    def list_sessions(self) -> list:
+        now = int(time.time())
+        with self._lock:
+            sess = self._load_sessions()
+            return sorted(
+                [{"id": k, **v} for k, v in sess.items() if v.get("exp", 0) > now],
+                key=lambda x: x.get("last_seen", 0), reverse=True,
+            )
+
+    def revoke_session(self, sid: str):
+        with self._lock:
+            if self._load_sessions().pop(sid, None) is not None:
+                self._save_sessions()
+
+    def revoke_all_sessions(self, keep: str = ""):
+        with self._lock:
+            sess = self._load_sessions()
+            for k in [k for k in sess if k != keep]:
+                sess.pop(k, None)
+            self._save_sessions()
+
+    # ---------- two-factor (TOTP, RFC 6238) ----------
+    def _totp(self) -> dict:
+        try:
+            data = json.loads(self.totp_file.read_text())
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def totp_enabled(self) -> bool:
+        return bool(self._totp().get("enabled") and self._totp().get("secret"))
+
+    def totp_begin(self) -> str:
+        """Creates a pending secret; it only becomes active after totp_confirm() with a valid code."""
+        secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+        with self._lock:
+            data = self._totp()
+            data["pending"] = secret
+            data["pending_at"] = int(time.time())
+            _write_private(self.totp_file, json.dumps(data))
+        return secret
+
+    def totp_confirm(self, code: str) -> list | None:
+        """Activates the pending secret. Returns 8 one-time recovery codes (shown once) or None."""
+        with self._lock:
+            data = self._totp()
+            pending = data.get("pending")
+            if not pending or time.time() - data.get("pending_at", 0) > 1800:
+                return None
+            step = _totp_match(pending, code)
+            if step is None:
+                return None
+            codes = [f"{secrets.token_hex(2)}-{secrets.token_hex(2)}" for _ in range(8)]
+            _write_private(self.totp_file, json.dumps({
+                "enabled": True, "secret": pending, "last_step": step, "since": int(time.time()),
+                "recovery": [hashlib.sha256(c.encode()).hexdigest() for c in codes],
+            }))
+            return codes
+
+    def totp_verify(self, code: str) -> bool:
+        """Checks a 6-digit code (±30 s, each code usable once) or a recovery code (used up)."""
+        code = (code or "").strip().replace(" ", "").lower()
+        with self._lock:
+            data = self._totp()
+            if not data.get("enabled"):
+                return True
+            if len(code) == 9 and "-" in code:
+                h = hashlib.sha256(code.encode()).hexdigest()
+                rec = data.get("recovery", [])
+                if h in rec:
+                    rec.remove(h)
+                    data["recovery"] = rec
+                    _write_private(self.totp_file, json.dumps(data))
+                    return True
+                return False
+            step = _totp_match(data.get("secret", ""), code)
+            if step is None or step <= int(data.get("last_step", 0)):
+                return False
+            data["last_step"] = step
+            _write_private(self.totp_file, json.dumps(data))
+            return True
+
+    def totp_status(self) -> dict:
+        data = self._totp()
+        return {"enabled": self.totp_enabled(), "since": data.get("since"), "recovery_left": len(data.get("recovery", []))}
+
+    def totp_disable(self):
+        with self._lock:
+            try:
+                self.totp_file.unlink()
+            except FileNotFoundError:
+                pass
+
+    # ---------- API tokens (for Home Assistant / scripts) ----------
+    def _tokens(self) -> list:
+        try:
+            data = json.loads(self.tokens_file.read_text())
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def list_tokens(self) -> list:
+        return [{k: t.get(k) for k in ("id", "name", "scope", "prefix", "created", "last_used")} for t in self._tokens()]
+
+    def create_token(self, name: str, scope: str) -> str:
+        raw = "cbm_" + secrets.token_urlsafe(32)
+        with self._lock:
+            toks = self._tokens()
+            if len(toks) >= 20:
+                raise ValueError("too_many_tokens")
+            toks.append({"id": secrets.token_hex(6), "name": name[:40], "scope": scope, "prefix": raw[:10],
+                         "hash": hashlib.sha256(raw.encode()).hexdigest(), "created": int(time.time()), "last_used": None})
+            _write_private(self.tokens_file, json.dumps(toks))
+        return raw
+
+    def revoke_token(self, token_id: str):
+        with self._lock:
+            _write_private(self.tokens_file, json.dumps([t for t in self._tokens() if t.get("id") != token_id]))
+
+    def verify_token(self, raw: str) -> dict | None:
+        if not raw or not raw.startswith("cbm_") or len(raw) > 100 or self.mode() == "setup":
+            return None
+        h = hashlib.sha256(raw.encode()).hexdigest()
+        with self._lock:
+            toks = self._tokens()
+            for t in toks:
+                if hmac.compare_digest(t.get("hash", ""), h):
+                    now = int(time.time())
+                    if not t.get("last_used") or now - t["last_used"] > 300:
+                        t["last_used"] = now
+                        _write_private(self.tokens_file, json.dumps(toks))
+                    return t
+        return None
 
     # ---------- rate limit ----------
     def client_ip(self, peer: str, headers) -> str:
@@ -175,6 +357,25 @@ class AuthStore:
     def clear_fails(self, ip: str):
         with self._lock:
             self._fails.pop(ip, None)
+
+
+def totp_code(secret: str, step: int) -> str:
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = digest[-1] & 0x0F
+    return f"{(int.from_bytes(digest[off:off + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def _totp_match(secret: str, code: str) -> int | None:
+    """Returns the matching 30 s time step (current ±1) or None."""
+    code = (code or "").strip().replace(" ", "")
+    if not secret or len(code) != 6 or not code.isdigit():
+        return None
+    now = int(time.time()) // 30
+    for step in (now, now - 1, now + 1):
+        if hmac.compare_digest(totp_code(secret, step), code):
+            return step
+    return None
 
 
 def _hash_pw(password: str, salt: str) -> str:

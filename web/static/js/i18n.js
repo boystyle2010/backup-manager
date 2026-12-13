@@ -177,6 +177,153 @@
     }
   };
 
+  // ---- Settings v2: monitoring, notifications, verify, history, retention, cloud, security, per-app ----
+  Object.assign(S.vi, {
+    grpMonitor: 'Giám sát', pg_notify: 'Thông báo', pg_verify: 'Kiểm tra bản lưu', pg_history: 'Lịch sử hoạt động',
+    ch_telegram: 'Telegram', ch_ntfy: 'ntfy', ch_discord: 'Discord', ch_webhook: 'Webhook',
+    retentionTitle: 'Giữ bản sao lưu', ret_count: 'Theo số bản', ret_gfs: 'Ngày / tuần / tháng',
+    gfs_daily: 'Bản hằng ngày', gfs_weekly: 'Bản hằng tuần', gfs_monthly: 'Bản hằng tháng',
+    cloudRetention: 'Số bản giữ trên Cloud', cloudRetentionSub: '0 = giống SSD',
+    countFoot: 'Giữ N bản mới nhất của mỗi app; bản cũ hơn tự bị xoá.',
+    gfsFoot: 'Giữ bản mới nhất của N ngày, N tuần và N tháng gần nhất (kiểu Time Machine) — ví dụ 7/4/6 = khoảng 17 bản nhưng phủ được nửa năm.',
+    compression: 'Nén', comp_gzip: 'Tương thích mọi bản cũ', comp_zstd: 'Nhanh hơn 3–5 lần, file nhỏ hơn', zstdMissing: 'Chưa có zstd trong image',
+    compFoot: 'Chỉ áp dụng cho bản sao lưu mới; bản cũ vẫn khôi phục bình thường.',
+    limitsFoot2: 'Container lớn hơn giới hạn, hoặc khi SSD xuống dưới mức trống tối thiểu, sẽ được bỏ qua và dọn file tạm.',
+    sb_daily: 'Mỗi ngày', sb_weekly: 'Theo thứ', sb_hours: 'Mỗi N giờ', sb_custom: 'Cron', sbAt: 'Lúc', sbEvery: 'Mỗi', hours: 'giờ',
+    sbEveryDay: 'Mỗi ngày', sbAfterSave: 'sau khi lưu', nextRun: 'Lần chạy tới', today: 'Hôm nay', tomorrow: 'Ngày mai',
+    dow_0: 'CN', dow_1: 'T2', dow_2: 'T3', dow_3: 'T4', dow_4: 'T5', dow_5: 'T6', dow_6: 'T7',
+    dowS_0: 'CN', dowS_1: 'T2', dowS_2: 'T3', dowS_3: 'T4', dowS_4: 'T5', dowS_5: 'T6', dowS_6: 'T7',
+    cronHint2: 'Chọn lịch đơn giản, hoặc "Cron" để nhập biểu thức tuỳ ý (phút giờ ngày tháng thứ).',
+    autoAppsFoot: 'Cũng chỉnh được trong cài đặt riêng của từng app.',
+    vProblems: 'lỗi', vAllOk: 'Tất cả ổn', vRunning: 'Đang kiểm tra…', vNever: 'Chưa kiểm tra lần nào', vLast: 'Kiểm tra', vChecks: 'mục',
+    vRunNow: 'Kiểm tra ngay', vIssues: 'Cần xử lý', vAuto: 'Tự động', vScheduled: 'Kiểm tra định kỳ', vWhat: 'Nội dung kiểm tra',
+    vHash: 'Chữ ký & mã băm SHA-256', vHashSub: 'Phát hiện gói bị hỏng hoặc bị sửa', always: 'Luôn bật',
+    vExtract: 'Thử giải nén', vExtractSub: 'Đọc hết bản mới nhất của mỗi app (không ghi ra đĩa)',
+    vCloud: 'Đối chiếu Cloud', vCloudSub: 'Gói trên Cloud có đủ và đúng dung lượng',
+    vFoot: 'Một bản sao lưu chỉ có giá trị khi khôi phục được. Kết quả lỗi sẽ được gửi qua Thông báo.',
+    cloudTest: 'Kiểm tra kết nối', cloudOk: 'Kết nối tốt', quotaNA: 'Dịch vụ này không báo dung lượng.',
+    mirror: 'Cloud phụ', mirrorTitle: 'Cloud phụ (bản sao thứ hai)', mirrorFoot: 'Tuỳ chọn. Mỗi lần đẩy lên Cloud sẽ chép thêm sang remote này (quy tắc 3-2-1). Để trống = tắt.',
+    bwTitle: 'Giới hạn băng thông', bwNone: 'Không giới hạn', bwNight: 'Ban ngày 2 MB/s, đêm tự do',
+    bwFoot: 'Giá trị --bwlimit của rclone, ví dụ 5M hoặc theo giờ "08:00,2M 23:00,off".',
+    ntWhen: 'Gửi khi', nt_off: 'Tắt', nt_errors: 'Chỉ khi lỗi', nt_always: 'Mọi lần',
+    ntWhenFoot: '"Chỉ khi lỗi" gồm sao lưu lỗi / bỏ qua app, khôi phục lỗi, Cloud lỗi và kiểm tra phát hiện lỗi.',
+    tgChat: 'Chat ID (vd 123456789 hoặc -100…)', tgFoot: 'Tạo bot với @BotFather để lấy token, nhắn cho bot một tin rồi lấy chat ID.',
+    ntfyFoot: 'URL chủ đề ntfy (ntfy.sh hoặc server riêng). Token chỉ cần khi chủ đề có bảo vệ.',
+    discordFoot: 'Server Settings → Integrations → Webhooks → Copy URL.',
+    webhookFoot: 'Gửi POST JSON {event, level, title, message, …} — dùng cho Home Assistant, n8n…',
+    secretKeep: 'Đã đặt — nhập để thay', willRemove: 'Sẽ xoá khi lưu', remove: 'Xoá', undo: 'Hoàn tác',
+    ntLang: 'Ngôn ngữ thông báo', ntTest: 'Gửi thông báo thử', ntSent: 'Đã gửi thông báo thử', ntSomeFailed: 'Một số kênh gửi lỗi', ntOk: 'đã gửi',
+    ntNoChannels: 'Chưa cấu hình kênh nào.', saveFirst: 'Hãy lưu thay đổi trước',
+    hk_backup: 'Sao lưu', hk_restore: 'Khôi phục', hk_verify: 'Kiểm tra', hk_cloud_sync: 'Đẩy lên Cloud', hk_cloud_pull: 'Tải từ Cloud',
+    st_success: 'OK', st_partial: 'Một phần', st_error: 'Lỗi', st_cancelled: 'Đã huỷ', st_needs_confirm: 'Cần xác nhận',
+    histEmpty: 'Chưa có hoạt động nào.', histClear: 'Xoá lịch sử', histClearConfirm: 'Xoá toàn bộ lịch sử hoạt động?',
+    appIcon: 'Biểu tượng app', appIconFoot: 'Áp dụng cho tab trình duyệt và khi "Thêm vào MH chính" trên thiết bị này.',
+    ic_emerald: 'Ngọc lục bảo', ic_sky: 'Bầu trời', ic_violet: 'Tím', ic_sunset: 'Hoàng hôn', ic_graphite: 'Than chì',
+    splash: 'Màn hình khởi động', splashSub: 'Hiện biểu tượng khi mở app (chế độ PWA / Home OS)',
+    tfa: 'Xác thực 2 bước', tfaApp: 'Ứng dụng xác thực (TOTP)', recLeft: 'mã dự phòng còn lại', tfaEnable: 'Bật',
+    tfaScan: 'Quét mã QR bằng ứng dụng xác thực (Mật khẩu của iPhone, Google Authenticator, 1Password…) hoặc nhập khoá bên dưới, rồi nhập mã 6 số.',
+    tfaOpenApp: 'Mở trong ứng dụng xác thực', tfaConfirm: 'Xác nhận', tfaCode: 'Mã 6 số', tfaDisable: 'Tắt xác thực 2 bước',
+    tfaOn: 'Đã bật xác thực 2 bước', tfaOff: 'Đã tắt xác thực 2 bước',
+    tfaFoot: 'Khi đăng nhập cần thêm mã 6 số. Mất điện thoại thì dùng một mã dự phòng (mỗi mã dùng 1 lần).',
+    recCodesOnce: 'Lưu các mã dự phòng này ở nơi an toàn — chúng chỉ hiện một lần.', copyAll: 'Sao chép', savedThem: 'Đã lưu',
+    copied: 'Đã sao chép', copyFailed: 'Không sao chép được — hãy chọn và sao chép thủ công',
+    devices: 'Thiết bị đang đăng nhập', thisDevice: 'Máy này', activeNow: 'đang dùng', signOut: 'Đăng xuất', signOutOthers: 'Đăng xuất mọi thiết bị khác',
+    signOutOthersConfirm: 'Đăng xuất tất cả thiết bị khác?', signOutThis: 'Đăng xuất khỏi thiết bị này?', sessRevoked: 'Đã đăng xuất thiết bị',
+    unknownDevice: 'Thiết bị không rõ', devicesFoot: 'Đổi mật khẩu cũng đăng xuất mọi thiết bị.',
+    tokens: 'API token', tokName: 'Tên (vd Home Assistant)', tokCreate: 'Tạo token', scope_backup: 'Sao lưu', scope_read: 'Chỉ đọc',
+    tokOnce: 'Sao chép token ngay — nó chỉ hiện một lần.', revoke: 'Thu hồi', tokRevokeConfirm: 'Thu hồi token', usedAgo: 'dùng', neverUsed: 'chưa dùng',
+    tokFoot: 'Cho Home Assistant / script gọi API bằng header "Authorization: Bearer …". "Sao lưu" được xem trạng thái và chạy sao lưu; không đổi cài đặt, không khôi phục, không xoá.',
+    err_bad_password: 'Mật khẩu không đúng', err_totp_invalid: 'Mã xác thực không đúng', err_totp_required: 'Cần mã xác thực',
+    err_no_channels: 'Chưa cấu hình kênh thông báo nào', err_no_remote: 'Chưa nhập thư mục Cloud', err_no_rclone_conf: 'Chưa có rclone.conf',
+    err_too_many_tokens: 'Tối đa 20 token', err_bad_token_request: 'Tên token không hợp lệ', err_not_available: 'Không khả dụng ở chế độ đăng nhập này',
+    // login 2FA
+    tfaLoginSub: 'Nhập mã 6 số từ ứng dụng xác thực', tfaUseRecovery: 'Dùng mã dự phòng', tfaUseApp: 'Dùng mã từ ứng dụng', tfaRecovery: 'Mã dự phòng (xxxx-xxxx)', verify: 'Xác minh', back: 'Quay lại',
+    // per-app
+    appSettings: 'Cài đặt riêng', apStop: 'Dừng container khi sao lưu', apStopSub: 'Dữ liệu nhất quán (DB) — app tạm ngừng vài giây đến vài phút',
+    apAuto: 'Có trong lịch tự động', apRetention: 'Số bản giữ riêng', apRetentionSub: '0 = theo cài đặt chung',
+    apExcludes: 'Loại trừ', apExcludesPh: 'Mỗi dòng một mẫu, vd:\ncache\n*.log\nthumbs/', apExcludesFoot: 'Đường dẫn tương đối trong thư mục dữ liệu, hỗ trợ * và ?. Khớp tên thư mục thì bỏ cả thư mục.',
+    apHooks: 'Lệnh trước / sau', apPre: 'Trước khi sao lưu', apPost: 'Sau khi sao lưu',
+    apHooksFoot: 'Chạy BÊN TRONG container của app (docker exec, sh -c), tối đa 15 phút. Ví dụ: pg_dumpall -U postgres > /var/lib/postgresql/data/dump.sql. Lệnh trước lỗi = bỏ qua app.',
+    apSaved: 'Đã lưu cài đặt của app', apCustom: 'Tuỳ chỉnh'
+  });
+  Object.assign(S.en, {
+    grpMonitor: 'Monitoring', pg_notify: 'Notifications', pg_verify: 'Backup verification', pg_history: 'Activity history',
+    ch_telegram: 'Telegram', ch_ntfy: 'ntfy', ch_discord: 'Discord', ch_webhook: 'Webhook',
+    retentionTitle: 'Retention', ret_count: 'By count', ret_gfs: 'Daily / weekly / monthly',
+    gfs_daily: 'Daily snapshots', gfs_weekly: 'Weekly snapshots', gfs_monthly: 'Monthly snapshots',
+    cloudRetention: 'Versions kept on Cloud', cloudRetentionSub: '0 = same as SSD',
+    countFoot: 'Keep the N newest snapshots of each app; older ones are removed.',
+    gfsFoot: 'Keep the newest snapshot of each of the last N days, N weeks and N months (Time Machine style) — 7/4/6 is about 17 snapshots covering half a year.',
+    compression: 'Compression', comp_gzip: 'Compatible with every older version', comp_zstd: '3–5× faster, smaller files', zstdMissing: 'zstd is not in the image',
+    compFoot: 'Applies to new backups only; older snapshots still restore normally.',
+    limitsFoot2: 'Containers over the size limit, or a backup that would push free SSD space below the minimum, are skipped and temp files removed.',
+    sb_daily: 'Daily', sb_weekly: 'Weekdays', sb_hours: 'Every N hours', sb_custom: 'Cron', sbAt: 'At', sbEvery: 'Every', hours: 'hours',
+    sbEveryDay: 'Every day', sbAfterSave: 'after saving', nextRun: 'Next run', today: 'Today', tomorrow: 'Tomorrow',
+    dow_0: 'Sun', dow_1: 'Mon', dow_2: 'Tue', dow_3: 'Wed', dow_4: 'Thu', dow_5: 'Fri', dow_6: 'Sat',
+    dowS_0: 'S', dowS_1: 'M', dowS_2: 'T', dowS_3: 'W', dowS_4: 'T', dowS_5: 'F', dowS_6: 'S',
+    cronHint2: 'Pick a simple schedule, or "Cron" for any expression (minute hour day month weekday).',
+    autoAppsFoot: 'Also available in each app\'s own settings.',
+    vProblems: 'problems', vAllOk: 'All good', vRunning: 'Verifying…', vNever: 'Never verified', vLast: 'Checked', vChecks: 'checks',
+    vRunNow: 'Verify now', vIssues: 'Needs attention', vAuto: 'Automatic', vScheduled: 'Scheduled verification', vWhat: 'What is checked',
+    vHash: 'Signature & SHA-256', vHashSub: 'Detects damaged or modified archives', always: 'Always',
+    vExtract: 'Test extract', vExtractSub: 'Reads the newest snapshot of each app end to end (nothing written)',
+    vCloud: 'Compare with Cloud', vCloudSub: 'Cloud archives exist and have the right size',
+    vFoot: 'A backup only counts if it restores. Problems are sent through Notifications.',
+    cloudTest: 'Test connection', cloudOk: 'Connected', quotaNA: 'This provider does not report quota.',
+    mirror: 'Mirror', mirrorTitle: 'Mirror Cloud (second copy)', mirrorFoot: 'Optional. Every Cloud push is also copied to this remote (3-2-1 rule). Empty = off.',
+    bwTitle: 'Bandwidth limit', bwNone: 'Unlimited', bwNight: '2 MB/s by day, unlimited at night',
+    bwFoot: 'rclone --bwlimit value, e.g. 5M or a timetable "08:00,2M 23:00,off".',
+    ntWhen: 'Send', nt_off: 'Off', nt_errors: 'Errors only', nt_always: 'Always',
+    ntWhenFoot: '"Errors only" covers failed / skipped backups, failed restores, Cloud errors and verification problems.',
+    tgChat: 'Chat ID (e.g. 123456789 or -100…)', tgFoot: 'Create a bot with @BotFather for the token, message it once, then use your chat ID.',
+    ntfyFoot: 'ntfy topic URL (ntfy.sh or self-hosted). Token only for protected topics.',
+    discordFoot: 'Server Settings → Integrations → Webhooks → Copy URL.',
+    webhookFoot: 'POSTs JSON {event, level, title, message, …} — for Home Assistant, n8n…',
+    secretKeep: 'Set — type to replace', willRemove: 'Removed on save', remove: 'Remove', undo: 'Undo',
+    ntLang: 'Notification language', ntTest: 'Send test notification', ntSent: 'Test notification sent', ntSomeFailed: 'Some channels failed', ntOk: 'sent',
+    ntNoChannels: 'No channel configured yet.', saveFirst: 'Save your changes first',
+    hk_backup: 'Backup', hk_restore: 'Restore', hk_verify: 'Verification', hk_cloud_sync: 'Cloud push', hk_cloud_pull: 'Cloud pull',
+    st_success: 'OK', st_partial: 'Partial', st_error: 'Error', st_cancelled: 'Cancelled', st_needs_confirm: 'Needs confirm',
+    histEmpty: 'No activity yet.', histClear: 'Clear history', histClearConfirm: 'Clear the whole activity history?',
+    appIcon: 'App icon', appIconFoot: 'Used for the browser tab and "Add to Home Screen" on this device.',
+    ic_emerald: 'Emerald', ic_sky: 'Sky', ic_violet: 'Violet', ic_sunset: 'Sunset', ic_graphite: 'Graphite',
+    splash: 'Splash screen', splashSub: 'Show the icon while the app opens (PWA / Home OS)',
+    tfa: 'Two-step verification', tfaApp: 'Authenticator app (TOTP)', recLeft: 'recovery codes left', tfaEnable: 'Turn on',
+    tfaScan: 'Scan the QR code with an authenticator (iPhone Passwords, Google Authenticator, 1Password…) or enter the key below, then type the 6-digit code.',
+    tfaOpenApp: 'Open in authenticator app', tfaConfirm: 'Confirm', tfaCode: '6-digit code', tfaDisable: 'Turn off two-step verification',
+    tfaOn: 'Two-step verification is on', tfaOff: 'Two-step verification is off',
+    tfaFoot: 'Signing in also needs a 6-digit code. Lost your phone? Use a recovery code (each works once).',
+    recCodesOnce: 'Store these recovery codes somewhere safe — they are shown only once.', copyAll: 'Copy', savedThem: 'Saved',
+    copied: 'Copied', copyFailed: 'Copy failed — select and copy it manually',
+    devices: 'Signed-in devices', thisDevice: 'This device', activeNow: 'active now', signOut: 'Sign out', signOutOthers: 'Sign out all other devices',
+    signOutOthersConfirm: 'Sign out every other device?', signOutThis: 'Sign out of this device?', sessRevoked: 'Device signed out',
+    unknownDevice: 'Unknown device', devicesFoot: 'Changing the password also signs out every device.',
+    tokens: 'API tokens', tokName: 'Name (e.g. Home Assistant)', tokCreate: 'Create token', scope_backup: 'Backup', scope_read: 'Read only',
+    tokOnce: 'Copy the token now — it is shown only once.', revoke: 'Revoke', tokRevokeConfirm: 'Revoke token', usedAgo: 'used', neverUsed: 'never used',
+    tokFoot: 'For Home Assistant / scripts, with the header "Authorization: Bearer …". "Backup" may read status and start backups; it cannot change settings, restore or delete.',
+    err_bad_password: 'Wrong password', err_totp_invalid: 'Wrong verification code', err_totp_required: 'Verification code required',
+    err_no_channels: 'No notification channel configured', err_no_remote: 'No Cloud folder set', err_no_rclone_conf: 'No rclone.conf yet',
+    err_too_many_tokens: 'At most 20 tokens', err_bad_token_request: 'Invalid token name', err_not_available: 'Not available in this sign-in mode',
+    tfaLoginSub: 'Enter the 6-digit code from your authenticator app', tfaUseRecovery: 'Use a recovery code', tfaUseApp: 'Use the app code', tfaRecovery: 'Recovery code (xxxx-xxxx)', verify: 'Verify', back: 'Back',
+    appSettings: 'App settings', apStop: 'Stop container during backup', apStopSub: 'Consistent data (databases) — the app pauses for seconds to minutes',
+    apAuto: 'Included in automatic backups', apRetention: 'Own retention', apRetentionSub: '0 = use the global setting',
+    apExcludes: 'Exclusions', apExcludesPh: 'One pattern per line, e.g.:\ncache\n*.log\nthumbs/', apExcludesFoot: 'Paths relative to the data folder, * and ? supported. Matching a folder skips the whole folder.',
+    apHooks: 'Before / after commands', apPre: 'Before backup', apPost: 'After backup',
+    apHooksFoot: 'Runs INSIDE the app\'s container (docker exec, sh -c), 15 minutes max. Example: pg_dumpall -U postgres > /var/lib/postgresql/data/dump.sql. A failing "before" command skips the app.',
+    apSaved: 'App settings saved', apCustom: 'Custom'
+  });
+
+  // Verification issues come from the server in English
+  var VERIFY_VI = [
+    [/^sha256 mismatch$/, 'Sai mã băm SHA-256 (gói hỏng)'], [/^signature mismatch$/, 'Sai chữ ký (gói bị sửa?)'],
+    [/^archive missing$/, 'Thiếu gói dữ liệu'], [/^manifest missing$/, 'Thiếu manifest'],
+    [/^size differs from SSD \((.+)\)$/, 'Dung lượng khác bản trên SSD ($1)'], [/^cannot list (.+)$/, 'Không đọc được $1'],
+    [/^encrypted, no password set$/, 'Gói đã mã hoá nhưng chưa đặt mật khẩu'], [/^decrypt failed \(wrong password\?\)$/, 'Giải mã thất bại (sai mật khẩu?)'],
+    [/^zstd not installed$/, 'Chưa cài zstd'], [/^zstd stream error$/, 'Lỗi giải nén zstd'],
+    [/^missing in archive: (.+)$/, 'Thiếu trong gói: $1'], [/^archive unreadable: (.+)$/, 'Không đọc được gói: $1'],
+    [/^unsigned \(older version\)$/, 'Chưa ký (bản cũ)'], [/^test read OK$/, 'Đọc thử OK']
+  ];
+
   // Server messages are Vietnamese; translate the common ones for English UI.
   var RULES = [
     [/^chưa đồng bộ$/i, 'Never synced'], [/^chưa có$/i, 'None'],
@@ -227,7 +374,17 @@
     [/^đường dẫn khôi phục không được phép:\s*(.+)$/i, 'Restore path not allowed: $1'],
     [/^khóa khôi phục không hợp lệ(.*)$/i, 'Invalid recovery key$1'], [/^cụm mật khẩu bảo vệ khoá.*$/i, 'The passphrase needs at least 8 characters'],
     [/^lỗi toàn vẹn dữ liệu.*$/i, 'Integrity error: SHA-256 mismatch'], [/^giải mã thất bại.*$/i, 'Decryption failed: wrong password'],
-    [/^tất cả ứng dụng$/i, 'All apps']
+    [/^tất cả ứng dụng$/i, 'All apps'],
+    [/^kiểm tra bản sao lưu$/i, 'Backup verification'], [/^đang kiểm tra bản sao lưu\.\.\.$/i, 'Verifying backups…'],
+    [/^kiểm tra\s*\((\d+\/\d+)\):\s*(.+)$/i, 'Verifying ($1): $2'], [/^kiểm tra cloud:?\s*(.*)$/i, 'Checking Cloud $1'],
+    [/^kiểm tra hoàn tất$/i, 'Verification finished'], [/^kiểm tra: có lỗi$/i, 'Verification: problems found'],
+    [/^đã hủy kiểm tra$/i, 'Verification cancelled'], [/^lỗi kiểm tra$/i, 'Verification failed'],
+    [/^(\d+) kiểm tra, (\d+) lỗi$/i, '$1 checks, $2 problems'], [/^chưa có bản sao lưu nào$/i, 'No snapshots yet'],
+    [/^đẩy lên cloud \(tất cả\)$/i, 'Cloud push (all)'], [/^đẩy lên cloud \((.+)\)$/i, 'Cloud push ($1)'],
+    [/^tải từ cloud \(tất cả\)$/i, 'Cloud pull (all)'], [/^tải từ cloud \((.+)\)$/i, 'Cloud pull ($1)'],
+    [/^(pre_cmd|post_cmd) lỗi \(exit (\d+)\):?\s*(.*)$/i, '$1 failed (exit $2): $3'],
+    [/^đang chạy lệnh trước sao lưu \((.+)\)\.\.\.$/i, 'Running pre-backup command ($1)…'], [/^đang chạy lệnh sau sao lưu \((.+)\)\.\.\.$/i, 'Running post-backup command ($1)…'],
+    [/^đang tạm dừng (.+)\.\.\.$/i, 'Pausing $1…'], [/^dừng container để dữ liệu nhất quán$/i, 'Stopping the container for consistent data']
   ];
 
   function pick() {
@@ -244,6 +401,11 @@
       var s = txt.trim();
       for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(s)) return s.replace(RULES[i][0], RULES[i][1]);
       return s;
+    },
+    verifyIssue: function (lang, txt) {
+      if (!txt || lang !== 'vi') return txt || '';
+      for (var i = 0; i < VERIFY_VI.length; i++) if (VERIFY_VI[i][0].test(txt)) return txt.replace(VERIFY_VI[i][0], VERIFY_VI[i][1]);
+      return txt;
     }
   };
 })();

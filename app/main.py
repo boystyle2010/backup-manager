@@ -10,6 +10,7 @@ import threading
 import subprocess
 import urllib.parse
 import urllib.request
+import fnmatch
 from datetime import datetime
 from pathlib import Path
 
@@ -19,14 +20,16 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
-from apscheduler.triggers.cron import CronTrigger
 
 from auth import AuthStore, SESSION_COOKIE, validate_new_credentials
 from safety import (
     ValidationError, is_safe_name, sanitize_settings, public_settings, valid_rclone_conf,
     safe_restore_target, check_manifest_shape, ManifestSigner, file_sha256,
-    encrypt_recovery_key, decrypt_recovery_key,
+    encrypt_recovery_key, decrypt_recovery_key, sanitize_app_settings, cron_trigger,
 )
+from notify import send as notify_send, should_send as notify_should, t as nt, channels as notify_channels
+from retention import keep_set
+from history import History
 
 APP_VERSION = os.getenv("APP_VERSION", "dev")
 # Kiểm tra bản mới: chỉ đọc GitHub Release công khai của repo này (UPDATE_CHECK=0 để tắt)
@@ -45,6 +48,9 @@ CLOUD_INDEX_CACHE = BACKUP_ROOT / "cloud_index_cache.json"
 LAST_REPORT_FILE = BACKUP_ROOT / "last_run_report.json"
 RCLONE_CONFIG_PATH = Path(os.getenv("RCLONE_CONFIG", "/root/.config/rclone/rclone.conf"))
 SELF_CONTAINER = os.getenv("SELF_CONTAINER_NAME", "casaos-backup-manager")
+APPS_CONFIG_FILE = BACKUP_ROOT / "apps_config.json"
+VERIFY_REPORT_FILE = BACKUP_ROOT / "verify_report.json"
+HISTORY = History(BACKUP_ROOT / "history.json")
 
 APPS_BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 RCLONE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -94,16 +100,38 @@ def _security_headers(resp, path: str):
         h.setdefault("Cache-Control", "no-store")
     return resp
 
+# API tokens (Settings -> Security) only reach these routes. "read" < "backup".
+TOKEN_ROUTES = {
+    "read": [("GET", r"/api/(health|task-status|overview|history)")],
+    "backup": [("GET", r"/api/(health|task-status|overview|history)"),
+               ("POST", r"/api/backup/[A-Za-z0-9_.-]{1,128}"), ("POST", r"/api/backup-batch")],
+}
+
+def _client_ip(request: Request) -> str:
+    return AUTH.client_ip(request.client.host if request.client else "", request.headers)
+
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     path = request.url.path
+    # Bearer token (scripts, Home Assistant): no cookies involved, so no CSRF; limited to TOKEN_ROUTES
+    authz = request.headers.get("authorization", "")
+    if authz[:7].lower() == "bearer " and path.startswith("/api/"):
+        tok = AUTH.verify_token(authz[7:].strip())
+        if not tok:
+            return _security_headers(JSONResponse({"detail": "Invalid token"}, status_code=401), path)
+        if not any(request.method == m and re.fullmatch(rx, path) for m, rx in TOKEN_ROUTES.get(tok.get("scope"), [])):
+            return _security_headers(JSONResponse({"detail": "Token scope does not allow this"}, status_code=403), path)
+        request.state.sid = ""
+        return _security_headers(await call_next(request), path)
     # CSRF: mọi request thay đổi dữ liệu phải có header tuỳ chỉnh (trình duyệt không cho trang khác gửi header này
     # sang đây nếu không qua CORS preflight — app không bật CORS) và không được đến từ site khác.
     if request.method in UNSAFE_METHODS and path.startswith("/api/"):
         if request.headers.get("x-cbm-csrf") != "1" or request.headers.get("sec-fetch-site") == "cross-site":
             return _security_headers(JSONResponse({"detail": "CSRF check failed"}, status_code=403), path)
 
-    if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES) or AUTH.verify_session(request.cookies.get(SESSION_COOKIE, "")):
+    sid = AUTH.verify_session(request.cookies.get(SESSION_COOKIE, ""), _client_ip(request))
+    request.state.sid = sid
+    if sid or path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
         return _security_headers(await call_next(request), path)
 
     if path.startswith("/api/"):
@@ -137,8 +165,59 @@ DEFAULT_SETTINGS = {
     "encryption_password": "",
     "rclone_remote": "gdrive:CasaOS_Backups",
     "last_cloud_sync": "Chưa đồng bộ",
-    "last_cloud_error": None
+    "last_cloud_error": None,
+    # Giữ bản: "count" = N bản mới nhất, "gfs" = theo ngày / tuần / tháng
+    "retention_mode": "count",
+    "gfs_daily": 7,
+    "gfs_weekly": 4,
+    "gfs_monthly": 6,
+    "cloud_retention_count": 0,          # 0 = như SSD
+    "compression": "gzip",               # gzip | zstd
+    "rclone_bwlimit": "",                # vd "10M" hoặc "08:00,2M 23:00,off"
+    "rclone_remote_2": "",               # Cloud phụ (bản sao thứ hai, 3-2-1)
+    "last_cloud_error_2": None,
+    # Kiểm tra bản sao lưu định kỳ
+    "verify_enabled": False,
+    "verify_schedule": "0 5 * * 0",
+    "verify_cloud": True,
+    "verify_extract": True,
+    # Thông báo
+    "notify_on": "errors",               # off | errors | always
+    "notify_lang": "vi",
+    "notify_telegram_token": "",
+    "notify_telegram_chat": "",
+    "notify_ntfy_url": "",
+    "notify_ntfy_token": "",
+    "notify_discord_webhook": "",
+    "notify_webhook_url": "",
 }
+
+# Cài đặt riêng từng app (apps_config.json): lệnh pre/post chạy BÊN TRONG container của app đó (docker exec)
+APP_DEFAULTS = {"stop_during_backup": False, "excludes": [], "pre_cmd": "", "post_cmd": "", "retention_count": 0}
+
+def load_apps_config() -> dict:
+    try:
+        data = json.loads(APPS_CONFIG_FILE.read_text())
+        return {k: v for k, v in data.items() if is_safe_name(k) and isinstance(v, dict)} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+def app_config(app_name: str) -> dict:
+    return {**APP_DEFAULTS, **load_apps_config().get(app_name, {})}
+
+def cloud_remotes(settings: dict) -> list:
+    """Primary + optional mirror remote (validated by sanitize_settings)."""
+    out = []
+    for k in ("rclone_remote", "rclone_remote_2"):
+        r = (settings.get(k) or "").strip().rstrip("/")
+        if r and r not in out:
+            out.append(r)
+    return out
+
+def rclone_extra(settings: dict) -> list:
+    bw = (settings.get("rclone_bwlimit") or "").strip()
+    # một tham số "--bwlimit=..." duy nhất: giá trị đã kiểm tra bằng regex, không thể chèn thêm cờ
+    return [f"--bwlimit={bw}"] if bw and bw.lower() != "off" else []
 
 TASK_STATE = {
     "active": False,
@@ -316,7 +395,21 @@ def is_ignored_backup_file(filename: str) -> bool:
         return True
     return False
 
-def check_mount_size_within_limit(path_str: str, limit_bytes: int) -> tuple[bool, int]:
+def path_excluded(rel: str, patterns) -> bool:
+    """rel = path inside the mount ("cache/x.jpg"). A pattern matches the whole relative path or any one name,
+    e.g. "cache", "*.log", "transcodes/*", "data/thumbs"."""
+    if not patterns or not rel or rel == ".":
+        return False
+    rel = rel.replace(os.sep, "/")
+    parts = rel.split("/")
+    for pat in patterns:
+        if fnmatch.fnmatch(rel, pat) or ("/" not in pat and any(fnmatch.fnmatch(p, pat) for p in parts)):
+            return True
+        if "/" in pat and any(fnmatch.fnmatch("/".join(parts[:i]), pat) for i in range(1, len(parts))):
+            return True
+    return False
+
+def check_mount_size_within_limit(path_str: str, limit_bytes: int, excludes=()) -> tuple[bool, int]:
     """Quét nhanh dung lượng thư mục (đã trừ các thư mục rác/index): Ngắt ngay nếu vượt limit_bytes"""
     if not os.path.exists(path_str):
         return True, 0
@@ -330,14 +423,16 @@ def check_mount_size_within_limit(path_str: str, limit_bytes: int) -> tuple[bool
     total = 0
     backup_root_str = str(BACKUP_ROOT).rstrip("/")
     for root, dirs, files in os.walk(path_str):
+        rel_root = os.path.relpath(root, path_str)
         dirs[:] = [
             d for d in dirs
             if os.path.join(root, d).rstrip("/") != backup_root_str
             and d not in EXCLUDED_BACKUP_DIRS
             and not d.startswith("index-v")
+            and not path_excluded(os.path.normpath(os.path.join(rel_root, d)), excludes)
         ]
         for f in files:
-            if is_ignored_backup_file(f):
+            if is_ignored_backup_file(f) or path_excluded(os.path.normpath(os.path.join(rel_root, f)), excludes):
                 continue
             fp = os.path.join(root, f)
             if not os.path.islink(fp):
@@ -535,64 +630,68 @@ def _purge_cloud_dir_sync(remote_target_path: str):
             pass
         time.sleep(1)
 
-def apply_retention(app_name: str, keep_count: int):
-    if keep_count <= 0:
-        return
-    settings = load_settings()
-    remote = settings.get("rclone_remote", "").strip().rstrip("/")
+def retention_keep(app_name: str, versions: list, settings: dict, cloud: bool = False) -> set:
+    """Snapshots to keep: per-app override > Cloud count (on Cloud) > global rule (count or GFS)."""
+    per_app = int(app_config(app_name).get("retention_count") or 0)
+    if per_app > 0:
+        return keep_set(versions, "count", count=per_app)
+    crc = int(settings.get("cloud_retention_count") or 0)
+    if cloud and crc > 0:
+        return keep_set(versions, "count", count=crc)
+    return keep_set(versions, settings.get("retention_mode", "count"), count=int(settings.get("retention_count", 5)),
+                    daily=int(settings.get("gfs_daily", 7)), weekly=int(settings.get("gfs_weekly", 4)),
+                    monthly=int(settings.get("gfs_monthly", 6)))
 
-    # 1. Cắt tỉa trên SSD
+def apply_retention(app_name: str, settings: dict | None = None):
+    if not is_safe_name(app_name):
+        return
+    settings = settings or load_settings()
+
+    # 1. SSD
     app_dir = APPS_BACKUP_DIR / app_name
     if app_dir.exists():
-        versions = sorted([d for d in app_dir.iterdir() if d.is_dir()], reverse=True)
-        for old_dir in versions[keep_count:]:
-            shutil.rmtree(old_dir, ignore_errors=True)
+        versions = [d.name for d in app_dir.iterdir() if d.is_dir() and is_safe_name(d.name)]
+        keep = retention_keep(app_name, versions, settings)
+        for v in versions:
+            if v not in keep:
+                shutil.rmtree(app_dir / v, ignore_errors=True)
 
-    # 2. Cắt tỉa trong Cloud Cache & trên Google Drive/Cloud
+    # 2. Cloud (chính + phụ), mỗi remote áp dụng quy tắc Cloud
     cache = load_cloud_cache()
-    app_cloud_keys = sorted(
-        [k for k, v in cache.items() if k.startswith(f"{app_name}/") or (isinstance(v, dict) and v.get("app_name") == app_name)],
-        key=lambda k: k.split("/")[-1],
-        reverse=True
-    )
-    to_remove_vers = set()
-    for old_key in app_cloud_keys[keep_count:]:
-        cache.pop(old_key, None)
-        parts = old_key.split("/")
-        if len(parts) >= 2:
-            to_remove_vers.add((parts[0], parts[1]))
-
-    if remote and get_rclone_remotes():
+    remotes = cloud_remotes(settings) if get_rclone_remotes() else []
+    primary = remotes[0] if remotes else ""
+    cached_vers = [k.split("/", 1)[1] for k in cache if k.startswith(f"{app_name}/")]
+    for remote in remotes:
+        vers = []
         try:
             res = subprocess.run(
                 ["rclone", "lsf", f"{remote}/apps/{app_name}", "--dirs-only", "--contimeout", "15s", "--timeout", "30s"],
                 capture_output=True, text=True, timeout=35
             )
             if res.returncode == 0:
-                cloud_vers = sorted([v.strip().rstrip("/") for v in res.stdout.splitlines() if is_safe_name(v.strip().rstrip("/"))], reverse=True)
-                for old_ver in cloud_vers[keep_count:]:
-                    cache.pop(f"{app_name}/{old_ver}", None)
-                    to_remove_vers.add((app_name, old_ver))
+                vers = [v.strip().rstrip("/") for v in res.stdout.splitlines() if is_safe_name(v.strip().rstrip("/"))]
         except Exception:
             pass
-
+        if remote == primary:
+            vers = sorted(set(vers) | set(cached_vers))
+        keep = retention_keep(app_name, vers, settings, cloud=True)
+        for v in vers:
+            if v not in keep:
+                if remote == primary:
+                    cache.pop(f"{app_name}/{v}", None)
+                _purge_cloud_dir_sync(f"{remote}/apps/{app_name}/{v}")
+    if not remotes and cached_vers:
+        keep = retention_keep(app_name, cached_vers, settings, cloud=True)
+        for v in cached_vers:
+            if v not in keep:
+                cache.pop(f"{app_name}/{v}", None)
     save_cloud_cache(cache)
-
-    if remote and to_remove_vers and get_rclone_remotes():
-        for a_name, v_id in sorted(to_remove_vers):
-            if not (is_safe_name(a_name) and is_safe_name(v_id)):
-                continue
-            _purge_cloud_dir_sync(f"{remote}/apps/{a_name}/{v_id}")
-
     invalidate_dir_cache()
 
 def enforce_all_retentions():
-    """Quét và ép toàn bộ ứng dụng trên SSD & Cloud tuân thủ đúng retention_count hiện tại"""
+    """Quét và ép toàn bộ ứng dụng trên SSD & Cloud tuân thủ quy tắc giữ bản hiện tại"""
     try:
         settings = load_settings()
-        keep_count = int(settings.get("retention_count", 5))
-        if keep_count <= 0:
-            return
         cache = load_cloud_cache()
         all_apps = set()
         if APPS_BACKUP_DIR.exists():
@@ -605,7 +704,7 @@ def enforce_all_retentions():
             if isinstance(v, dict) and v.get("app_name"):
                 all_apps.add(v["app_name"])
         for app_name in sorted(a for a in all_apps if is_safe_name(a)):
-            apply_retention(app_name, keep_count)
+            apply_retention(app_name, settings)
     except Exception as e:
         print(f"[RETENTION CLEANUP ERROR] {e}")
 
@@ -645,15 +744,25 @@ def sync_to_cloud(app_name: str = "ALL", version_id: str = None, update_progress
             src_path = str(local_app_dir)
             dst_path = f"{remote}/apps/{app_name}"
 
-        cmd = [
-            "rclone", "copy", src_path, dst_path,
-            "--transfers", "4",
-            "--checkers", "8",
-            "--contimeout", "15s",
-            "--timeout", "60s",
-            "--exclude", "cloud_index_cache.json"
-        ]
-        rc, out, err = run_cancellable_cmd(cmd, timeout=600)
+        def _copy(dst):
+            cmd = [
+                "rclone", "copy", src_path, dst,
+                "--transfers", "4",
+                "--checkers", "8",
+                "--contimeout", "15s",
+                "--timeout", "60s",
+                "--exclude", "cloud_index_cache.json",
+                *rclone_extra(settings),
+            ]
+            return run_cancellable_cmd(cmd, timeout=3600)
+        rc, out, err = _copy(dst_path)
+        # Cloud phụ (bản sao thứ hai): lỗi ở đây chỉ là cảnh báo, không làm hỏng lần đẩy chính
+        mirror = (settings.get("rclone_remote_2") or "").strip().rstrip("/")
+        if rc == 0 and mirror and mirror != remote:
+            if update_progress:
+                update_task(True, "cloud_sync", f"Đang sao chép sang Cloud phụ ({target_label})...", f"Đồng bộ tới {mirror}", 70, "running")
+            rc2, _, err2 = _copy(mirror + dst_path[len(remote):])
+            settings["last_cloud_error_2"] = None if rc2 == 0 else (err2.strip() or "Lỗi rclone")[:500]
         if rc == 0:
             if update_progress:
                 update_task(True, "cloud_sync", "Đang cập nhật danh mục Cloud...", "Lưu trạng thái đồng bộ...", 85, "running")
@@ -717,8 +826,8 @@ def pull_from_cloud_worker(app_name: str = "ALL"):
             dst_dir.mkdir(parents=True, exist_ok=True)
             dst_path = str(dst_dir)
 
-        cmd = ["rclone", "copy", src_path, dst_path, "--transfers", "4"]
-        rc, out, err = run_cancellable_cmd(cmd, timeout=900)
+        cmd = ["rclone", "copy", src_path, dst_path, "--transfers", "4", *rclone_extra(settings)]
+        rc, out, err = run_cancellable_cmd(cmd, timeout=3600)
         if rc == 0:
             update_task(True, "cloud_pull", "Đang cập nhật danh mục...", "Quét các gói vừa tải về...", 85, "running")
             refresh_cloud_cache()
@@ -743,6 +852,8 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy container {app_name}")
 
     settings = load_settings()
+    cfg = app_config(app_name)
+    excludes = cfg.get("excludes") or []
     max_app_gb = float(settings.get("max_app_size_gb", 10.0))
     min_free_gb = float(settings.get("min_free_ssd_gb", 5.0))
     limit_bytes = int(max_app_gb * (1024 ** 3))
@@ -765,7 +876,7 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
         src = m.get("Source", "")
         if should_backup_mount(src, app_name) and os.path.exists(src):
             remaining_quota = limit_bytes - total_est_bytes
-            within_limit, dir_sz = check_mount_size_within_limit(src, remaining_quota)
+            within_limit, dir_sz = check_mount_size_within_limit(src, remaining_quota, excludes)
             total_est_bytes += dir_sz
             if not within_limit or total_est_bytes > limit_bytes:
                 est_gb = round(total_est_bytes / (1024 ** 3), 2)
@@ -782,8 +893,23 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
     ver_id = now.strftime("%Y%m%d_%H%M%S")
     target_dir = APPS_BACKUP_DIR / app_name / ver_id
     target_dir.mkdir(parents=True, exist_ok=True)
+    stopped_by_us = False
 
     try:
+        # Lệnh chạy trước (vd pg_dump) — chạy BÊN TRONG container của app
+        if cfg.get("pre_cmd"):
+            if manage_task_state:
+                update_task(True, "backup", f"Đang chạy lệnh trước sao lưu ({app_name})...", cfg["pre_cmd"][:80], 15, "running")
+            run_app_hook(container, cfg["pre_cmd"], "pre_cmd")
+        # Dừng container trong lúc nén để dữ liệu (database) nhất quán; luôn khởi động lại ở finally
+        if cfg.get("stop_during_backup"):
+            container.reload()
+            if container.status == "running":
+                if manage_task_state:
+                    update_task(True, "backup", f"Đang tạm dừng {app_name}...", "Dừng container để dữ liệu nhất quán", 18, "running")
+                container.stop(timeout=30)
+                stopped_by_us = True
+
         if manage_task_state:
             update_task(True, "backup", f"Đang sao lưu {app_name}...", "Trích xuất cấu hình container_spec.json", 20, "running")
 
@@ -791,7 +917,8 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
         # container_spec chứa biến môi trường (có thể có mật khẩu / token) -> chỉ root đọc
         atomic_write_json(spec_file, attrs)
 
-        archive_path = target_dir / "appdata.tar.gz"
+        use_zstd = settings.get("compression") == "zstd" and shutil.which("zstd")
+        archive_path = target_dir / ("appdata.tar.zst" if use_zstd else "appdata.tar.gz")
         backed_up_mounts = []
 
         if manage_task_state:
@@ -841,9 +968,11 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                 return
 
             for root, dirs, files in os.walk(src_path):
-                dirs[:] = [d for d in dirs if d not in EXCLUDED_BACKUP_DIRS and not d.startswith("index-v")]
-                files = [f for f in files if not is_ignored_backup_file(f)]
                 rel_root = os.path.relpath(root, src_path)
+                dirs[:] = [d for d in dirs if d not in EXCLUDED_BACKUP_DIRS and not d.startswith("index-v")
+                           and not path_excluded(os.path.normpath(os.path.join(rel_root, d)), excludes)]
+                files = [f for f in files if not is_ignored_backup_file(f)
+                         and not path_excluded(os.path.normpath(os.path.join(rel_root, f)), excludes)]
                 curr_arc = arc_path if rel_root == "." else os.path.join(arc_path, rel_root)
                 try:
                     tar_obj.add(root, arcname=curr_arc, recursive=False, filter=_tar_safe_filter)
@@ -864,7 +993,7 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                         tar_obj.add(full_f, arcname=os.path.join(curr_arc, f), recursive=False, filter=_tar_safe_filter)
                     except (FileNotFoundError, PermissionError):
                         pass
-        with tarfile.open(archive_path, "w:gz") as tar:
+        with ArchiveWriter(archive_path, bool(use_zstd)) as tar:
             tar.add(spec_file, arcname="container_spec.json")
             for idx, m in enumerate(mounts):
                 if CANCEL_EVENT.is_set():
@@ -881,13 +1010,21 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                         "type": m.get("Type", "bind")
                     })
 
+        if stopped_by_us:
+            container.start()
+            stopped_by_us = False
+        if cfg.get("post_cmd"):
+            if manage_task_state:
+                update_task(True, "backup", f"Đang chạy lệnh sau sao lưu ({app_name})...", cfg["post_cmd"][:80], 62, "running")
+            run_app_hook(container, cfg["post_cmd"], "post_cmd")
+
         final_file = archive_path
         encrypted = False
 
         if settings.get("encryption_enabled") and settings.get("encryption_password"):
             if manage_task_state:
                 update_task(True, "backup", f"Đang mã hóa {app_name}...", "Mã hóa chuẩn AES-256-CBC", 65, "running")
-            enc_path = target_dir / "appdata.tar.gz.enc"
+            enc_path = target_dir / (archive_path.name + ".enc")
             pwd = settings["encryption_password"]
             cmd = [
                 "openssl", "enc", "-aes-256-cbc", "-salt", "-pbkdf2",
@@ -911,6 +1048,7 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
             "image": attrs.get("Config", {}).get("Image", ""),
             "archive_file": final_file.name,
             "encrypted": encrypted,
+            "compression": "zstd" if use_zstd else "gzip",
             "sha256": checksum,
             "spec_sha256": file_sha256(spec_file),
             "size_mb": size_mb,
@@ -933,8 +1071,7 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                 cache = load_cloud_cache()
                 cache[f"{app_name}/{ver_id}"] = manifest
                 save_cloud_cache(cache)
-                remote = settings.get("rclone_remote", "").strip().rstrip("/")
-                if remote:
+                for remote in cloud_remotes(settings):
                     subprocess.run(
                         ["rclone", "copyto", str(target_dir / "manifest.json"), f"{remote}/apps/{app_name}/{ver_id}/manifest.json"],
                         capture_output=True, timeout=30
@@ -945,7 +1082,7 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
 
         if manage_task_state:
             update_task(True, "backup", f"Đang dọn bản cũ ({app_name})...", "Áp dụng chính sách Retention trên SSD & Cloud", 92, "running")
-        apply_retention(app_name, int(settings.get("retention_count", 5)))
+        apply_retention(app_name, settings)
         invalidate_dir_cache()
 
         if manage_task_state:
@@ -974,13 +1111,105 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                 update_task(False, "backup", "Tràn bộ nhớ SSD", msg, 100, "error")
             raise AppSkippedOversizeError(msg)
         raise
+    except Exception:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        invalidate_dir_cache()
+        raise
+    finally:
+        if stopped_by_us:
+            try:
+                container.start()
+            except Exception as se:
+                print(f"[backup] could not restart {app_name}: {se}")
+
+class ArchiveWriter:
+    """tar.gz via tarfile, or tar.zst by streaming an uncompressed tar into the zstd binary
+    (multi-threaded, smaller and faster than gzip). Same API as tarfile for .add()."""
+    def __init__(self, path: Path, zstd: bool):
+        self.path, self.zstd, self.proc, self.tar = path, zstd, None, None
+
+    def __enter__(self):
+        if self.zstd:
+            self.proc = subprocess.Popen(["zstd", "-q", "-T0", "-6", "-f", "-o", str(self.path)],
+                                         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.tar = tarfile.open(fileobj=self.proc.stdin, mode="w|")
+        else:
+            self.tar = tarfile.open(self.path, "w:gz")
+        return self.tar
+
+    def __exit__(self, exc_type, exc, tb):
+        if not self.proc:
+            self.tar.close()
+            return False
+        try:
+            if exc_type is None:
+                self.tar.close()
+            self.proc.stdin.close()
+        except Exception:
+            pass
+        if exc_type is not None:
+            self.proc.kill()
+            self.proc.wait()
+            return False
+        rc = self.proc.wait(timeout=3600)
+        if rc != 0:
+            raise Exception(f"zstd lỗi: {(self.proc.stderr.read() or b'').decode(errors='replace')[:300]}")
+        return False
+
+def open_archive_for_read(archive: Path, workdir: Path):
+    """Returns (tarfile, cleanup) for .tar.gz or .tar.zst (decompressed to a temp .tar first)."""
+    if archive.name.endswith((".tar.zst", ".zst")):
+        if not shutil.which("zstd"):
+            raise HTTPException(status_code=400, detail="Thiếu chương trình zstd để giải nén bản sao lưu này")
+        tmp_tar = workdir / "decompressed_temp.tar"
+        rc, _, err = run_cancellable_cmd(["zstd", "-d", "-q", "-f", "-o", str(tmp_tar), str(archive)], timeout=3600)
+        if rc != 0:
+            tmp_tar.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=f"Giải nén zstd thất bại: {err.strip()[:200]}")
+        return tarfile.open(tmp_tar, "r:"), lambda: tmp_tar.unlink(missing_ok=True)
+    return tarfile.open(archive, "r:gz"), lambda: None
+
+def run_app_hook(container, cmd: str, label: str):
+    """Runs a user command inside the app's own container (sh -c), max 15 min, fails the backup on exit != 0."""
+    container.reload()
+    if container.status != "running":
+        raise Exception(f"{label}: container không chạy nên không thể chạy lệnh")
+    box = {}
+    def _run():
+        try:
+            box["r"] = container.exec_run(["sh", "-c", cmd], demux=False)
+        except Exception as e:
+            box["e"] = e
+    th = threading.Thread(target=_run, daemon=True)
+    th.start()
+    th.join(900)
+    if th.is_alive():
+        raise Exception(f"{label}: quá 15 phút chưa xong")
+    if "e" in box:
+        raise Exception(f"{label}: {box['e']}")
+    r = box.get("r")
+    if r is None or r.exit_code != 0:
+        out = (r.output or b"").decode(errors="replace")[-300:] if r is not None else ""
+        raise Exception(f"{label} lỗi (exit {getattr(r, 'exit_code', '?')}): {out}")
+
+def notify_event(level: str, title_key: str, message: str, event: str, extra: dict | None = None):
+    """Sends a notification in the background when the user's rule allows it (never blocks a task)."""
+    try:
+        st = load_settings()
+        if notify_should(st, level):
+            threading.Thread(target=notify_send, args=(st, nt(st, title_key), message, level, event, extra), daemon=True).start()
+    except Exception as e:
+        print(f"[notify] {e}")
 
 def run_backup_task(app_name, is_scheduled: bool = False):
-    """Chạy sao lưu & Ghi lại Báo cáo chi tiết cho Admin kiểm tra khi đăng nhập"""
+    """Chạy sao lưu, ghi Báo cáo (cho Admin) + Lịch sử hoạt động, gửi thông báo."""
+    started = time.time()
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     report_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     succeeded_list = []
     skipped_list = []
+    trigger_label = "Sao lưu"
+    final_status = "error"
     update_task(True, "backup", "Đang chuẩn bị...", "", 5, "running")
 
     try:
@@ -1008,44 +1237,18 @@ def run_backup_task(app_name, is_scheduled: bool = False):
             target_names = [c["name"] for c in containers]
         else:
             trigger_label = f"Sao lưu tự động ({app_name})" if is_scheduled else f"Sao lưu thủ công ({app_name})"
-            try:
-                mf = backup_single_app(app_name, manage_task_state=True)
-                succeeded_list.append({
-                    "app_name": app_name,
-                    "size_mb": mf.get("size_mb", 0),
-                    "version_id": mf.get("version_id", ""),
-                    "synced_cloud": mf.get("synced_cloud", False)
-                })
-                save_last_report({
-                    "report_id": report_id,
-                    "timestamp": now_str,
-                    "trigger_type": trigger_label,
-                    "unread_by_admin": is_scheduled,
-                    "has_warnings": False,
-                    "succeeded": succeeded_list,
-                    "skipped": []
-                })
-            except AppSkippedOversizeError as ose:
-                skipped_list.append({"app_name": app_name, "reason": str(ose), "type": "oversize"})
-                save_last_report({
-                    "report_id": report_id,
-                    "timestamp": now_str,
-                    "trigger_type": trigger_label,
-                    "unread_by_admin": True,
-                    "has_warnings": True,
-                    "succeeded": [],
-                    "skipped": skipped_list
-                })
-            return
+            target_names = [app_name]
 
+        single = not isinstance(app_name, list) and app_name not in ("ALL", "AUTO")
         total = len(target_names)
         for idx, name in enumerate(target_names, start=1):
             if CANCEL_EVENT.is_set():
                 raise TaskCancelledError("Đã hủy sao lưu hàng loạt")
-            pct = int(((idx - 1) / max(total, 1)) * 85) + 5
-            update_task(True, "backup", f"Đang sao lưu ({idx}/{total}): {name}", "Kiểm tra dung lượng & đóng gói...", pct, "running")
+            if not single:
+                pct = int(((idx - 1) / max(total, 1)) * 85) + 5
+                update_task(True, "backup", f"Đang sao lưu ({idx}/{total}): {name}", "Kiểm tra dung lượng & đóng gói...", pct, "running")
             try:
-                mf = backup_single_app(name, manage_task_state=False)
+                mf = backup_single_app(name, manage_task_state=single)
                 succeeded_list.append({
                     "app_name": name,
                     "size_mb": mf.get("size_mb", 0),
@@ -1054,22 +1257,17 @@ def run_backup_task(app_name, is_scheduled: bool = False):
                 })
             except AppSkippedOversizeError as ose:
                 print(f"[SKIP OVERSIZE] {name}: {ose}")
-                skipped_list.append({
-                    "app_name": name,
-                    "reason": str(ose),
-                    "type": "oversize"
-                })
-                continue
+                skipped_list.append({"app_name": name, "reason": str(ose), "type": "oversize"})
+            except TaskCancelledError:
+                raise
             except Exception as ex:
                 if CANCEL_EVENT.is_set():
                     raise TaskCancelledError("Đã hủy sao lưu hàng loạt")
-                print(f"[ERROR APP] {name}: {ex}")
-                skipped_list.append({
-                    "app_name": name,
-                    "reason": f"Lỗi thực thi: {str(ex)}",
-                    "type": "error"
-                })
-                continue
+                detail = ex.detail if isinstance(ex, HTTPException) else str(ex)
+                print(f"[ERROR APP] {name}: {detail}")
+                skipped_list.append({"app_name": name, "reason": f"Lỗi thực thi: {detail}", "type": "error"})
+                if single:
+                    update_task(False, "backup", f"Lỗi sao lưu {name}", detail, 100, "error")
 
         warn_skips = [s for s in skipped_list if s.get("type") in ("oversize", "error")]
         if warn_skips:
@@ -1077,22 +1275,43 @@ def run_backup_task(app_name, is_scheduled: bool = False):
             detail_msg = f"Đã lưu {len(succeeded_list)}/{total} app. Bỏ qua: {short_names}"
         else:
             detail_msg = f"Hoàn tất {len(succeeded_list)}/{total} ứng dụng"
+        final_status = "success" if not warn_skips else ("warning" if succeeded_list else "error")
 
         save_last_report({
             "report_id": report_id,
             "timestamp": now_str,
             "trigger_type": trigger_label,
-            "unread_by_admin": True,
+            "unread_by_admin": is_scheduled or bool(warn_skips) or not single,
             "has_warnings": len(warn_skips) > 0,
             "succeeded": succeeded_list,
             "skipped": skipped_list
         })
-
-        update_task(False, "backup", "Đã hoàn tất phiên sao lưu!", detail_msg, 100, "completed")
+        if not single or TASK_STATE.get("status") == "running" or TASK_STATE.get("active"):
+            update_task(False, "backup", "Đã hoàn tất phiên sao lưu!", detail_msg, 100,
+                        "completed" if final_status != "error" else "error")
     except TaskCancelledError as ce:
+        final_status = "cancelled"
+        detail_msg = str(ce)
         update_task(False, "backup", "Đã hủy sao lưu", str(ce), 100, "cancelled")
     except Exception as e:
+        final_status = "error"
+        detail_msg = str(e)
         update_task(False, "backup", "Lỗi trong quá trình sao lưu", str(e), 100, "error")
+
+    items = [{"app": x["app_name"], "ok": True, "size_mb": x.get("size_mb", 0), "version": x.get("version_id", ""),
+              "cloud": bool(x.get("synced_cloud"))} for x in succeeded_list]
+    items += [{"app": x["app_name"], "ok": False, "reason": x.get("reason", ""), "type": x.get("type", "")} for x in skipped_list]
+    total_mb = sum(float(x.get("size_mb") or 0) for x in succeeded_list)
+    HISTORY.add("backup", final_status, trigger_label, started, detail_msg, "schedule" if is_scheduled else "manual", items, total_mb)
+    if final_status != "cancelled":
+        lines = [f"{nt(load_settings(), 'saved')}: {len(succeeded_list)} ({round(total_mb, 1)} MB)"]
+        bad = [x for x in skipped_list if x.get("type") in ("oversize", "error")]
+        if bad:
+            lines.append(f"{nt(load_settings(), 'skipped')}: " + "; ".join(f"{x['app_name']} — {x['reason'][:120]}" for x in bad[:10]))
+        level = {"success": "ok", "warning": "warn"}.get(final_status, "error")
+        key = {"ok": "backup_ok", "warn": "backup_warn"}.get(level, "backup_fail")
+        notify_event(level, key, "\n".join(lines) if final_status != "error" or bad else detail_msg, "backup",
+                     {"status": final_status, "items": items[:50]})
 
 # ================= RESTORE CORE =================
 def recreate_container_from_spec(client, app_name: str, spec: dict):
@@ -1152,16 +1371,21 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
     try:
         ver_dir = APPS_BACKUP_DIR / app_name / version_id
         settings = load_settings()
-        remote = settings.get("rclone_remote", "").strip().rstrip("/")
 
         if source == "cloud" or not (ver_dir / "manifest.json").exists():
-            if not remote:
+            remotes = cloud_remotes(settings)
+            if not remotes:
                 raise HTTPException(status_code=400, detail="Chưa cấu hình Rclone Remote để tải từ Cloud")
-            update_task(True, "restore", f"Đang tải [{app_name}] từ Cloud...", f"Tải phiên bản {version_id} về SSD", 25, "running")
             ver_dir.mkdir(parents=True, exist_ok=True)
-            cmd = ["rclone", "copy", f"{remote}/apps/{app_name}/{version_id}", str(ver_dir), "--transfers", "4"]
-            rc, _, err = run_cancellable_cmd(cmd, timeout=600)
-            if rc != 0:
+            err = ""
+            for i, rem in enumerate(remotes):
+                label = "Cloud" if i == 0 else "Cloud phụ"
+                update_task(True, "restore", f"Đang tải [{app_name}] từ {label}...", f"Tải phiên bản {version_id} về SSD", 25, "running")
+                cmd = ["rclone", "copy", f"{rem}/apps/{app_name}/{version_id}", str(ver_dir), "--transfers", "4", *rclone_extra(settings)]
+                rc, _, err = run_cancellable_cmd(cmd, timeout=3600)
+                if rc == 0 and (ver_dir / "manifest.json").exists():
+                    break
+            else:
                 raise HTTPException(status_code=400, detail=f"Không thể tải từ Cloud: {err.strip()}")
 
         manifest_file = ver_dir / "manifest.json"
@@ -1208,7 +1432,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             if not pwd:
                 raise HTTPException(status_code=400, detail="Bản sao lưu này được mã hóa. Hãy nhập mật khẩu ở tab Cài đặt!")
             update_task(True, "restore", f"Đang giải mã [{app_name}]...", "Giải mã AES-256-CBC", 65, "running")
-            dec_path = ver_dir / "decrypted_temp.tar.gz"
+            dec_path = ver_dir / ("decrypted_temp.tar.zst" if ".tar.zst" in archive_file.name else "decrypted_temp.tar.gz")
             cmd = [
                 "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
                 "-in", str(archive_file), "-out", str(dec_path),
@@ -1233,8 +1457,10 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         shutil.rmtree(temp_extract, ignore_errors=True)
         temp_extract.mkdir(parents=True, exist_ok=True)
 
+        cleanup = lambda: None  # noqa: E731
         try:
-            with tarfile.open(tar_to_extract, "r:gz") as tar:
+            tar, cleanup = open_archive_for_read(tar_to_extract, ver_dir)
+            with tar:
                 tar.extractall(path=temp_extract, filter="data")
 
             for m_info in manifest.get("mounts_map", []):
@@ -1257,6 +1483,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
                             dest_src.unlink()
                         shutil.copy2(arc_path, dest_src, follow_symlinks=False)
         finally:
+            cleanup()
             shutil.rmtree(temp_extract, ignore_errors=True)
             if manifest.get("encrypted") and tar_to_extract.exists():
                 tar_to_extract.unlink()
@@ -1290,6 +1517,195 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         update_task(False, "restore", "Lỗi khôi phục", str(e), 100, "error")
         raise HTTPException(status_code=400, detail=f"Lỗi khi khôi phục {app_name}: {str(e)}")
 
+def restore_job(app_name: str, version_id: str, source: str, recreate: bool, allow_unverified: bool):
+    started = time.time()
+    label = f"Khôi phục {app_name} ({version_id}) từ {'Cloud' if source == 'cloud' else 'SSD'}"
+    try:
+        res = restore_single_app(app_name, version_id, source, recreate, allow_unverified)
+        HISTORY.add("restore", "success", label, started, res.get("message", ""), "manual",
+                    [{"app": app_name, "ok": True, "version": version_id}])
+        notify_event("ok", "restore_ok", res.get("message", label), "restore", {"app": app_name, "version": version_id})
+    except HTTPException as he:
+        status = "needs_confirm" if he.status_code == 409 else ("cancelled" if TASK_STATE.get("status") == "cancelled" else "error")
+        HISTORY.add("restore", status, label, started, str(he.detail), "manual",
+                    [{"app": app_name, "ok": False, "version": version_id, "reason": str(he.detail)}])
+        if status == "error":
+            notify_event("error", "restore_fail", f"{label}: {he.detail}", "restore", {"app": app_name, "version": version_id})
+
+def cloud_sync_job(app_name: str):
+    started = time.time()
+    ok, msg = sync_to_cloud(app_name=app_name, update_progress=True)
+    status = "success" if ok else ("cancelled" if TASK_STATE.get("status") == "cancelled" else "error")
+    HISTORY.add("cloud_sync", status, f"Đẩy lên Cloud ({'tất cả' if app_name == 'ALL' else app_name})", started, msg, "manual")
+    if status == "error":
+        notify_event("error", "backup_fail", f"Cloud: {msg[:300]}", "cloud_sync")
+
+def cloud_pull_job(app_name: str):
+    started = time.time()
+    pull_from_cloud_worker(app_name)
+    st = TASK_STATE.get("status")
+    HISTORY.add("cloud_pull", {"completed": "success", "cancelled": "cancelled"}.get(st, "error"),
+                f"Tải từ Cloud ({'tất cả' if app_name == 'ALL' else app_name})", started, TASK_STATE.get("detail", ""), "manual")
+
+# ================= VERIFY (kiểm tra bản sao lưu định kỳ) =================
+def _test_read_archive(archive: Path, manifest: dict, settings: dict, workdir: Path) -> str:
+    """Reads the whole archive (decrypt + decompress) without writing files. Returns "" or an error."""
+    tmp_files = []
+    try:
+        path = archive
+        if manifest.get("encrypted"):
+            pwd = settings.get("encryption_password", "")
+            if not pwd:
+                return "encrypted, no password set"
+            dec = workdir / (".verify_dec" + (".tar.zst" if ".tar.zst" in archive.name else ".tar.gz"))
+            tmp_files.append(dec)
+            rc, _, _ = run_cancellable_cmd(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-in", str(archive),
+                                            "-out", str(dec), "-pass", "env:CBM_ENC_PASS"], timeout=3600,
+                                           extra_env={"CBM_ENC_PASS": pwd})
+            if rc != 0:
+                return "decrypt failed (wrong password?)"
+            path = dec
+        if ".tar.zst" in path.name:
+            if not shutil.which("zstd"):
+                return "zstd not installed"
+            proc = subprocess.Popen(["zstd", "-d", "-q", "-c", str(path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            tar = tarfile.open(fileobj=proc.stdout, mode="r|")
+        else:
+            proc, tar = None, tarfile.open(path, "r|gz")
+        names = set()
+        with tar:
+            for m in tar:
+                if CANCEL_EVENT.is_set():
+                    raise TaskCancelledError("Đã hủy kiểm tra")
+                names.add(m.name.split("/", 1)[0])
+                if m.isfile():
+                    f = tar.extractfile(m)
+                    while f and f.read(1024 * 1024):
+                        pass
+        if proc:
+            if proc.wait(timeout=600) != 0:
+                return "zstd stream error"
+        missing = [x["arcname"] for x in manifest.get("mounts_map", []) if x.get("arcname") not in names]
+        if missing:
+            return "missing in archive: " + ", ".join(missing[:5])
+        return ""
+    except TaskCancelledError:
+        raise
+    except Exception as e:
+        return f"archive unreadable: {str(e)[:200]}"
+    finally:
+        for f in tmp_files:
+            f.unlink(missing_ok=True)
+
+def _cloud_file_index(remote: str) -> dict | None:
+    """{ "app/ver/file": size } for every file under <remote>/apps, or None when the remote can't be listed."""
+    try:
+        res = subprocess.run(["rclone", "lsjson", "-R", "--files-only", "--no-mimetype", "--no-modtime", f"{remote}/apps",
+                              "--contimeout", "15s", "--timeout", "60s"], capture_output=True, text=True, timeout=300)
+        if res.returncode != 0:
+            return None
+        return {e["Path"]: int(e.get("Size", -1)) for e in json.loads(res.stdout or "[]") if isinstance(e, dict) and "Path" in e}
+    except Exception:
+        return None
+
+def verify_backups(trigger: str = "manual"):
+    started = time.time()
+    settings = load_settings()
+    update_task(True, "verify", "Đang kiểm tra bản sao lưu...", "Đọc danh sách bản lưu", 3, "running")
+    items, problems = [], 0
+    try:
+        snaps = get_merged_backups()
+        latest_seen = set()
+        ssd = [b for b in snaps if b.get("on_ssd")]
+        for i, b in enumerate(ssd, start=1):
+            if CANCEL_EVENT.is_set():
+                raise TaskCancelledError("Đã hủy kiểm tra")
+            app_n, ver = b.get("app_name"), b.get("version_id")
+            update_task(True, "verify", f"Kiểm tra ({i}/{len(ssd)}): {app_n}", ver, 5 + int(i / max(len(ssd), 1) * 70), "running")
+            d = APPS_BACKUP_DIR / app_n / ver
+            issues, notes = [], []
+            try:
+                mf = json.loads((d / "manifest.json").read_text())
+                check_manifest_shape(mf, app_n, ver)
+                if isinstance(mf.get("sig"), str):
+                    if not SIGNER.verify(mf) or file_sha256(d / "container_spec.json") != mf.get("spec_sha256"):
+                        issues.append("signature mismatch")
+                else:
+                    notes.append("unsigned (older version)")
+                arc = d / mf["archive_file"]
+                if not arc.exists():
+                    issues.append("archive missing")
+                elif sha256sum(arc) != mf.get("sha256"):
+                    issues.append("sha256 mismatch")
+                elif settings.get("verify_extract", True) and app_n not in latest_seen:
+                    update_task(True, "verify", f"Thử giải nén: {app_n}", ver, TASK_STATE.get("progress", 50), "running")
+                    err = _test_read_archive(arc, mf, settings, d)
+                    if err:
+                        issues.append(err)
+                    else:
+                        notes.append("test read OK")
+                latest_seen.add(app_n)
+            except TaskCancelledError:
+                raise
+            except Exception as e:
+                issues.append(str(e)[:200])
+            problems += bool(issues)
+            items.append({"app": app_n, "version": ver, "where": "ssd", "ok": not issues, "issues": issues, "notes": notes})
+
+        if settings.get("verify_cloud", True) and get_rclone_remotes():
+            for ri, remote in enumerate(cloud_remotes(settings)):
+                label = "cloud" if ri == 0 else "cloud2"
+                update_task(True, "verify", f"Kiểm tra {'Cloud' if ri == 0 else 'Cloud phụ'}...", remote, 80 + ri * 8, "running")
+                idx = _cloud_file_index(remote)
+                if idx is None:
+                    problems += 1
+                    items.append({"app": "*", "version": "", "where": label, "ok": False, "issues": [f"cannot list {remote}"], "notes": []})
+                    continue
+                versions = sorted({"/".join(k.split("/")[:2]) for k in idx if k.count("/") >= 2})
+                for key in versions:
+                    app_n, ver = key.split("/")
+                    if not (is_safe_name(app_n) and is_safe_name(ver)):
+                        continue
+                    files = {k.split("/", 2)[2]: v for k, v in idx.items() if k.startswith(key + "/")}
+                    issues = []
+                    arch = [f for f in files if f.startswith("appdata.tar")]
+                    if "manifest.json" not in files:
+                        issues.append("manifest missing")
+                    if not arch:
+                        issues.append("archive missing")
+                    local = APPS_BACKUP_DIR / app_n / ver
+                    for f in arch:
+                        lf = local / f
+                        if lf.exists() and lf.stat().st_size != files[f]:
+                            issues.append(f"size differs from SSD ({f})")
+                    problems += bool(issues)
+                    items.append({"app": app_n, "version": ver, "where": label, "ok": not issues, "issues": issues, "notes": []})
+
+        status = "success" if not problems else "error"
+        summary = f"{len(items)} kiểm tra, {problems} lỗi" if items else "Chưa có bản sao lưu nào"
+        report = {"at": int(time.time()), "status": status, "checked": len(items), "problems": problems,
+                  "trigger": trigger, "items": items[:500]}
+        atomic_write_json(VERIFY_REPORT_FILE, report)
+        HISTORY.add("verify", status, "Kiểm tra bản sao lưu", started, summary, trigger,
+                    [x for x in items if not x["ok"]][:100])
+        update_task(False, "verify", "Kiểm tra hoàn tất" if not problems else "Kiểm tra: có lỗi", summary, 100,
+                    "completed" if not problems else "error")
+        bad = [f"{x['app']} {x['version']} ({x['where']}): {', '.join(x['issues'])}" for x in items if not x["ok"]]
+        notify_event("ok" if not problems else "error", "verify_ok" if not problems else "verify_fail",
+                     summary + ("\n" + "\n".join(bad[:15]) if bad else ""), "verify", {"problems": problems})
+    except TaskCancelledError as ce:
+        HISTORY.add("verify", "cancelled", "Kiểm tra bản sao lưu", started, str(ce), trigger)
+        update_task(False, "verify", "Đã hủy kiểm tra", str(ce), 100, "cancelled")
+    except Exception as e:
+        HISTORY.add("verify", "error", "Kiểm tra bản sao lưu", started, str(e), trigger)
+        update_task(False, "verify", "Lỗi kiểm tra", str(e), 100, "error")
+
+def load_verify_report() -> dict:
+    try:
+        return json.loads(VERIFY_REPORT_FILE.read_text())
+    except Exception:
+        return {}
+
 scheduler = BackgroundScheduler()
 scheduler.start()
 
@@ -1305,6 +1721,12 @@ def scheduled_backup_ha():
     CANCEL_EVENT.clear()
     run_backup_task("homeassistant", is_scheduled=True)
 
+def scheduled_verify():
+    if TASK_STATE.get("active"):
+        return
+    CANCEL_EVENT.clear()
+    verify_backups("schedule")
+
 def reload_scheduler():
     scheduler.remove_all_jobs()
     settings = load_settings()
@@ -1312,7 +1734,7 @@ def reload_scheduler():
         try:
             scheduler.add_job(
                 scheduled_backup_all,
-                CronTrigger.from_crontab(settings["schedule"]),
+                cron_trigger(settings["schedule"]),
                 id="auto_backup_all",
                 replace_existing=True
             )
@@ -1322,12 +1744,26 @@ def reload_scheduler():
         try:
             scheduler.add_job(
                 scheduled_backup_ha,
-                CronTrigger.from_crontab(settings["ha_schedule"]),
+                cron_trigger(settings["ha_schedule"]),
                 id="auto_backup_ha",
                 replace_existing=True
             )
         except Exception as e:
             print(f"Lỗi cấu hình Cron HA: {e}")
+    if settings.get("verify_enabled") and settings.get("verify_schedule"):
+        try:
+            scheduler.add_job(scheduled_verify, cron_trigger(settings["verify_schedule"]),
+                              id="verify", replace_existing=True)
+        except Exception as e:
+            print(f"Lỗi cấu hình Cron kiểm tra: {e}")
+
+def schedule_next() -> dict:
+    out = {}
+    for job in scheduler.get_jobs():
+        nrt = getattr(job, "next_run_time", None)
+        if nrt:
+            out[job.id] = nrt.strftime("%Y-%m-%d %H:%M:%S")
+    return out
 
 reload_scheduler()
 threading.Thread(target=enforce_all_retentions, daemon=True).start()
@@ -1346,7 +1782,7 @@ def _page(name: str):
 
 @app.get("/login")
 async def login_page(request: Request):
-    if AUTH.mode() == "disabled" or AUTH.verify_session(request.cookies.get(SESSION_COOKIE, "")):
+    if AUTH.mode() == "disabled" or getattr(request.state, "sid", ""):
         return RedirectResponse(url="/", status_code=302)
     return _page("login.html")
 
@@ -1372,7 +1808,8 @@ def api_auth_status(request: Request):
     return {
         "mode": mode,                       # disabled | env | stored | setup
         "setup_required": mode == "setup",
-        "logged_in": AUTH.verify_session(request.cookies.get(SESSION_COOKIE, "")),
+        "logged_in": bool(getattr(request.state, "sid", "")),
+        "totp": AUTH.totp_enabled(),
         "can_change_password": mode == "stored",
         "version": APP_VERSION,
     }
@@ -1381,6 +1818,7 @@ class LoginRequest(BaseModel):
     username: str
     password: str
     remember: bool = True
+    code: str = ""
 
 def _is_https(request: Request) -> bool:
     return (
@@ -1392,7 +1830,8 @@ def _is_https(request: Request) -> bool:
 def _session_response(request: Request, remember: bool) -> JSONResponse:
     ttl = 30 * 86400 if remember else 86400
     resp = JSONResponse({"ok": True})
-    resp.set_cookie(key=SESSION_COOKIE, value=AUTH.create_session(ttl), max_age=ttl, path=_cookie_path(request),
+    token = AUTH.create_session(ttl, _client_ip(request), request.headers.get("user-agent", ""))
+    resp.set_cookie(key=SESSION_COOKIE, value=token, max_age=ttl, path=_cookie_path(request),
                     httponly=True, samesite="lax", secure=_is_https(request))
     return resp
 
@@ -1411,6 +1850,14 @@ async def api_login(req: LoginRequest, request: Request):
         print(f"[auth] failed login from {ip}")
         await asyncio.sleep(0.5)  # không chặn event loop
         raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
+    # Two-factor: password is right, now the 6-digit code (or a recovery code) is required
+    if AUTH.totp_enabled():
+        if not req.code.strip():
+            raise HTTPException(status_code=401, detail="totp_required")
+        if not await asyncio.to_thread(AUTH.totp_verify, req.code[:20]):
+            AUTH.record_fail(ip)
+            await asyncio.sleep(0.5)
+            raise HTTPException(status_code=401, detail="totp_invalid")
     AUTH.clear_fails(ip)
     return _session_response(request, req.remember)
 
@@ -1454,9 +1901,99 @@ async def api_change_password(req: PasswordChangeRequest, request: Request):
 
 @app.post("/api/logout")
 async def api_logout(request: Request):
+    sid = AUTH.verify_session(request.cookies.get(SESSION_COOKIE, ""))
+    if sid and sid != "disabled":
+        AUTH.revoke_session(sid)
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(key=SESSION_COOKIE, path=_cookie_path(request))
     return resp
+
+# ---------- Security: devices, two-factor, API tokens ----------
+class PasswordConfirm(BaseModel):
+    password: str = ""
+    code: str = ""
+
+async def _require_password(request: Request, password: str):
+    ip = _client_ip(request)
+    if AUTH.is_locked(ip):
+        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    if not await asyncio.to_thread(AUTH.check_password, AUTH.username(), password[:512]):
+        AUTH.record_fail(ip)
+        await asyncio.sleep(0.5)
+        raise HTTPException(status_code=400, detail="bad_password")
+
+@app.get("/api/auth/security")
+def api_security_info(request: Request):
+    cur = getattr(request.state, "sid", "")
+    return {
+        "sessions": [{**s, "current": s["id"] == cur} for s in AUTH.list_sessions()],
+        "totp": AUTH.totp_status(),
+        "tokens": AUTH.list_tokens(),
+        "can_manage": AUTH.mode() in ("stored", "env"),
+    }
+
+@app.delete("/api/auth/sessions/{sid}")
+def api_revoke_session(sid: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{24}", sid):
+        raise HTTPException(status_code=400, detail="bad_id")
+    AUTH.revoke_session(sid)
+    return {"ok": True, "self": sid == getattr(request.state, "sid", "")}
+
+@app.post("/api/auth/sessions/revoke-others")
+def api_revoke_other_sessions(request: Request):
+    AUTH.revoke_all_sessions(keep=getattr(request.state, "sid", ""))
+    return {"ok": True}
+
+@app.post("/api/auth/2fa/begin")
+async def api_2fa_begin(req: PasswordConfirm, request: Request):
+    if AUTH.mode() not in ("stored", "env"):
+        raise HTTPException(status_code=400, detail="not_available")
+    await _require_password(request, req.password)
+    secret = AUTH.totp_begin()
+    label = urllib.parse.quote(f"Backup Manager:{AUTH.username()}")
+    uri = f"otpauth://totp/{label}?secret={secret}&issuer=Backup%20Manager&digits=6&period=30"
+    return {"secret": secret, "uri": uri}
+
+@app.post("/api/auth/2fa/confirm")
+def api_2fa_confirm(req: PasswordConfirm, request: Request):
+    ip = _client_ip(request)
+    if AUTH.is_locked(ip):
+        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    codes = AUTH.totp_confirm(req.code[:20])
+    if not codes:
+        AUTH.record_fail(ip)
+        raise HTTPException(status_code=400, detail="totp_invalid")
+    return {"ok": True, "recovery_codes": codes}
+
+@app.post("/api/auth/2fa/disable")
+async def api_2fa_disable(req: PasswordConfirm, request: Request):
+    await _require_password(request, req.password)
+    if AUTH.totp_enabled() and not AUTH.totp_verify(req.code[:20]):
+        AUTH.record_fail(_client_ip(request))
+        raise HTTPException(status_code=400, detail="totp_invalid")
+    AUTH.totp_disable()
+    return {"ok": True}
+
+class TokenRequest(BaseModel):
+    name: str
+    scope: str = "backup"
+
+@app.post("/api/auth/tokens")
+def api_create_token(req: TokenRequest):
+    name = req.name.strip()
+    if not name or len(name) > 40 or req.scope not in TOKEN_ROUTES:
+        raise HTTPException(status_code=400, detail="bad_token_request")
+    try:
+        return {"token": AUTH.create_token(name, req.scope)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.delete("/api/auth/tokens/{token_id}")
+def api_revoke_token(token_id: str):
+    if not re.fullmatch(r"[a-f0-9]{12}", token_id):
+        raise HTTPException(status_code=400, detail="bad_id")
+    AUTH.revoke_token(token_id)
+    return {"ok": True}
 
 @app.get("/api/task-status")
 def api_task_status():
@@ -1515,6 +2052,7 @@ def api_export_recovery_key(req: RecoveryExportRequest):
         "rclone_conf": RCLONE_CONFIG_PATH.read_text() if RCLONE_CONFIG_PATH.exists() else "",
         "settings": load_settings(),
         "manifest_keys": SIGNER.keys(),
+        "apps_config": load_apps_config(),
     }
     return {"recovery_key": encrypt_recovery_key(payload, req.passphrase)}
 
@@ -1530,6 +2068,11 @@ def api_import_recovery_key(req: RecoveryImportRequest):
         new_settings = None
         if isinstance(decoded.get("settings"), dict):
             new_settings = sanitize_settings(decoded["settings"], load_settings())
+        new_apps = None
+        if isinstance(decoded.get("apps_config"), dict):
+            new_apps = {k: sanitize_app_settings(v) for k, v in decoded["apps_config"].items() if is_safe_name(k)}
+            for v in new_apps.values():
+                v.pop("auto", None)
     except ValidationError as ve:
         raise HTTPException(status_code=400, detail=f"Khóa khôi phục không hợp lệ: {ve}")
     except Exception:
@@ -1541,6 +2084,8 @@ def api_import_recovery_key(req: RecoveryImportRequest):
     if new_settings is not None:
         save_settings(new_settings)
         reload_scheduler()
+    if new_apps is not None:
+        atomic_write_json(APPS_CONFIG_FILE, new_apps)
     SIGNER.add_keys(decoded.get("manifest_keys"))
     refresh_cloud_cache()
     return {"status": "restored", "remotes": get_rclone_remotes()}
@@ -1581,7 +2126,12 @@ def api_overview(refresh_cloud: bool = False):
         "last_report": load_last_report(),
         # Nội dung rclone.conf (token OAuth) KHÔNG gửi kèm ở đây: lấy riêng qua GET /api/rclone/config khi mở trình sửa
         "rclone": {"configured": len(remotes) > 0, "remotes": remotes},
-        "task": TASK_STATE
+        "task": TASK_STATE,
+        "schedule_next": schedule_next(),
+        "verify": {k: v for k, v in load_verify_report().items() if k != "items"},
+        "apps_config": load_apps_config(),
+        "notify_channels": notify_channels(settings),
+        "zstd_available": bool(shutil.which("zstd")),
     }
 
 _UPDATE_CACHE: dict = {"at": 0.0, "data": None}
@@ -1672,7 +2222,7 @@ def api_restore(req: RestoreRequest):
     CANCEL_EVENT.clear()
     update_task(True, "restore", f"Đang bung dữ liệu [{req.app_name}]...", "Đang chuẩn bị...", 10, "running")
     t = threading.Thread(
-        target=restore_single_app,
+        target=restore_job,
         args=(req.app_name, req.version_id, req.source, req.recreate_container, req.allow_unverified),
         daemon=True
     )
@@ -1709,11 +2259,12 @@ def api_delete_backup(app_name: str, version_id: str, target: str = "both"):
             save_cloud_cache(clean_cache)
 
             if remote and get_rclone_remotes():
-                threading.Thread(
-                    target=_background_cloud_purge,
-                    args=(f"{remote}/apps/{app_name}",),
-                    daemon=True
-                ).start()
+                for rem in cloud_remotes(settings):
+                    threading.Thread(
+                        target=_background_cloud_purge,
+                        args=(f"{rem}/apps/{app_name}",),
+                        daemon=True
+                    ).start()
 
         invalidate_dir_cache()
         return {"status": "deleted_all", "target": target}
@@ -1730,7 +2281,8 @@ def api_delete_backup(app_name: str, version_id: str, target: str = "both"):
         save_cloud_cache(cache)
 
         if remote and get_rclone_remotes():
-            _purge_cloud_dir_sync(f"{remote}/apps/{app_name}/{version_id}")
+            for rem in cloud_remotes(settings):
+                _purge_cloud_dir_sync(f"{rem}/apps/{app_name}/{version_id}")
 
     invalidate_dir_cache()
     return {"status": "deleted", "target": target}
@@ -1782,7 +2334,7 @@ def api_cloud_sync_up(req: CloudActionRequest = CloudActionRequest()):
         raise HTTPException(status_code=400, detail="Hệ thống đang bận!")
     CANCEL_EVENT.clear()
     update_task(True, "cloud_sync", f"Đang kết nối Đám mây ({req.app_name})...", "Chuẩn bị đẩy dữ liệu...", 10, "running")
-    t = threading.Thread(target=sync_to_cloud, kwargs={"app_name": req.app_name, "update_progress": True}, daemon=True)
+    t = threading.Thread(target=cloud_sync_job, args=(req.app_name,), daemon=True)
     t.start()
     return {"status": "started"}
 
@@ -1797,9 +2349,102 @@ def api_cloud_pull(req: CloudActionRequest = CloudActionRequest()):
         raise HTTPException(status_code=400, detail="Chưa cấu hình kết nối Cloud (rclone.conf)")
     CANCEL_EVENT.clear()
     update_task(True, "cloud_pull", f"Khởi tạo tải từ Cloud ({req.app_name})...", "Đang kết nối...", 10, "running")
-    t = threading.Thread(target=pull_from_cloud_worker, kwargs={"app_name": req.app_name}, daemon=True)
+    t = threading.Thread(target=cloud_pull_job, args=(req.app_name,), daemon=True)
     t.start()
     return {"status": "started"}
+
+# ---------- History / verify / notifications / cloud test / per-app settings ----------
+@app.get("/api/history")
+def api_history(limit: int = 100, kind: str = ""):
+    if kind and kind not in ("backup", "restore", "verify", "cloud_sync", "cloud_pull"):
+        raise HTTPException(status_code=400, detail="bad_kind")
+    return {"items": HISTORY.list(limit, kind)}
+
+@app.delete("/api/history")
+def api_clear_history():
+    HISTORY.clear()
+    return {"ok": True}
+
+@app.post("/api/verify/run")
+def api_verify_run():
+    if TASK_STATE.get("active"):
+        raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
+    CANCEL_EVENT.clear()
+    update_task(True, "verify", "Đang kiểm tra bản sao lưu...", "Đang chuẩn bị...", 2, "running")
+    threading.Thread(target=verify_backups, args=("manual",), daemon=True).start()
+    return {"status": "started"}
+
+@app.get("/api/verify/report")
+def api_verify_report():
+    return load_verify_report()
+
+@app.post("/api/notify/test")
+def api_notify_test():
+    st = load_settings()
+    if not notify_channels(st):
+        raise HTTPException(status_code=400, detail="no_channels")
+    return {"results": notify_send(st, nt(st, "test"), nt(st, "test_body"), "ok", "test")}
+
+class CloudTestRequest(BaseModel):
+    which: int = 1
+
+@app.post("/api/cloud/test")
+def api_cloud_test(req: CloudTestRequest):
+    """Lists the remote folder and asks rclone for quota (rclone about; not every backend supports it)."""
+    st = load_settings()
+    remote = (st.get("rclone_remote" if req.which == 1 else "rclone_remote_2") or "").strip().rstrip("/")
+    if not remote:
+        raise HTTPException(status_code=400, detail="no_remote")
+    if not get_rclone_remotes():
+        raise HTTPException(status_code=400, detail="no_rclone_conf")
+    t0 = time.time()
+    try:
+        res = subprocess.run(["rclone", "lsf", remote, "--max-depth", "1", "--contimeout", "15s", "--timeout", "30s"],
+                             capture_output=True, text=True, timeout=45)
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300]}
+    if res.returncode != 0 and "directory not found" not in (res.stderr or "").lower():
+        return {"ok": False, "error": (res.stderr or "rclone error").strip()[-300:]}
+    out = {"ok": True, "ms": int((time.time() - t0) * 1000), "remote": remote, "about": None}
+    try:
+        ab = subprocess.run(["rclone", "about", remote.split(":", 1)[0] + ":", "--json"], capture_output=True, text=True, timeout=30)
+        if ab.returncode == 0:
+            data = json.loads(ab.stdout or "{}")
+            out["about"] = {k: data.get(k) for k in ("total", "used", "free", "trashed") if isinstance(data.get(k), (int, float))}
+    except Exception:
+        pass
+    return out
+
+@app.get("/api/apps/{app_name}/settings")
+def api_get_app_settings(app_name: str):
+    validate_safe_segment(app_name)
+    st = load_settings()
+    return {**app_config(app_name), "auto": app_name not in st.get("excluded_auto_apps", [])}
+
+@app.post("/api/apps/{app_name}/settings")
+async def api_save_app_settings(app_name: str, request: Request):
+    validate_safe_segment(app_name)
+    try:
+        body = await request.json()
+        cfg = sanitize_app_settings(body)
+    except ValidationError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Dữ liệu không hợp lệ")
+    auto = cfg.pop("auto", True)
+    all_cfg = load_apps_config()
+    if cfg == APP_DEFAULTS:
+        all_cfg.pop(app_name, None)
+    else:
+        all_cfg[app_name] = cfg
+    atomic_write_json(APPS_CONFIG_FILE, all_cfg)
+    st = load_settings()
+    ex = set(st.get("excluded_auto_apps", []))
+    ex.discard(app_name) if auto else ex.add(app_name)
+    st["excluded_auto_apps"] = sorted(ex)
+    save_settings(st)
+    threading.Thread(target=apply_retention, args=(app_name,), daemon=True).start()
+    return {"ok": True, "settings": {**cfg, "auto": auto}}
 
 # File tĩnh của giao diện (CSS/JS/font/icon đã build). Mount cuối cùng để không che API.
 if (WEB_ROOT / "static").is_dir():

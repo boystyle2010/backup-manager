@@ -11,6 +11,7 @@
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
     "@tailwindcss/cli": "4.3.5",
     "alpinejs": "3.17.6",
+    "qrcode-generator": "^1.5.2",
     "tailwindcss": "4.3.5"
   }
 }

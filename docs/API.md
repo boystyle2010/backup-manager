@@ -11,13 +11,18 @@ below works with the UI unchanged.
   (`/login?rd=/`); the Home OS proxy adds its prefix to `Location`.
 - Requests and responses are JSON. Errors: HTTP status + `{"detail": "<text or code>"}`.
   Machine codes the UI translates: `setup_required`, `already_configured`, `bad_username`,
-  `weak_password`.
+  `weak_password`, `bad_password`, `totp_required`, `totp_invalid`, `no_channels`, `no_remote`,
+  `no_rclone_conf`, `too_many_tokens`, `bad_token_request`, `not_available`.
 - **CSRF:** every `POST/PUT/PATCH/DELETE` under `/api/` must carry the header `X-CBM-CSRF: 1`, and is
   refused (403) when `Sec-Fetch-Site: cross-site`. The UI sends it in `static/js/api.js`.
 - **Session:** cookie `cbm_sess` (HttpOnly, SameSite=Lax, `Secure` on HTTPS, `Path` = the
   `X-Forwarded-Prefix` from Home OS when it matches `/proxy/<id>`, else `/`).
-  Value: `base64url(user|expiry).<hmac-sha256>` with the HMAC key derived from a server secret **and** the current
-  credentials, so changing the password ends every session.
+  Value: `base64url(user|expiry|sid).<hmac-sha256>` with the HMAC key derived from a server secret **and** the current
+  credentials, so changing the password ends every session. `sid` must also exist in `BACKUP_ROOT/.sessions.json`
+  (device list: created, last_seen, ip, user agent; max 50), so a single device can be signed out.
+- **API tokens:** `Authorization: Bearer cbm_…` instead of the cookie (no CSRF header needed). Stored as sha256 in
+  `.api_tokens.json`. Scope `read`: `GET /api/{health,task-status,overview,history}`; scope `backup`: read +
+  `POST /api/backup/{app}` and `POST /api/backup-batch`. Invalid token → 401, route outside the scope → 403.
 - Without a valid session: `/api/*` → 401, pages → 302 `/login?rd=<path>`.
   Public: `/login`, `/api/login`, `/api/logout`, `/api/health`, `/api/auth/status`,
   `/api/auth/setup`, `/manifest.json`, `/static/*`.
@@ -32,7 +37,7 @@ below works with the UI unchanged.
 | Route | File |
 |---|---|
 | `GET /` | `web/index.html` |
-| `GET /settings` | `web/settings.html` (sub-pages by hash: `#policy`, `#schedule`, `#encryption`, `#cloud`, `#recovery`, `#appearance`, `#security`, `#about`) |
+| `GET /settings` | `web/settings.html` (sub-pages by hash: `#policy`, `#schedule`, `#encryption`, `#verify`, `#cloud`, `#recovery`, `#notify`, `#history`, `#appearance`, `#security`, `#about`) |
 | `GET /login` | `web/login.html` (302 to `/` when already signed in or auth disabled) |
 | `GET /static/*` | `web/static/*` |
 | `GET /manifest.json` | PWA manifest |
@@ -42,11 +47,19 @@ below works with the UI unchanged.
 | Method & path | Body | Response |
 |---|---|---|
 | `GET /api/health` | – | `{"status":"ok"}` |
-| `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, can_change_password, version}` |
+| `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, totp, can_change_password, version}` |
 | `POST /api/auth/setup` | `{username, password}` (password ≥ 8) | `{ok:true}` + session cookie. 409 `already_configured` once an account exists |
-| `POST /api/login` | `{username, password, remember}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429 |
+| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code `xxxx-xxxx` |
 | `POST /api/auth/password` | `{current_password, new_password}` | `{ok:true}` + new cookie (only in `stored` mode) |
-| `POST /api/logout` | – | `{ok:true}`, clears cookie |
+| `POST /api/logout` | – | `{ok:true}`, signs out this device, clears cookie |
+| `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage}` |
+| `DELETE /api/auth/sessions/{sid}` | – | `{ok, self}` |
+| `POST /api/auth/sessions/revoke-others` | – | `{ok}` |
+| `POST /api/auth/2fa/begin` | `{password}` | `{secret, uri}` (`otpauth://totp/…`, SHA-1, 6 digits, 30 s); 400 `bad_password` |
+| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × "xxxx-xxxx"]}` (shown once, stored as sha256) |
+| `POST /api/auth/2fa/disable` | `{password, code}` | `{ok}` |
+| `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup"}` | `{token}` (shown once; max 20) |
+| `DELETE /api/auth/tokens/{id}` | – | `{ok}` |
 
 Credential modes: `ADMIN_PASS` env → `env`; else `BACKUP_ROOT/.auth.json` (scrypt) → `stored`;
 else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
@@ -70,7 +83,12 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
   "settings": { /* see Settings; never contains encryption_password */ "encryption_password_set": true },
   "last_report": {"report_id", "unread_by_admin", "succeeded": [], "skipped": []},
   "rclone": {"configured": true, "remotes": ["gdrive"]},   // never the rclone.conf text
-  "task": { /* see Tasks */ }
+  "task": { /* see Tasks */ },
+  "schedule_next": {"auto_backup_all": "2026-12-14 03:00:00", "auto_backup_ha": "…", "verify": "…"},
+  "verify": {"at", "status", "checked", "problems", "trigger"},        // last verification, without items
+  "apps_config": {"<app>": { /* per-app settings, only apps that differ from the defaults */ }},
+  "notify_channels": ["telegram", "ntfy", "discord", "webhook"],     // configured ones
+  "zstd_available": true
 }
 ```
 
@@ -89,8 +107,25 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 | `max_app_size_gb` | number 0.1–10000 |
 | `min_free_ssd_gb` | number 0–10000 |
 | `excluded_auto_apps` | list of names `^[A-Za-z0-9_.-]{1,128}$` |
-| `rclone_remote` | `remote:path`, must not start with `-` |
+| `rclone_remote`, `rclone_remote_2` (mirror, `""` = off) | `remote:path`, must not start with `-` |
+| `rclone_bwlimit` | rclone `--bwlimit`: `""`, `off`, `10M`, `10M:2M` or a timetable `08:00,2M 23:00,off` |
 | `encryption_password` | string; omit or `null` = keep current; required when turning encryption on |
+| `retention_mode` | `count` (keep `retention_count` newest) \| `gfs` (newest per day / ISO week / month) |
+| `gfs_daily`, `gfs_weekly`, `gfs_monthly` | int 0–120 |
+| `cloud_retention_count` | int 0–500 (0 = same rule as SSD) |
+| `compression` | `gzip` \| `zstd` (new backups only) |
+| `verify_enabled`, `verify_cloud`, `verify_extract` | bool |
+| `verify_schedule` | 5-field cron |
+| `notify_on` | `off` \| `errors` \| `always` · `notify_lang`: `vi` \| `en` |
+| `notify_telegram_chat` | chat id · `notify_ntfy_url`: http(s) topic URL |
+| `notify_telegram_token`, `notify_ntfy_token`, `notify_discord_webhook`, `notify_webhook_url` | write-only secrets: `null`/omitted = keep, `""` = remove; never returned (`<key>_set` flags instead) |
+
+Cron is standard crontab: day-of-week `0`/`7` = Sunday (converted for APScheduler, which counts from Monday).
+
+Per-app: `GET /api/apps/{app}/settings` → `{stop_during_backup, excludes[], pre_cmd, post_cmd, retention_count, auto}`;
+`POST` the same keys (excludes ≤ 50 patterns relative to the mount, no `..`; commands ≤ 1000 chars, run with
+`sh -c` inside the app's own container, 15 min max; a failing `pre_cmd` skips the app; `retention_count` 0 = global).
+Stored in `BACKUP_ROOT/apps_config.json`; `auto` edits `excluded_auto_apps`.
 
 → `{"status":"saved","settings":{...public settings}}`, 400 `{detail}` on a bad value.
 
@@ -111,6 +146,20 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 The server reads the public latest GitHub Release of this repository (`vX.Y.Z`), caches it 6 h
 (`force` refreshes at most once a minute) and sends nothing about the install. `UPDATE_CHECK=0` turns it off
 (`enabled: false`). 502 `update_check_failed` when GitHub cannot be reached and nothing is cached.
+
+### Monitoring
+
+| Method & path | Body | Response |
+|---|---|---|
+| `POST /api/notify/test` | – | `{results: {<channel>: "ok" \| "<error>"}}`; 400 `no_channels` |
+| `POST /api/cloud/test` | `{which: 1\|2}` (primary / mirror) | `{ok, ms, remote, about: {total, used, free} \| null}` or `{ok:false, error}` |
+| `POST /api/verify/run` | – | starts a `verify` task |
+| `GET /api/verify/report` | – | `{at, status, checked, problems, trigger, items:[{app, version, where: "ssd"\|"cloud"\|"mirror", ok, issues[], notes[]}]}` |
+| `GET /api/history?limit=&kind=` | – | `{items:[{id, kind: backup\|restore\|verify\|cloud_sync\|cloud_pull, status, title, detail, trigger, started, duration_s, size_mb, items[]}]}` (newest first, 300 kept) |
+| `DELETE /api/history` | – | `{ok}` |
+
+Notification payloads: Telegram `sendMessage`, ntfy POST (Title as RFC 2047 / Priority / Tags headers), Discord webhook `content`,
+generic webhook POST JSON `{event, level, title, message, app, version, …, source: "backup-manager"}`.
 
 ## Tasks (one at a time)
 
@@ -142,13 +191,15 @@ BACKUP_ROOT/
                             synced_cloud, sig}
     container_spec.json    docker inspect of the container (0600)
     appdata.tar.gz[.enc]   one top-level dir per mount: mount_0, mount_1, ...
+    appdata.tar.zst[.enc]  same, when compression = zstd (manifest "compression": "zstd")
+  apps_config.json  history.json  verify_report.json  .sessions.json  .totp.json  .api_tokens.json
 ```
 
 - `sig` = hex HMAC-SHA256 over the canonical JSON of
   `{app_name, version_id, archive_file, encrypted, sha256, spec_sha256, mounts_map}` (`json.dumps(sort_keys=True, separators=(",", ":"))`) with the first key in
   `.manifest_keys` (exported inside the recovery key so another machine can verify Cloud backups).
 - Restore refuses: a bad signature, a spec whose sha256 differs, names outside
-  `^[A-Za-z0-9_.-]{1,128}$`, `archive_file` other than `appdata.tar.gz[.enc]`, `arcname` other than
+  `^[A-Za-z0-9_.-]{1,128}$`, `archive_file` other than `appdata.tar.{gz,zst}[.enc]`, `arcname` other than
   `mount_N`, and any mount `source` outside `RESTORE_ROOTS` (default `/DATA,/var/lib/docker/volumes`)
   or inside `BACKUP_ROOT`.
 

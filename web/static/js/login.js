@@ -9,6 +9,9 @@ window.loginPage = function () {
     showPass: false,
     busy: false,
     error: '',
+    tfa: false,          // second step: password accepted, 6-digit code (or recovery code) needed
+    useRecovery: false,
+    code: '',
 
     async init() {
       try {
@@ -40,15 +43,24 @@ window.loginPage = function () {
         if (this.setup) {
           await CBM_API('api/auth/setup', { method: 'POST', noRedirect: true, body: { username: this.username.trim(), password: this.password } });
         } else {
-          await CBM_API('api/login', { method: 'POST', noRedirect: true, body: { username: this.username.trim(), password: this.password, remember: this.remember } });
+          await CBM_API('api/login', { method: 'POST', noRedirect: true,
+            body: { username: this.username.trim(), password: this.password, remember: this.remember, code: this.tfa ? this.code.replace(/\s/g, '') : '' } });
         }
         this.go();
       } catch (e) {
+        if (e.code === 'totp_required') {           // password was right: ask for the code, keep the password in memory
+          this.tfa = true; this.code = '';
+          this.$nextTick(() => { const el = document.getElementById('tfa-code'); if (el) el.focus(); });
+          return;
+        }
+        if (e.code === 'totp_invalid') { this.error = this.errText(e); this.code = ''; return; }
         if (e.code === 'setup_required') this.setup = true;
         if (e.code === 'already_configured') this.setup = false;
         this.error = this.errText(e);
         this.password = ''; this.password2 = '';
+        this.tfa = false;
       } finally { this.busy = false; }
-    }
+    },
+    backToPassword() { this.tfa = false; this.code = ''; this.password = ''; this.error = ''; }
   });
 };

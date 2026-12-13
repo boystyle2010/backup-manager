@@ -36,6 +36,13 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Encrypted Recovery Key (`CBMKEY2`)**: Export your Rclone configuration, settings and backup-signing keys as one string protected by your own passphrase (scrypt + AES-256-GCM) for instant setup on new servers.
 - **Secure by default**: first-run admin account (scrypt), sessions that end on password change, CSRF protection, login rate limiting, signed backup manifests (tampered Cloud backups are refused), restore paths limited to `RESTORE_ROOTS`, strict security headers, no third-party scripts.
 - **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for newer Python base images, Rclone releases, and PyPI dependencies, automatically testing, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.
+- **Smarter retention**: keep N versions, or daily / weekly / monthly (GFS, Time Machine style), with a separate count for the Cloud and per-app overrides.
+- **Per-app settings**: stop the container during backup (consistent databases), exclude patterns (`cache`, `*.log`), pre/post commands run inside the app's container (e.g. `pg_dumpall`).
+- **Backup verification**: scheduled SHA-256 + signature check, test-extract of the newest snapshot, and a Cloud comparison.
+- **Notifications**: Telegram, ntfy, Discord or any webhook, on errors only or every run, with a test button.
+- **Cloud extras**: connection test with quota, bandwidth limit (timetables supported), second "mirror" remote for 3-2-1, `zstd` compression.
+- **Account security**: two-step verification (TOTP + recovery codes), signed-in device list with remote sign-out, scoped API tokens for Home Assistant / scripts.
+- **Schedule builder & activity history**: pick days and time instead of writing cron, see the next run, and browse every backup / restore / verification.
 - **Bilingual UI**: Instant toggle between **English (EN)** and **Vietnamese (VI)**, plus Dark/Light theme support.
 
 ---
@@ -198,8 +205,11 @@ casaos-backup-manager/
 │   └── auto-update-base.yml  # Daily CI/CD bot: updates bases, CHANGELOG.md & GHCR image
 ├── app/                      # FastAPI backend (JSON API only)
 │   ├── main.py               # Docker SDK, Rclone engine, SHA-256, Cron, API routes
-│   ├── auth.py               # Login, first-run setup, sessions, rate limit
-│   └── safety.py             # Input validation, restore path checks, manifest signing, recovery key
+│   ├── auth.py               # Login, setup, sessions & devices, TOTP 2FA, API tokens
+│   ├── safety.py             # Input validation, restore path checks, manifest signing, recovery key
+│   ├── notify.py             # Telegram / ntfy / Discord / webhook notifications
+│   ├── retention.py          # Count & GFS retention rules
+│   └── history.py            # Activity history
 ├── web/                      # Static UI (no server templates) — reusable as-is by a Go backend
 │   ├── index.html            # Dashboard (apps, backups, restore/delete sheets)
 │   ├── settings.html         # Settings (iOS-style sub-pages)

@@ -17,6 +17,7 @@ window.backupManager = function () {
     cloud: { open: false, mode: 'push', target: 'ALL', apps: [], loading: false },
     rs: { open: false, snap: null, versions: [], versionId: '', source: 'ssd', recreate: false, allowUnverified: false },
     del: { open: false, group: null, versionId: '', busy: false },
+    ap: { open: false, name: '', busy: false, f: {} },
     data: {
       version: '', auth: { mode: 'stored' },
       disk: { free_gb: 0, used_gb: 0, total_gb: 0, percent: 0, appdata_size_mb: 0, backup_size_mb: 0 },
@@ -68,6 +69,37 @@ window.backupManager = function () {
       let best = null;
       for (const b of this.data.backups) if (b.app_name === name && (!best || b.version_id > best.version_id)) best = b;
       return best ? best.size_mb : 0;
+    },
+
+    // ---------- per-app settings ----------
+    appCfgSummary(name) {
+      const c = (this.data.apps_config || {})[name] || {};
+      const auto = !((this.data.settings.excluded_auto_apps || []).includes(name));
+      const parts = [];
+      if (!auto) parts.push(this.lang === 'vi' ? 'Không tự động' : 'Not scheduled');
+      if (c.stop_during_backup) parts.push(this.lang === 'vi' ? 'Dừng khi sao lưu' : 'Stops during backup');
+      if ((c.excludes || []).length) parts.push((this.lang === 'vi' ? 'Loại trừ ' : 'Excludes ') + c.excludes.length);
+      if (c.pre_cmd || c.post_cmd) parts.push(this.lang === 'vi' ? 'Có lệnh trước/sau' : 'Hooks');
+      if (c.retention_count) parts.push((this.lang === 'vi' ? 'Giữ ' : 'Keep ') + c.retention_count);
+      return parts.join(' · ') || (this.lang === 'vi' ? 'Theo cài đặt chung' : 'Using global settings');
+    },
+    async openAppSettings(name) {
+      try {
+        const c = await CBM_API('api/apps/' + encodeURIComponent(name) + '/settings');
+        this.ap = { open: true, name, busy: false, f: { ...c, excludesText: (c.excludes || []).join('\n') } };
+      } catch (e) { this.showToast(e.message, 'error'); }
+    },
+    async saveAppSettings() {
+      const f = this.ap.f;
+      const body = { stop_during_backup: !!f.stop_during_backup, auto: !!f.auto, pre_cmd: f.pre_cmd || '', post_cmd: f.post_cmd || '',
+        retention_count: Number(f.retention_count || 0), excludes: (f.excludesText || '').split('\n').map(x => x.trim()).filter(Boolean) };
+      this.ap.busy = true;
+      try {
+        await CBM_API('api/apps/' + encodeURIComponent(this.ap.name) + '/settings', { method: 'POST', body });
+        this.ap.open = false;
+        this.showToast(this.t('apSaved'));
+        await this.load(false);
+      } catch (e) { this.showToast(e.message, 'error'); } finally { this.ap.busy = false; }
     },
 
     groupedBackups() {
