@@ -180,42 +180,39 @@
 
         <div class="space-y-2.5">
           <template x-for="app in filteredContainers()" :key="app.id">
-            <div class="glass-card rounded-[22px] p-3.5" :class="selectMode ? (selected.includes(app.name) ? 'is-selected cursor-pointer' : 'cursor-pointer') : ''"
-                 @click="selectMode && toggleSelected(app.name)">
+            <div class="glass-card rounded-[22px] p-3 pr-2.5 cursor-pointer select-none" :class="selectMode && selected.includes(app.name) ? 'is-selected' : ''"
+                 @click="selectMode ? toggleSelected(app.name) : (details[app.id] = !details[app.id])" :aria-expanded="!selectMode && !!details[app.id]">
               <div class="flex items-center gap-3">
                 <span x-show="selectMode" class="w-[22px] h-[22px] rounded-full border-2 flex items-center justify-center shrink-0"
                       :class="selected.includes(app.name) ? 'bg-sky-500 border-sky-500 text-white' : 'border-[var(--glass-border-strong)]'">
                   <svg x-show="selected.includes(app.name)" class="w-3.5 h-3.5"><use href="#i-check"/></svg>
                 </span>
-                <span class="relative">
+                <!-- App tile: running dot + snapshot count badge (like an iOS app badge) -->
+                <span class="relative shrink-0">
                   <span class="app-tile" :style="tileStyle(app.name)"><svg><use :href="'#' + appIcon(app.name)"/></svg></span>
-                  <span class="status-dot" :class="app.status === 'running' ? 'bg-emerald-400' : 'bg-rose-400'"></span>
+                  <span class="status-dot" :class="app.status === 'running' ? 'bg-emerald-400' : 'bg-rose-400'" :title="app.status"></span>
+                  <span x-show="app.backup_count" class="tile-badge" x-text="app.backup_count" :title="app.backup_count + ' ' + t('snapshots')"></span>
                 </span>
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="font-bold text-[15px] truncate" x-text="app.name"></span>
-                    <span x-show="app.has_ssd" class="chip chip-sky"><svg><use href="#i-drive"/></svg><span x-text="app.ssd_count"></span></span>
-                    <span x-show="app.has_cloud" class="chip chip-violet"><svg><use href="#i-cloud"/></svg><span x-text="app.cloud_count"></span></span>
-                  </div>
-                  <div class="flex items-center gap-1.5 mt-0.5 text-[12px] text-muted whitespace-nowrap min-w-0" :title="app.backup_count ? app.latest_backup : ''">
+                  <div class="font-bold text-[15px] leading-tight truncate" x-text="app.name"></div>
+                  <div class="mt-1 flex items-center gap-1.5 text-[12px] text-muted whitespace-nowrap min-w-0" :title="app.backup_count ? app.latest_backup : ''">
                     <template x-if="app.backup_count">
-                      <span class="truncate"><span x-text="relTime(app.latest_backup)"></span><span class="text-subtle"> · </span><span class="font-semibold" x-text="formatSize(latestSize(app.name))"></span></span>
+                      <span class="truncate"><span x-text="relTime(app.latest_backup)"></span><span class="text-subtle"> · </span><span x-text="formatSize(latestSize(app.name))"></span></span>
                     </template>
+                    <svg x-show="app.has_cloud" class="w-3.5 h-3.5 shrink-0 text-violet-400" :aria-label="t('cloud')"><use href="#i-cloud"/></svg>
                     <span x-show="!app.backup_count" class="text-amber-400 font-semibold truncate" x-text="t('never')"></span>
                   </div>
                 </div>
-                <!-- Split capsule: back up now | show details -->
-                <div x-show="!selectMode" class="split-pill shrink-0" @click.stop>
-                  <button type="button" @click="runBackup(app.name)" :disabled="task.active" class="split-main">
-                    <svg><use href="#i-cloud-up"/></svg><span x-text="t('backup')"></span>
-                  </button>
-                  <span class="pill-sep"></span>
-                  <button type="button" @click="details[app.id] = !details[app.id]" class="split-more" :aria-label="details[app.id] ? t('hide') : t('details')" :aria-expanded="!!details[app.id]">
-                    <svg class="transition-transform" :class="details[app.id] ? 'rotate-180' : ''"><use href="#i-chevron-down"/></svg>
-                  </button>
-                </div>
+                <template x-if="!selectMode">
+                  <span class="flex items-center gap-1 shrink-0">
+                    <button type="button" @click.stop="runBackup(app.name)" :disabled="task.active" class="backup-fab glass-btn-primary" :aria-label="t('backup') + ' ' + app.name" :title="t('backup')">
+                      <svg><use href="#i-cloud-up"/></svg>
+                    </button>
+                    <svg class="w-4 h-4 text-subtle transition-transform duration-200" :class="details[app.id] ? 'rotate-90' : ''" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+                  </span>
+                </template>
               </div>
-              <div x-show="details[app.id]" class="mt-3 pt-3 border-t hairline space-y-2" @click.stop>
+              <div x-show="details[app.id] && !selectMode" class="mt-3 ml-[56px] mr-1.5 space-y-2 cursor-auto select-text" @click.stop>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
                   <div class="glass-inset rounded-xl px-3 py-2 flex items-center justify-between gap-2 min-w-0">
                     <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle shrink-0">Image</span>

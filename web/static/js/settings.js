@@ -24,19 +24,26 @@ window.settingsPage = function () {
       { id: 'sky', hex: '#38bdf8' }, { id: 'violet', hex: '#8b5cf6' }, { id: 'pink', hex: '#ec4899' },
       { id: 'emerald', hex: '#10b981' }, { id: 'amber', hex: '#f59e0b' }
     ],
+    // Same options as AppManager Pro (Settings → Appearance)
+    textSizes: [{ id: 's', px: 12 }, { id: 'm', px: 15 }, { id: 'l', px: 18 }, { id: 'xl', px: 21 }],
+    radii: [{ id: 'round', card: 26, btn: 9999 }, { id: 'soft', card: 16, btn: 12 }, { id: 'crisp', card: 9, btn: 5 }],
+    glassSliders: [{ k: 'blur', min: 0, max: 64, unit: 'px' }, { k: 'opacity', min: 4, max: 30, unit: '%' }],
+    upd: { busy: false, data: null, error: '' },
 
     init() {
-      this.ui = Object.assign({ theme: 'dark', accent: 'sky' }, this.uiPrefs());
+      this.ui = Object.assign({ theme: 'dark', accent: 'sky', text: 'm', radius: 'soft', blur: 40, opacity: 10 }, this.uiPrefs());
       this.embedInit();
       this.fromHash();
       window.addEventListener('hashchange', () => this.fromHash());
       window.addEventListener('beforeunload', (e) => { if (this.changes()) { e.preventDefault(); e.returnValue = ''; } });
       this.load();
+      if (!this.upd.busy) this.checkUpdate(false);   // cached on the server (6 h): shows "new version" on the About row
     },
     fromHash() {
       const p = location.hash.replace('#', '');
       this.page = PAGES.includes(p) ? p : 'home';
       if (this.page === 'cloud' && !this.rclone.path) this.rclone.path = '';
+      if (this.page === 'about' && !this.upd.data && !this.upd.busy) this.checkUpdate(false);
     },
     goPage(p) {
       this.homeScroll = window.scrollY;
@@ -112,7 +119,9 @@ window.settingsPage = function () {
         general: [
           { id: 'appearance', label: 'pg_appearance', icon: 'i-palette', cls: 'bg-gradient-to-br from-pink-400 to-rose-500', desc: this.t('theme_' + (this.ui.theme || 'dark')) },
           { id: 'security', label: 'pg_security', icon: 'i-shield', cls: 'bg-gradient-to-br from-teal-400 to-teal-600', desc: this.data.auth.user || '' },
-          { id: 'about', label: 'pg_about', icon: 'i-info', cls: 'bg-gradient-to-br from-slate-400 to-slate-600', desc: this.data.version ? 'v' + this.data.version : '' }
+          { id: 'about', label: 'pg_about', icon: 'i-info', cls: 'bg-gradient-to-br from-slate-400 to-slate-600',
+            desc: this.upd.data && this.upd.data.has_update ? this.t('updBadge') + ' v' + this.upd.data.latest : (this.data.version ? 'v' + this.data.version : ''),
+            dot: !!(this.upd.data && this.upd.data.has_update) }
         ]
       };
     },
@@ -154,6 +163,48 @@ window.settingsPage = function () {
 
     // ---------- appearance (device) ----------
     setUi(k, v) { this.ui[k] = v; const p = this.uiPrefs(); p[k] = v; this.saveUiPrefs(p); },
+    glassFollowsHomeOS() { return document.documentElement.dataset.glassSrc === 'homeos'; },
+    sliderPct(v, min, max) { return ((v - min) / (max - min) * 100).toFixed(1) + '%'; },
+    resetUi() {
+      const keep = this.uiPrefs().lang;
+      localStorage.setItem('cbm_ui', JSON.stringify(keep ? { lang: keep } : {}));
+      this.ui = { theme: 'dark', accent: 'sky', text: 'm', radius: 'soft', blur: 40, opacity: 10 };
+      window.CBM_APPLY_UI();
+      this.showToast(this.t('uiResetDone'));
+    },
+
+    // ---------- updates (GitHub releases, checked by the server) ----------
+    async checkUpdate(force) {
+      this.upd.busy = true; this.upd.error = '';
+      try {
+        this.upd.data = await CBM_API('api/update/check' + (force ? '?force=1' : ''));
+        if (force) this.showToast(this.upd.data.has_update ? this.t('updAvailable') + ' v' + this.upd.data.latest : this.t('updLatest'));
+      } catch (e) { this.upd.error = this.t('updFailed'); }
+      finally { this.upd.busy = false; }
+    },
+    // Release notes are Markdown: turn them into plain blocks (heading / bullet / text) rendered with x-text (no HTML injection)
+    updNotes() {
+      const raw = (this.upd.data && this.upd.data.notes) || '';
+      const clean = t => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1').replace(/(^|\s)[_*]([^_*]+)[_*](?=\s|$|[.,:;])/g, '$1$2')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').trim();
+      const out = [];
+      for (const line of raw.split(/\r?\n/)) {
+        let m;
+        if (!line.trim() || /^\s*(---+|\*\*\*+)\s*$/.test(line)) continue;
+        if ((m = /^\s*#{1,6}\s+(.*)$/.exec(line))) out.push({ k: 'h', t: clean(m[1]) });
+        else if ((m = /^\s*[-*+]\s+(.*)$/.exec(line))) out.push({ k: 'li', t: clean(m[1]) });
+        else out.push({ k: 'p', t: clean(line) });
+        if (out.length >= 60) break;
+      }
+      return out.filter(b => b.t);
+    },
+    updCheckedAgo() {
+      const at = this.upd.data && this.upd.data.checked_at;
+      if (!at) return '';
+      const d = new Date(at * 1000), p = n => String(n).padStart(2, '0');
+      return this.relTime(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`).toLowerCase();
+    },
+
     setLang(l) { this.lang = l; this.setUi('lang', l); document.documentElement.lang = l; },
 
     // ---------- account ----------

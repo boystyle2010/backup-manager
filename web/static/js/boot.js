@@ -1,7 +1,8 @@
 /*
  * Loaded synchronously in <head> of every page (before paint): theme, accent, glass and Home OS embedding.
  *
- * Device preferences: localStorage "cbm_ui" = { theme: 'dark'|'light'|'auto', accent, lang, blur, opacity }.
+ * Device preferences: localStorage "cbm_ui" = { theme: 'dark'|'light'|'auto', accent, lang, text: s|m|l|xl,
+ *   radius: round|soft|crisp, blur: 0-64, opacity: 4-30 }.
  * Inside Home OS (iframe through Home OS' same-origin proxy /proxy/<id>/, or ?embed=homeos&theme&accent&lang)
  * the page follows Home OS (theme, accent, glass, language when the device has not chosen one) WITHOUT
  * overwriting the device settings. Main page adds html.in-homeos so Home OS hides its own back button and we
@@ -46,6 +47,8 @@
     h.style.colorScheme = theme;
     var accent = (e && e.accent) || u.accent || 'sky';
     if (accent === 'sky') delete h.dataset.accent; else h.dataset.accent = accent;
+    if (u.text && u.text !== 'm') h.dataset.text = u.text; else delete h.dataset.text;
+    if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius; else delete h.dataset.radius;
     window.CBM_GLASS(u.blur, u.opacity);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#e5eef9' : '#090f1d');

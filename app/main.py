@@ -9,6 +9,7 @@ import tarfile
 import threading
 import subprocess
 import urllib.parse
+import urllib.request
 from datetime import datetime
 from pathlib import Path
 
@@ -28,6 +29,9 @@ from safety import (
 )
 
 APP_VERSION = os.getenv("APP_VERSION", "dev")
+# Kiểm tra bản mới: chỉ đọc GitHub Release công khai của repo này (UPDATE_CHECK=0 để tắt)
+UPDATE_REPO = "boystyle2010/casaos-backup-manager"
+UPDATE_CHECK = os.getenv("UPDATE_CHECK", "1") not in ("0", "false", "no")
 app = FastAPI(title="CasaOS Backup Manager", docs_url=None, redoc_url=None, openapi_url=None)
 
 # Frontend = static files only (web/ in the repo, built into WEB_ROOT). The backend only speaks JSON,
@@ -1579,6 +1583,48 @@ def api_overview(refresh_cloud: bool = False):
         "rclone": {"configured": len(remotes) > 0, "remotes": remotes},
         "task": TASK_STATE
     }
+
+_UPDATE_CACHE: dict = {"at": 0.0, "data": None}
+_UPDATE_LOCK = threading.Lock()
+
+def _ver_tuple(v: str):
+    m = re.match(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?", (v or "").strip())
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+def _fetch_latest_release() -> dict:
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "backup-manager-update-check"},
+    )
+    with urllib.request.urlopen(req, timeout=8) as r:
+        data = json.loads(r.read(512 * 1024).decode("utf-8", "replace"))
+    tag = str(data.get("tag_name") or "")[:40]
+    url = str(data.get("html_url") or "")
+    if not url.startswith(f"https://github.com/{UPDATE_REPO}/"):
+        url = f"https://github.com/{UPDATE_REPO}/releases"
+    return {"latest": tag.lstrip("v"), "url": url, "notes": str(data.get("body") or "")[:4000],
+            "published_at": str(data.get("published_at") or "")[:32]}
+
+@app.get("/api/update/check")
+def api_update_check(force: bool = False):
+    base = {"current": APP_VERSION, "enabled": UPDATE_CHECK, "repo_url": f"https://github.com/{UPDATE_REPO}"}
+    if not UPDATE_CHECK:
+        return {**base, "has_update": False, "latest": None}
+    with _UPDATE_LOCK:
+        now = time.time()
+        # Cache 6 giờ; bấm "Kiểm tra" thì làm mới nhưng tối đa 1 lần / 60 giây (giới hạn API GitHub)
+        fresh = _UPDATE_CACHE["data"] and now - _UPDATE_CACHE["at"] < (60 if force else 6 * 3600)
+        if not fresh:
+            try:
+                _UPDATE_CACHE["data"] = _fetch_latest_release()
+                _UPDATE_CACHE["at"] = now
+            except Exception as e:
+                print(f"[update] check failed: {e}")
+                if not _UPDATE_CACHE["data"]:
+                    raise HTTPException(status_code=502, detail="update_check_failed")
+        info = dict(_UPDATE_CACHE["data"])
+    cur, new = _ver_tuple(APP_VERSION), _ver_tuple(info["latest"])
+    return {**base, **info, "has_update": bool(cur and new and new > cur), "checked_at": int(_UPDATE_CACHE["at"])}
 
 class BatchBackupRequest(BaseModel):
     app_names: list[str]

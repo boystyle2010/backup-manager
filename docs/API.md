@@ -104,6 +104,14 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 - `POST /api/recovery-key/import` `{recovery_key, passphrase}` → `{status:"restored", remotes}`.
   Legacy `CBMKEY:` (unencrypted base64) is still accepted.
 
+### Updates
+
+`GET /api/update/check?force=<bool>` →
+`{current, enabled, repo_url, latest, url, notes, published_at, has_update, checked_at}`.
+The server reads the public latest GitHub Release of this repository (`vX.Y.Z`), caches it 6 h
+(`force` refreshes at most once a minute) and sends nothing about the install. `UPDATE_CHECK=0` turns it off
+(`enabled: false`). 502 `update_check_failed` when GitHub cannot be reached and nothing is cached.
+
 ## Tasks (one at a time)
 
 | Method & path | Body | Notes |

@@ -193,21 +193,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .pill-group svg { width: 18px; height: 18px; }
 .pill-sep { width: 1px; height: 18px; background: var(--glass-border-strong); flex-shrink: 0; }
 
-/* Split capsule on each app row: accent-tinted "Back up" | details chevron */
-.split-pill {
-  display: inline-flex; align-items: center; height: 36px; border-radius: 9999px; overflow: hidden;
-  background: rgb(var(--acc-a) / .13); border: 1px solid rgb(var(--acc-a) / .32);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 6px 16px -10px rgb(var(--acc-a) / .55);
-}
-.split-pill .pill-sep { background: rgb(var(--acc-a) / .3); height: 16px; }
-.split-pill button { height: 100%; display: inline-flex; align-items: center; justify-content: center; color: var(--color-sky-400); transition: background-color .15s ease; }
-.light .split-pill button { color: var(--color-sky-600); }
-.split-pill button:hover:not(:disabled) { background: rgb(var(--acc-a) / .12); }
-.split-pill button:active:not(:disabled) { background: rgb(var(--acc-a) / .22); }
-.split-main { gap: 6px; padding: 0 12px 0 11px; font-size: 12.5px; font-weight: 800; }
-.split-main svg { width: 16px; height: 16px; }
-.split-more { width: 34px; }
-.split-more svg { width: 15px; height: 15px; }
 
 /* Segmented control (iOS) */
 .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 16px; background: var(--glass-surface); border: 1px solid var(--glass-border); }
@@ -315,3 +300,60 @@ select.glass-input {
   background-repeat: no-repeat; background-position: right .6rem center; background-size: .8rem;
 }
 select.glass-input option { background: var(--bg-base); color: var(--text-primary); }
+
+/* ---------- Settings → Appearance (same options as AppManager Pro) ---------- */
+/* Text size */
+html[data-text="s"] body { zoom: .92; }
+html[data-text="l"] body { zoom: 1.06; }
+html[data-text="xl"] body { zoom: 1.12; }
+
+/* Corner style: "soft" is the default look above; "round" and "crisp" re-map the radii used by the UI */
+html[data-radius="round"] :is(button, a, label, span, div):is(.glass-btn, .glass-btn-primary, .glass-btn-success, .glass-btn-danger, .glass-btn-warn):is(.rounded-lg, .rounded-xl, .rounded-2xl),
+html[data-radius="round"] :is(input, select).glass-input,
+html[data-radius="round"] .segmented, html[data-radius="round"] .segmented > button { border-radius: 9999px; }
+html[data-radius="round"] textarea.glass-input { border-radius: 20px; }
+html[data-radius="round"] :is(.rounded-\[20px\], .rounded-\[22px\]) { border-radius: 26px; }
+html[data-radius="round"] div.rounded-2xl:not(.glass-btn) { border-radius: 24px; }
+html[data-radius="round"] :is(.rounded-\[26px\], .rounded-\[28px\]) { border-radius: 32px; }
+html[data-radius="round"] .ios-group { border-radius: 24px; }
+html[data-radius="round"] .app-tile { border-radius: 9999px; }
+
+html[data-radius="crisp"] { --radius-lg: .25rem; --radius-xl: .3125rem; --radius-2xl: .4375rem; --radius-3xl: .5rem; }
+html[data-radius="crisp"] :is(.rounded-\[20px\], .rounded-\[22px\], .rounded-\[26px\], .rounded-\[28px\]), html[data-radius="crisp"] .ios-group,
+html[data-radius="crisp"] .sheet, html[data-radius="crisp"] .toast { border-radius: 10px; }
+html[data-radius="crisp"] .segmented, html[data-radius="crisp"] .glass-input, html[data-radius="crisp"] .code-input, html[data-radius="crisp"] .app-tile { border-radius: 8px; }
+html[data-radius="crisp"] .segmented > button, html[data-radius="crisp"] .ios-ic { border-radius: 6px; }
+html[data-radius="crisp"] :is(.capsule, .pill-group, .icon-btn) { border-radius: 9px; }
+html[data-radius="crisp"] .chip { border-radius: 4px; }
+
+/* Glass sliders (Home OS style: name + value, accent-filled track, white pill thumb) */
+.glass-slider { display: block; }
+.glass-slider + .glass-slider { margin-top: 16px; }
+.glass-slider input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; touch-action: pan-y; }
+.glass-slider input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 9999px; border: 1px solid rgba(0, 0, 0, .5); background: linear-gradient(90deg, var(--color-sky-400) 0 var(--p, 50%), rgba(255, 255, 255, .14) var(--p, 50%) 100%); }
+.glass-slider input[type=range]::-moz-range-track { height: 8px; border-radius: 9999px; background: rgba(255, 255, 255, .14); }
+.glass-slider input[type=range]::-moz-range-progress { height: 8px; border-radius: 9999px; background: var(--color-sky-400); }
+.glass-slider input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 36px; height: 24px; margin-top: -9px; border-radius: 9999px; background: #fff; border: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .35), 0 0 0 .5px rgba(0, 0, 0, .1); }
+.glass-slider input[type=range]::-moz-range-thumb { width: 36px; height: 24px; border-radius: 9999px; background: #fff; border: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.glass-slider input[type=range]:disabled { opacity: .45; cursor: not-allowed; }
+.glass-slider input[type=range]:focus-visible { outline: none; }
+.glass-slider input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-sky-400) 45%, transparent); }
+html.light .glass-slider input[type=range]::-webkit-slider-runnable-track { border-color: rgba(15, 23, 42, .12); background: linear-gradient(90deg, var(--color-sky-500) 0 var(--p, 50%), rgba(15, 23, 42, .1) var(--p, 50%) 100%); }
+html.light .glass-slider input[type=range]::-moz-range-track { background: rgba(15, 23, 42, .1); }
+html.light .glass-slider input[type=range]::-moz-range-progress { background: var(--color-sky-500); }
+/* Preview: a glass pane over a colourful background (like Home OS) */
+.glass-prev { height: 54px; border-radius: 16px; position: relative; overflow: hidden;
+  background: radial-gradient(circle at 25% 50%, #38bdf8, transparent 45%), radial-gradient(circle at 70% 40%, #a855f7, transparent 45%), radial-gradient(circle at 50% 90%, #f472b6, transparent 50%), #0f172a; }
+.glass-prev i { position: absolute; inset: 9px 16%; border-radius: 12px; background-color: var(--glass-bg); background-image: var(--glass-sheen);
+  box-shadow: var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+/* Corner-style sample tiles */
+.rad-sample { background: var(--glass-surface); }
+
+/* App row: snapshot-count badge on the tile (iOS app badge) + round "back up" action */
+.tile-badge { position: absolute; top: -6px; right: -7px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 9999px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 800; color: #fff;
+  background: linear-gradient(135deg, rgb(var(--acc-a)), rgb(var(--acc-b))); border: 2px solid var(--bg-base); box-shadow: 0 3px 8px -3px rgb(var(--acc-a) / .7); }
+.backup-fab { width: 40px; height: 40px; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.backup-fab svg { width: 19px; height: 19px; }
+html[data-radius="crisp"] .backup-fab { border-radius: 10px; }
+html[data-radius="crisp"] .tile-badge { border-radius: 6px; }

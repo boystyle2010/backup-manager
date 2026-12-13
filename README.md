@@ -117,6 +117,7 @@ On the first visit you create the admin account. The app controls Docker through
 | `TRUSTED_PROXIES` | CIDRs of your reverse proxy; only then `X-Forwarded-For` is used for the login rate limit |
 | `RESTORE_ROOTS` | Folders a restore may write to (default `/DATA,/var/lib/docker/volumes`) |
 | `EMBED_ORIGINS` | Other origins allowed to show the app in an iframe |
+| `UPDATE_CHECK=0` | Do not check GitHub Releases for a new version (Settings → About) |
 | `AUTH_DISABLED=1` | Turn the login off (not recommended) |
 
 ---

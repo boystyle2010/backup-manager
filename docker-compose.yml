@@ -18,6 +18,8 @@ services:
       # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes
       # Cho phép nhúng iframe từ origin khác (Home OS cùng origin qua /proxy thì không cần):
       # EMBED_ORIGINS: https://home.example.lan
+      # Tắt kiểm tra bản mới trên GitHub Releases (Cài đặt → Giới thiệu):
+      # UPDATE_CHECK: "0"
       # Tắt hẳn đăng nhập (KHÔNG khuyến nghị: app có quyền root qua docker.sock):
       # AUTH_DISABLED: "1"
     ports:
