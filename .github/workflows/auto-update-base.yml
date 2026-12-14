@@ -122,7 +122,9 @@ jobs:
             [ -n "$LAST_REL" ] && CUR_APP="$LAST_REL"
             NEED_VERSION_BUMP="true"
             UPDATE_TYPE="🏷️ Release (version set in Dockerfile)"
-          elif [ "${{ github.event_name }}" = "push" ] && [ -n "$PREV_APP" ] && [ "$PREV_APP" = "$CUR_APP" ] && gh release view "v${CUR_APP}" >/dev/null 2>&1; then
+          elif [ "${{ github.event_name }}" = "push" ] && gh release view "v${CUR_APP}" >/dev/null 2>&1; then
+            # Code pushed and this version is already released -> next patch. (Not based on HEAD~1:
+            # after a merge HEAD~1 can be an older branch commit with an older APP_VERSION.)
             NEW_APP="${MAJOR}.${MINOR}.$((PATCH + 1))"
             NEED_VERSION_BUMP="true"
             UPDATE_TYPE="🔧 PATCH Release (Code Update)"
