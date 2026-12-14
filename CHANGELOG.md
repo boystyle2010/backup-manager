@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.3
+_Released: 2026-12-13_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.2` ➡️ **`v1.1.3`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.3` (`sha256:014cbebc463d48949f8749f15d224fb371f4634f110e33b273e10d7ca2c23e22`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Animated splash until the app is loaded, clearer corner styles, pop-up for appearance changes
+- Splash: spinning gradient ring, orbiting dots, glowing halo, breathing icon, shimmering title and
+- Corner style Rounded now changes Settings too: rounder cards, round icons and pickers;
+- Appearance: a pop-up says what changed (Corner style: Rounded · saved on this device)
+
+---
+
 ## 1.1.2
 _Released: 2026-12-13_
 
@@ -86,22 +108,3 @@ _Released: 2026-12-10_
 
 ### 🚀 What's Changed
 - **Python Package (`fastapi`):** Updated from `0.166.0` ➡️ **`0.167.0`**
-
----
-
-## 1.0.16
-_Released: 2026-12-07_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.0.15` ➡️ **`v1.0.16`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.0`
-- **Core Python Stack:** `FastAPI 0.165.2` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:v1.0.16` (`sha256:c83406be49091be0f5e311e811d633085419fc45bb7925ddb54d6a02a706b95e`)
-- **Latest Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:latest`
-
-### 🚀 What's Changed
-- **Python Package (`uvicorn`):** Updated from `0.55.0` ➡️ **`0.56.0`**
