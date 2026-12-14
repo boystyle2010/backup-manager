@@ -16,7 +16,7 @@ from pathlib import Path
 
 import docker
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -88,7 +88,7 @@ def _cookie_path(request: Request) -> str:
     prefix = request.headers.get("x-forwarded-prefix", "")
     return prefix + "/" if re.fullmatch(r"/proxy/[A-Za-z0-9_-]{1,64}", prefix) else "/"
 
-def _security_headers(resp, path: str):
+def _security_headers(resp, path: str, versioned: bool = False):
     h = resp.headers
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("Referrer-Policy", "same-origin")
@@ -101,6 +101,8 @@ def _security_headers(resp, path: str):
                  f"base-uri 'self'; form-action 'self'; frame-ancestors {ancestors}")
     if path.startswith("/api/"):
         h.setdefault("Cache-Control", "no-store")
+    elif path.startswith("/static/"):
+        h["Cache-Control"] = "public, max-age=31536000, immutable" if versioned else "no-cache"
     return resp
 
 # API tokens (Settings -> Security) only reach these routes. "read" < "backup".
@@ -125,7 +127,7 @@ async def security_middleware(request: Request, call_next):
         if not any(request.method == m and re.fullmatch(rx, path) for m, rx in TOKEN_ROUTES.get(tok.get("scope"), [])):
             return _security_headers(JSONResponse({"detail": "Token scope does not allow this"}, status_code=403), path)
         request.state.sid = ""
-        return _security_headers(await call_next(request), path)
+        return _security_headers(await call_next(request), path, bool(request.query_params.get("v")))
     # CSRF: mọi request thay đổi dữ liệu phải có header tuỳ chỉnh (trình duyệt không cho trang khác gửi header này
     # sang đây nếu không qua CORS preflight — app không bật CORS) và không được đến từ site khác.
     if request.method in UNSAFE_METHODS and path.startswith("/api/"):
@@ -135,7 +137,7 @@ async def security_middleware(request: Request, call_next):
     sid = AUTH.verify_session(request.cookies.get(SESSION_COOKIE, ""), _client_ip(request))
     request.state.sid = sid
     if sid or path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
-        return _security_headers(await call_next(request), path)
+        return _security_headers(await call_next(request), path, bool(request.query_params.get("v")))
 
     if path.startswith("/api/"):
         return _security_headers(JSONResponse({"detail": "Unauthorized"}, status_code=401), path)
@@ -1777,11 +1779,35 @@ threading.Thread(target=enforce_all_retentions, daemon=True).start()
 def api_health():
     return {"status": "ok"}
 
+# Cache busting: every "static/..." link in the pages gets ?v=<hash of the web files>, so an update never
+# runs new HTML with JS / CSS the browser (Safari) kept from the previous version. Versioned files are
+# cached for a year; anything else under /static is revalidated (no-cache).
+def _asset_version() -> str:
+    h = hashlib.sha1(APP_VERSION.encode())
+    try:
+        for f in sorted(WEB_ROOT.rglob("*")):
+            if f.is_file():
+                st = f.stat()
+                h.update(f"{f.relative_to(WEB_ROOT)}:{st.st_size}:{int(st.st_mtime)}".encode())
+    except OSError:
+        pass
+    return h.hexdigest()[:10]
+
+ASSET_VER = _asset_version()
+_STATIC_REF = re.compile(r'((?:src|href)=")(static/[^"?#]+)(")')
+_PAGE_CACHE: dict = {}
+
 def _page(name: str):
     f = WEB_ROOT / name
     if not f.is_file():
         raise HTTPException(status_code=500, detail=f"Web UI chưa được build ({name}). Chạy: cd web && npm ci && npm run build")
-    return FileResponse(f, media_type="text/html", headers={"Cache-Control": "no-cache"})
+    st = f.stat()
+    key = (name, st.st_mtime_ns, st.st_size)
+    html = _PAGE_CACHE.get(key)
+    if html is None:
+        html = _STATIC_REF.sub(lambda m: f"{m.group(1)}{m.group(2)}?v={ASSET_VER}{m.group(3)}", f.read_text(encoding="utf-8"))
+        _PAGE_CACHE.clear(); _PAGE_CACHE[key] = html
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 @app.get("/login")
 async def login_page(request: Request):
