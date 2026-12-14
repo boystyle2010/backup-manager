@@ -38,8 +38,9 @@
   if (emb) h.dataset.embed = 'homeos';
 
   // ---- theme / accent ----
-  window.CBM_APPLY_UI = function () {
-    var u = ui(), e = window.CBM_EMBED;
+  // `draft` (Settings → Appearance before Save) previews settings without storing them.
+  window.CBM_APPLY_UI = function (draft) {
+    var u = draft || ui(), e = window.CBM_EMBED;
     var theme = (e && e.theme) || u.theme || 'dark';
     if (theme === 'auto') theme = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     h.classList.toggle('light', theme === 'light');
@@ -48,7 +49,7 @@
     var accent = (e && e.accent) || u.accent || 'sky';
     if (accent === 'sky') delete h.dataset.accent; else h.dataset.accent = accent;
     if (u.text && u.text !== 'm') h.dataset.text = u.text; else delete h.dataset.text;
-    if (u.radius && u.radius !== 'soft') h.dataset.radius = u.radius; else delete h.dataset.radius;
+    h.dataset.radius = u.radius === 'soft' || u.radius === 'crisp' ? u.radius : 'round';
     window.CBM_GLASS(u.blur, u.opacity);
     window.CBM_APPLY_ICON(u.icon);
     var meta = document.querySelector('meta[name="theme-color"]');

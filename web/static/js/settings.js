@@ -11,6 +11,17 @@ const EDITABLE = ['backup_mode', 'retention_count', 'max_app_size_gb', 'min_free
 const NUMERIC = ['retention_count', 'max_app_size_gb', 'min_free_ssd_gb', 'gfs_daily', 'gfs_weekly', 'gfs_monthly', 'cloud_retention_count'];
 // Write-only secrets: the server only says "<key>_set"; empty input = keep, "clear" = send "" (remove)
 const SECRETS = ['notify_telegram_token', 'notify_ntfy_token', 'notify_discord_webhook', 'notify_webhook_url'];
+// Device-only appearance settings (localStorage cbm_ui). Edited as a draft: previewed at once, stored with Save.
+const UI_DEF = { theme: 'dark', accent: 'sky', text: 'm', radius: 'round', blur: 40, opacity: 10, icon: 'emerald', splash: true };
+const UI_KEYS = Object.keys(UI_DEF);
+// Server setting -> i18n key of its label (capsule details)
+const KEY_LABEL = { backup_mode: 'backupMode', retention_count: 'retention', max_app_size_gb: 'maxAppSize', min_free_ssd_gb: 'minFree',
+  schedule_enabled: 'autoSchedule', schedule: 'pg_schedule', excluded_auto_apps: 'pg_autoapps', encryption_enabled: 'pg_encryption',
+  encryption_password: 'pg_encryption', rclone_remote: 'pg_cloud', rclone_remote_2: 'pg_cloud', rclone_bwlimit: 'pg_cloud',
+  retention_mode: 'retentionTitle', gfs_daily: 'gfs_daily', gfs_weekly: 'gfs_weekly', gfs_monthly: 'gfs_monthly',
+  cloud_retention_count: 'cloudRetention', compression: 'compression', verify_enabled: 'pg_verify', verify_schedule: 'pg_verify',
+  verify_cloud: 'pg_verify', verify_extract: 'pg_verify', notify_on: 'pg_notify', notify_lang: 'pg_notify',
+  notify_telegram_chat: 'pg_notify', notify_ntfy_url: 'pg_notify', ha_schedule_enabled: 'pg_schedule', ha_schedule: 'pg_schedule', ha_auto_clean: 'pg_schedule' };
 const PAGES = ['home', 'policy', 'schedule', 'autoapps', 'encryption', 'verify', 'cloud', 'recovery', 'notify', 'history', 'appearance', 'security', 'about'];
 const HIST_KINDS = { backup: ['i-archive', 'from-sky-400 to-blue-600'], restore: ['i-restore', 'from-violet-400 to-fuchsia-500'],
   verify: ['i-check-circle', 'from-emerald-400 to-emerald-600'], cloud_sync: ['i-cloud-up', 'from-indigo-400 to-indigo-600'],
@@ -29,19 +40,21 @@ window.settingsPage = function () {
     rk: { pass: '', key: '', importPass: '', out: '', busy: false },
     pw: { current: '', next: '', confirm: '', busy: false },
     ui: {},
+    uiBase: {},
     accents: [
       { id: 'sky', hex: '#38bdf8' }, { id: 'violet', hex: '#8b5cf6' }, { id: 'pink', hex: '#ec4899' },
       { id: 'emerald', hex: '#10b981' }, { id: 'amber', hex: '#f59e0b' }
     ],
     // Same options as AppManager Pro (Settings → Appearance)
     textSizes: [{ id: 's', px: 12 }, { id: 'm', px: 15 }, { id: 'l', px: 18 }, { id: 'xl', px: 21 }],
-    radii: [{ id: 'round', card: 26, btn: 9999 }, { id: 'soft', card: 16, btn: 12 }, { id: 'crisp', card: 9, btn: 5 }],
+    radii: [{ id: 'round', card: 22, btn: 9999 }, { id: 'soft', card: 14, btn: 7 }, { id: 'crisp', card: 4, btn: 2 }],   // Home OS UI_STYLES
     glassSliders: [{ k: 'blur', min: 0, max: 64, unit: 'px' }, { k: 'opacity', min: 4, max: 30, unit: '%' }],
     upd: { busy: false, data: null, error: '' },
     secrets: {}, clearSecrets: [],
     sb: {},                                   // schedule builders (cron <-> simple form), per cron field
     hist: { items: [], kind: '', busy: false, open: '' },
     aa: { q: '', f: 'all' },
+    cap: { open: false, state: '', t: null },
     vr: { report: null, busy: false },
     nt: { busy: false, results: null },
     ct: { 1: null, 2: null, busy: 0 },
@@ -50,11 +63,13 @@ window.settingsPage = function () {
       { id: 'sunset', c: ['#fdba74', '#e11d48'] }, { id: 'graphite', c: ['#94a3b8', '#1e293b'] }],
 
     init() {
-      this.ui = Object.assign({ theme: 'dark', accent: 'sky', text: 'm', radius: 'soft', blur: 40, opacity: 10, splash: true, icon: 'emerald' }, this.uiPrefs());
+      const p = this.uiPrefs();
+      this.uiBase = Object.fromEntries(UI_KEYS.map(k => [k, p[k] === undefined ? UI_DEF[k] : p[k]]));
+      this.ui = { ...this.uiBase };
       this.embedInit();
       this.fromHash();
       window.addEventListener('hashchange', () => this.fromHash());
-      window.addEventListener('beforeunload', (e) => { if (this.changes()) { e.preventDefault(); e.returnValue = ''; } });
+      window.addEventListener('beforeunload', (e) => { if (this.allChanged().length) { e.preventDefault(); e.returnValue = ''; } });
       this.load();
       if (!this.upd.busy) this.checkUpdate(false);   // cached on the server (6 h): shows "new version" on the About row
     },
@@ -110,7 +125,7 @@ window.settingsPage = function () {
     },
     changes() { return this.changedKeys().length; },
     discard() { this.resetForm(); },
-    async saveSettings() {
+    async saveSettings(quiet) {
       const keys = this.changedKeys();
       if (!keys.length) return;
       const body = {};
@@ -121,8 +136,9 @@ window.settingsPage = function () {
         const out = await CBM_API('api/settings', { method: 'POST', body });
         this.data.settings = out.settings;
         this.resetForm();
-        this.showToast(this.t('saved'));
-      } catch (e) { this.showToast(e.message, 'error'); } finally { this.saving = false; }
+        if (!quiet) this.showToast(this.t('saved'));
+        return true;
+      } catch (e) { this.showToast(e.message, 'error'); return false; } finally { this.saving = false; }
     },
     // ---------- automatic backup: which apps (list page with search, scales to many containers) ----------
     autoCount() { return this.data.containers.filter(c => !this.form.excluded_auto_apps.includes(c.name)).length; },
@@ -182,7 +198,7 @@ window.settingsPage = function () {
           { id: 'recovery', label: 'pg_recovery', icon: 'i-key', cls: 'bg-gradient-to-br from-indigo-400 to-indigo-600', desc: '' }
         ],
         general: [
-          { id: 'appearance', label: 'pg_appearance', icon: 'i-palette', cls: 'bg-gradient-to-br from-pink-400 to-rose-500', desc: this.t('theme_' + (this.ui.theme || 'dark')) },
+          { id: 'appearance', label: 'pg_appearance', icon: 'i-palette', cls: 'bg-gradient-to-br from-pink-400 to-rose-500', desc: this.t('theme_' + (this.ui.theme || 'dark')), dot: this.uiChangedKeys().length > 0 },
           { id: 'security', label: 'pg_security', icon: 'i-shield', cls: 'bg-gradient-to-br from-teal-400 to-teal-600', desc: this.sec.data && this.sec.data.totp.enabled ? '2FA' : (this.data.auth.user || '') },
           { id: 'about', label: 'pg_about', icon: 'i-info', cls: 'bg-gradient-to-br from-slate-400 to-slate-600',
             desc: this.upd.data && this.upd.data.has_update ? this.t('updBadge') + ' v' + this.upd.data.latest : (this.data.version ? 'v' + this.data.version : ''),
@@ -467,33 +483,61 @@ window.settingsPage = function () {
     },
 
     // ---------- appearance (device) ----------
-    setUi(k, v) {
-      if (this.ui[k] === v) return;
-      this.ui[k] = v; const p = this.uiPrefs(); p[k] = v; this.saveUiPrefs(p);
-      this.uiToast(k, v);
+    setUi(k, v) { this.ui[k] = v; this.applyUiDraft(); },
+    applyUiDraft() { window.CBM_APPLY_UI(Object.assign(this.uiPrefs(), this.ui)); },
+    uiChanged(k) { return this.ui[k] !== this.uiBase[k]; },
+    uiChangedKeys() { return UI_KEYS.filter(k => this.uiChanged(k)); },
+
+    // ---------- unsaved-changes capsule (Home OS SaveBar): server settings + device appearance ----------
+    allChanged() { return [...this.changedKeys(), ...this.uiChangedKeys().map(k => 'ui.' + k)]; },
+    valText(k, v) {
+      if (k.startsWith('ui.')) {
+        const u = k.slice(3), pre = { theme: 'theme_', accent: 'acc_', text: 'txt_', radius: 'rad_', icon: 'ic_' }[u];
+        if (pre) return this.t(pre + v);
+        if (u === 'blur') return v + 'px';
+        if (u === 'opacity') return v + '%';
+        return this.t(v === false ? 'off' : 'on');
+      }
+      if (SECRETS.includes(k) || k === 'encryption_password') return v ? '••••' : '—';
+      if (typeof v === 'boolean') return this.t(v ? 'on' : 'off');
+      if (Array.isArray(v)) return String(v.length);
+      if (k === 'backup_mode') return this.t('mode_' + v);
+      if (k === 'schedule' || k === 'verify_schedule' || k === 'ha_schedule') return this.cronHuman(v);
+      return v === '' || v == null ? '—' : String(v);
     },
-    // Small pop-up saying what changed (device-only settings are applied at once, no Save button).
-    uiToast(k, v) {
-      const L = { theme: ['theme', 'theme_'], accent: ['accent', 'acc_'], text: ['uiTextSize', 'txt_'], radius: ['uiCorners', 'rad_'],
-                  icon: ['appIcon', 'ic_'], blur: ['uiGlass_blur'], opacity: ['uiGlass_opacity'], splash: ['splash'] }[k];
-      if (!L) return;
-      let val = L[1] ? this.t(L[1] + v) : (k === 'blur' ? v + 'px' : k === 'opacity' ? v + '%' : this.t(v ? 'on' : 'off'));
-      const msg = this.t(L[0]) + ': ' + val + ' · ' + this.t('uiSavedDevice');
-      clearTimeout(this._uiToastT);
-      if (k === 'blur' || k === 'opacity') this._uiToastT = setTimeout(() => this.showToast(msg), 500);
-      else this.showToast(msg);
+    describeChange(k) {
+      if (k.startsWith('ui.')) {
+        const u = k.slice(3);
+        const lab = { theme: 'theme', accent: 'accent', text: 'uiTextSize', radius: 'uiCorners', blur: 'uiGlass_blur', opacity: 'uiGlass_opacity', icon: 'appIcon', splash: 'splash' }[u];
+        return [this.t(lab), this.valText(k, this.uiBase[u]), this.valText(k, this.ui[u])];
+      }
+      const lab = KEY_LABEL[k] ? this.t(KEY_LABEL[k]) : (SECRETS.includes(k) ? this.t('pg_notify') : k);
+      if (SECRETS.includes(k)) return [lab, this.data.settings && this.data.settings[k + '_set'] ? '••••' : '—', this.clearSecrets.includes(k) ? '—' : '••••'];
+      return [lab, this.valText(k, k === 'encryption_password' ? '' : this.base[k]), this.valText(k, this.form[k])];
+    },
+    revertOne(k) {
+      if (k.startsWith('ui.')) { const u = k.slice(3); this.ui[u] = this.uiBase[u]; this.applyUiDraft(); }
+      else if (SECRETS.includes(k)) { this.secrets[k] = ''; this.clearSecrets = this.clearSecrets.filter(x => x !== k); }
+      else if (k === 'encryption_password') this.form.encryption_password = '';
+      else {
+        this.form[k] = Array.isArray(this.base[k]) ? [...this.base[k]] : this.base[k];
+        if (k === 'schedule' || k === 'verify_schedule') this.sb[k] = this.cronParse(this.form[k]);
+      }
+      if (!this.allChanged().length) this.cap.open = false;
+    },
+    discardAll() { this.resetForm(); this.ui = { ...this.uiBase }; this.applyUiDraft(); this.cap.open = false; },
+    async saveAll() {
+      const ui = this.uiChangedKeys().length;
+      if (this.changedKeys().length && !(await this.saveSettings(true))) { this.cap.state = 'error'; return; }
+      if (ui) { this.saveUiPrefs(Object.assign(this.uiPrefs(), this.ui)); this.uiBase = { ...this.ui }; }
+      this.cap.open = false; this.cap.state = 'saved';
+      clearTimeout(this.cap.t); this.cap.t = setTimeout(() => { this.cap.state = ''; }, 1800);
     },
     setIcon(id) { this.setUi('icon', id); },
     iconSrc(id) { return id && id !== 'emerald' ? 'static/icons/icon-' + id + '.png' : 'static/icon.png'; },
     glassFollowsHomeOS() { return document.documentElement.dataset.glassSrc === 'homeos'; },
     sliderPct(v, min, max) { return ((v - min) / (max - min) * 100).toFixed(1) + '%'; },
-    resetUi() {
-      const keep = this.uiPrefs().lang;
-      localStorage.setItem('cbm_ui', JSON.stringify(keep ? { lang: keep } : {}));
-      this.ui = { theme: 'dark', accent: 'sky', text: 'm', radius: 'soft', blur: 40, opacity: 10, splash: true, icon: 'emerald' };
-      window.CBM_APPLY_UI();
-      this.showToast(this.t('uiResetDone'));
-    },
+    resetUi() { this.ui = { ...UI_DEF }; this.applyUiDraft(); },
 
     // ---------- updates (GitHub releases, checked by the server) ----------
     async checkUpdate(force) {
@@ -527,7 +571,7 @@ window.settingsPage = function () {
       return this.relTime(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`).toLowerCase();
     },
 
-    setLang(l) { this.lang = l; this.setUi('lang', l); document.documentElement.lang = l; },
+    setLang(l) { this.lang = l; const p = this.uiPrefs(); p.lang = l; localStorage.setItem('cbm_ui', JSON.stringify(p)); this.applyUiDraft(); document.documentElement.lang = l; },
 
     // ---------- account ----------
     async changePassword() {

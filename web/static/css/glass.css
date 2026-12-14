@@ -319,27 +319,64 @@ html[data-text="s"] body { zoom: .92; }
 html[data-text="l"] body { zoom: 1.06; }
 html[data-text="xl"] body { zoom: 1.12; }
 
-/* Corner style: "soft" is the default look above; "round" and "crisp" re-map the radii used by the UI */
-html[data-radius="round"] :is(button, a, label, span, div):is(.glass-btn, .glass-btn-primary, .glass-btn-success, .glass-btn-danger, .glass-btn-warn):is(.rounded-lg, .rounded-xl, .rounded-2xl),
-html[data-radius="round"] :is(input, select).glass-input,
-html[data-radius="round"] .segmented, html[data-radius="round"] .segmented > button { border-radius: 9999px; }
-html[data-radius="round"] textarea.glass-input { border-radius: 20px; }
-html[data-radius="round"] :is(.rounded-\[20px\], .rounded-\[22px\]) { border-radius: 26px; }
+/* Corner style — same three styles and radii as Home OS (constants.js UI_STYLES):
+ *   round (default): cards 32, sheets 34, controls / inputs / pickers fully round
+ *   soft:            cards 14, sheets 20, controls 12, inner 9
+ *   crisp:           cards 4,  sheets 6,  controls 4,  inner 3
+ * boot.js always sets html[data-radius]. */
+html[data-radius="round"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="round"] .ios-group { border-radius: 32px; }
+html[data-radius="round"] :is(.rounded-\[26px\], .rounded-\[28px\]) { border-radius: 34px; }
 html[data-radius="round"] div.rounded-2xl:not(.glass-btn) { border-radius: 24px; }
-html[data-radius="round"] :is(.rounded-\[26px\], .rounded-\[28px\]) { border-radius: 32px; }
-html[data-radius="round"] .ios-group { border-radius: 30px; }
-html[data-radius="round"] :is(.set-ic, .ios-ic) { border-radius: 9999px; }
-html[data-radius="round"] .rounded-\[14px\] { border-radius: 22px; }
-html[data-radius="crisp"] .rounded-\[14px\] { border-radius: 6px; }
-html[data-radius="round"] .app-tile { border-radius: 9999px; }
+html[data-radius="round"] :is(button, a, label, span, div):is(.glass-btn, .glass-btn-primary, .glass-btn-success, .glass-btn-danger, .glass-btn-warn):is(.rounded-lg, .rounded-xl, .rounded-2xl),
+html[data-radius="round"] :is(input, select).glass-input, html[data-radius="round"] .rounded-\[14px\],
+html[data-radius="round"] .segmented, html[data-radius="round"] .segmented > button { border-radius: 9999px; }
+html[data-radius="round"] textarea.glass-input { border-radius: 22px; }
+html[data-radius="round"] .toast { border-radius: 9999px; }
 
-html[data-radius="crisp"] { --radius-lg: .25rem; --radius-xl: .3125rem; --radius-2xl: .4375rem; --radius-3xl: .5rem; }
-html[data-radius="crisp"] :is(.rounded-\[20px\], .rounded-\[22px\], .rounded-\[26px\], .rounded-\[28px\]), html[data-radius="crisp"] .ios-group,
-html[data-radius="crisp"] .sheet, html[data-radius="crisp"] .toast { border-radius: 10px; }
-html[data-radius="crisp"] .segmented, html[data-radius="crisp"] .glass-input, html[data-radius="crisp"] .code-input, html[data-radius="crisp"] .app-tile { border-radius: 8px; }
-html[data-radius="crisp"] .segmented > button, html[data-radius="crisp"] .ios-ic, html[data-radius="crisp"] .set-ic { border-radius: 6px; }
-html[data-radius="crisp"] :is(.capsule, .pill-group, .icon-btn) { border-radius: 9px; }
-html[data-radius="crisp"] .chip { border-radius: 4px; }
+html[data-radius="soft"] { --radius-lg: .375rem; --radius-xl: .5rem; --radius-2xl: .75rem; --radius-3xl: .875rem; }
+html[data-radius="soft"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="soft"] .ios-group { border-radius: 14px; }
+html[data-radius="soft"] :is(.rounded-\[26px\], .rounded-\[28px\]), html[data-radius="soft"] .sheet { border-radius: 20px; }
+html[data-radius="soft"] :is(.glass-input, .code-input, .rounded-\[14px\]) { border-radius: 12px; }
+html[data-radius="soft"] .segmented { border-radius: 12px; }
+html[data-radius="soft"] .segmented > button { border-radius: 9px; }
+html[data-radius="soft"] :is(.capsule, .toast) { border-radius: 18px; }
+html[data-radius="soft"] :is(.pill-group, .icon-btn, .action-pill) { border-radius: 12px; }
+html[data-radius="soft"] :is(.ios-ic, .set-ic, .app-tile) { border-radius: 9px; }
+html[data-radius="soft"] .chip { border-radius: 6px; }
+
+html[data-radius="crisp"] { --radius-lg: .1875rem; --radius-xl: .25rem; --radius-2xl: .25rem; --radius-3xl: .375rem; }
+html[data-radius="crisp"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="crisp"] .ios-group { border-radius: 4px; }
+html[data-radius="crisp"] :is(.rounded-\[26px\], .rounded-\[28px\]), html[data-radius="crisp"] :is(.sheet, .toast) { border-radius: 6px; }
+html[data-radius="crisp"] :is(.segmented, .glass-input, .code-input, .rounded-\[14px\]) { border-radius: 4px; }
+html[data-radius="crisp"] .segmented > button { border-radius: 3px; }
+html[data-radius="crisp"] :is(.capsule, .pill-group, .icon-btn, .action-pill) { border-radius: 6px; }
+html[data-radius="crisp"] :is(.ios-ic, .set-ic, .app-tile, .tile-badge) { border-radius: 4px; }
+html[data-radius="crisp"] .chip { border-radius: 3px; }
+
+/* Unsaved-changes capsule (Home OS SaveBar) */
+.savebar { overflow: hidden; border-radius: 9999px; background-color: color-mix(in srgb, var(--bg-base) 82%, transparent);
+  box-shadow: 0 22px 44px -18px rgba(0,0,0,.75), 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 14%, transparent), 0 10px 34px -16px color-mix(in srgb, var(--color-sky-400) 55%, transparent); }
+.light .savebar { background-color: rgba(255,255,255,.86); box-shadow: 0 22px 44px -18px rgba(15,23,42,.35), 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 14%, transparent), 0 10px 34px -16px color-mix(in srgb, var(--color-sky-400) 55%, transparent); }
+.savebar.is-open { border-radius: 28px; }
+.savebar.is-saved { max-width: 15rem; }
+.savebar-count { width: 36px; height: 36px; border-radius: 9999px; display: grid; place-items: center; flex-shrink: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--color-sky-400); background: color-mix(in srgb, var(--color-sky-400) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 40%, transparent); }
+.savebar-count.is-error { color: var(--color-rose-400); background: color-mix(in srgb, var(--color-rose-400) 18%, transparent); box-shadow: none; }
+.savebar-undo { border-radius: 9999px; display: grid; place-items: center; flex-shrink: 0; background: rgba(255,255,255,.08); transition: background-color .15s ease; }
+.savebar-undo:active { background: rgba(255,255,255,.15); }
+.light .savebar-undo { background: rgba(15,23,42,.06); }
+.savebar-save { border-radius: 9999px; color: #fff; display: inline-flex; align-items: center; gap: 6px; transition: transform .15s ease;
+  background: linear-gradient(135deg, var(--color-sky-400), color-mix(in srgb, var(--color-sky-400) 78%, transparent));
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--color-sky-400) 80%, transparent), inset 0 1px 0 rgba(255,255,255,.35); }
+.savebar-save:active { transform: scale(.97); }
+.savebar-save:disabled { opacity: .7; }
+.savebar-item { display: flex; align-items: center; gap: 8px; border-radius: 16px; padding: 6px 6px 6px 12px; background: rgba(255,255,255,.045); }
+.light .savebar-item { background: rgba(15,23,42,.035); }
+.savebar-old { border-radius: 9999px; padding: 2px 8px; text-decoration: line-through; color: var(--text-secondary); background: rgba(255,255,255,.07); min-width: 0; }
+.light .savebar-old { background: rgba(15,23,42,.06); }
+.savebar-new { border-radius: 9999px; padding: 2px 8px; font-weight: 600; background: color-mix(in srgb, var(--color-sky-400) 16%, transparent); min-width: 0; }
+.chg-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0;
+  color: var(--color-sky-400); background: color-mix(in srgb, var(--color-sky-400) 15%, transparent); }
 
 /* Glass sliders (Home OS style: name + value, accent-filled track, white pill thumb) */
 .glass-slider { display: block; }
@@ -378,5 +415,3 @@ html.light .glass-slider input[type=range]::-moz-range-progress { background: va
 .action-pill svg { width: 18px; height: 18px; }
 .action-pill > button:last-child svg { width: 15px; height: 15px; }
 .action-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, .35); flex-shrink: 0; }
-html[data-radius="crisp"] .action-pill { border-radius: 9px; }
-html[data-radius="crisp"] .tile-badge { border-radius: 6px; }

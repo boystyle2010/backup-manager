@@ -561,7 +561,7 @@
         <div x-show="embedded" class="ios-foot !pt-0 !text-[13px]" x-text="t('followsHomeOS')"></div>
         <!-- Theme -->
         <div>
-          <div class="ios-label" x-text="t('theme')"></div>
+          <div class="flex items-center gap-2"><div class="ios-label" x-text="t('theme')"></div><span x-show="uiChanged('theme')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div>
           <div class="segmented">
             <template x-for="m in ['dark', 'light', 'auto']" :key="m">
               <button type="button" @click="setUi('theme', m)" :class="ui.theme === m ? 'is-active' : ''">
@@ -572,7 +572,7 @@
         </div>
         <!-- Accent colour -->
         <div>
-          <div class="flex items-center justify-between pr-1"><div class="ios-label" x-text="t('accent')"></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('acc_' + (ui.accent || 'sky'))"></span></div>
+          <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('accent')"></div><span x-show="uiChanged('accent')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('acc_' + (ui.accent || 'sky'))"></span></div>
           <div class="ios-group px-3 py-3.5 flex items-center justify-between">
             <template x-for="a in accents" :key="a.id">
               <button type="button" @click="setUi('accent', a.id)" :aria-label="t('acc_' + a.id)" :aria-pressed="(ui.accent || 'sky') === a.id"
@@ -587,7 +587,7 @@
         </div>
         <!-- Text size -->
         <div>
-          <div class="flex items-center justify-between pr-1"><div class="ios-label" x-text="t('uiTextSize')"></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('txt_' + ui.text)"></span></div>
+          <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('uiTextSize')"></div><span x-show="uiChanged('text')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('txt_' + ui.text)"></span></div>
           <div class="ios-group p-2 grid grid-cols-4 gap-2">
             <template x-for="o in textSizes" :key="o.id">
               <button type="button" @click="setUi('text', o.id)" :aria-label="t('txt_' + o.id)" :aria-pressed="ui.text === o.id"
@@ -599,22 +599,20 @@
         </div>
         <!-- Corner style -->
         <div>
-          <div class="flex items-center justify-between pr-1"><div class="ios-label" x-text="t('uiCorners')"></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('rad_' + ui.radius)"></span></div>
+          <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('uiCorners')"></div><span x-show="uiChanged('radius')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('rad_' + ui.radius)"></span></div>
           <div class="grid grid-cols-3 gap-2.5">
             <template x-for="r in radii" :key="r.id">
-              <button type="button" @click="setUi('radius', r.id)" :aria-pressed="ui.radius === r.id" class="flex flex-col items-center gap-1.5">
-                <span class="rad-sample w-full h-16 flex items-center justify-center border-2 transition" :class="ui.radius === r.id ? 'border-sky-400' : 'border-[var(--glass-border)]'"
-                      :style="`border-radius:${r.card}px`">
-                  <span class="w-14 h-7 bg-sky-500/80" :style="`border-radius:${r.btn}px`"></span>
-                </span>
-                <span class="text-[12px] font-semibold" :class="ui.radius === r.id ? 'text-sky-400' : 'text-muted'" x-text="t('rad_' + r.id)"></span>
+              <button type="button" @click="setUi('radius', r.id)" :aria-pressed="ui.radius === r.id"
+                      class="glass-card p-3 flex flex-col items-center gap-2 border-2 transition" :class="ui.radius === r.id ? '!border-sky-400' : ''" :style="`border-radius:${r.card}px`">
+                <span class="w-12 h-6 bg-sky-400" :style="`border-radius:${r.btn}px`"></span>
+                <span class="text-[13px] font-semibold" x-text="t('rad_' + r.id)"></span>
               </button>
             </template>
           </div>
         </div>
         <!-- Glass material (same as Home OS / AppManager / OmniDrive) -->
         <div>
-          <div class="flex items-center justify-between pr-1"><div class="ios-label" x-text="t('uiGlass')"></div><span x-show="glassFollowsHomeOS()" class="text-[12px] font-semibold text-sky-400">Home OS</span></div>
+          <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('uiGlass')"></div><span x-show="uiChanged('blur') || uiChanged('opacity')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span x-show="glassFollowsHomeOS()" class="text-[12px] font-semibold text-sky-400">Home OS</span></div>
           <div class="ios-group p-4">
             <div class="glass-prev mb-4" aria-hidden="true"><i></i></div>
             <template x-for="sl in glassSliders" :key="sl.k">
@@ -632,7 +630,7 @@
         </div>
         <!-- App icon -->
         <div>
-          <div class="flex items-center justify-between pr-1"><div class="ios-label" x-text="t('appIcon')"></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('ic_' + (ui.icon || 'emerald'))"></span></div>
+          <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('appIcon')"></div><span x-show="uiChanged('icon')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('ic_' + (ui.icon || 'emerald'))"></span></div>
           <div class="ios-group px-3 py-3.5 grid grid-cols-5 gap-2">
             <template x-for="ic in icons" :key="ic.id">
               <button type="button" @click="setIcon(ic.id)" :aria-label="t('ic_' + ic.id)" :aria-pressed="(ui.icon || 'emerald') === ic.id" class="flex flex-col items-center gap-1.5">
@@ -642,17 +640,22 @@
           </div>
           <div class="ios-foot" x-text="t('appIconFoot')"></div>
         </div>
-        <!-- Splash -->
+        <!-- App start: splash screen (same rows as OmniDrive / Home OS) -->
         <div>
+          <div class="flex items-center gap-2 pr-1"><div class="ios-label" x-text="t('appStart')"></div><span x-show="uiChanged('splash')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div>
           <div class="ios-group">
-            <div class="ios-row">
-              <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('splash')"></span><span class="block text-[12px] text-muted" x-text="t('splashSub')"></span></span>
-              <button type="button" class="ios-switch shrink-0" :class="ui.splash !== false ? 'is-on' : ''" @click="setUi('splash', ui.splash === false)" role="switch"></button>
+            <div class="set-row">
+              <span class="set-ic bg-gradient-to-br from-sky-400 to-cyan-500"><svg><use href="#i-sparkles"/></svg></span>
+              <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('splash')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('splashSub')"></span></span>
+              <button type="button" class="ios-switch shrink-0" :class="ui.splash !== false ? 'is-on' : ''" @click="setUi('splash', ui.splash === false)" role="switch" :aria-checked="ui.splash !== false" :aria-label="t('splash')"></button>
             </div>
-            <button type="button" class="ios-row text-[14.5px] font-semibold text-sky-400" @click="CBM_SPLASH(true)">
-              <span class="flex items-center gap-2"><svg class="w-4 h-4"><use href="#i-play"/></svg><span x-text="t('splashPreview')"></span></span>
+            <button type="button" class="set-row" @click="CBM_SPLASH(true)">
+              <span class="set-ic bg-gradient-to-br from-violet-400 to-indigo-500"><svg><use href="#i-play"/></svg></span>
+              <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('splashPreview')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('splashPreviewSub')"></span></span>
+              <svg class="ios-chevron !w-[18px] !h-[18px]"><use href="#i-chevron-right"/></svg>
             </button>
           </div>
+          <div class="ios-foot" x-text="t('splashFoot')"></div>
         </div>
         <!-- Language -->
         <div>
@@ -668,7 +671,10 @@
         </div>
         <div>
           <div class="ios-group">
-            <button type="button" class="ios-row justify-center text-[14.5px] font-bold text-rose-400" @click="resetUi()" x-text="t('uiReset')"></button>
+            <button type="button" class="set-row" @click="resetUi()">
+              <span class="set-ic bg-gradient-to-br from-slate-400 to-slate-600"><svg><use href="#i-undo"/></svg></span>
+              <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('uiReset')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('uiResetSub')"></span></span>
+            </button>
           </div>
           <div class="ios-foot" x-text="t('uiResetFoot')"></div>
         </div>
@@ -913,15 +919,49 @@
       </div>
     </div>
 
-    <!-- Unsaved changes capsule (Home OS / AppManager style) -->
-    <div x-show="changes() > 0" x-transition.opacity class="fixed z-[55] inset-x-3 max-w-md mx-auto" style="bottom: calc(14px + var(--sab))">
-      <div class="glass-panel capsule h-14 pl-5 pr-2 flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
-        <span class="flex-1 min-w-0 text-[14px] font-bold truncate" x-text="changes() + ' ' + t(changes() === 1 ? 'change' : 'changes')"></span>
-        <button type="button" @click="discard()" class="glass-btn capsule h-10 px-4 text-[13.5px] font-bold" x-text="t('discard')"></button>
-        <button type="button" @click="saveSettings()" :disabled="saving" class="glass-btn-primary capsule h-10 px-5 text-[13.5px] font-bold inline-flex items-center gap-1.5">
-          <svg x-show="saving" class="w-4 h-4 spin"><use href="#i-spinner"/></svg><span x-text="t('save')"></span>
-        </button>
+    <!-- Unsaved changes capsule — same as Home OS SaveBar: count, "Tap to see details" (old -> new, undo one),
+         undo all, Save; then a green "Changes saved" capsule. Server settings + this device's appearance. -->
+    <div x-show="allChanged().length || cap.state" x-transition.opacity class="fixed z-[55] inset-x-3 max-w-xl mx-auto" style="bottom: calc(14px + var(--sab))">
+      <div class="savebar glass-panel mx-auto" :class="[cap.open && allChanged().length ? 'is-open' : '', !allChanged().length && cap.state === 'saved' ? 'is-saved' : '']" role="region" aria-live="polite">
+        <div x-show="cap.open && allChanged().length" class="px-3 pt-3">
+          <div class="px-1.5 pb-2 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-muted" x-text="t('capChanges')"></div>
+          <ul class="space-y-1.5 max-h-56 overflow-y-auto pb-2">
+            <template x-for="k in allChanged()" :key="k">
+              <li class="savebar-item">
+                <span class="flex-1 min-w-0 truncate text-[13.5px] text-muted" x-text="describeChange(k)[0]"></span>
+                <span class="flex items-center gap-1.5 min-w-0 max-w-[62%] text-[13px]">
+                  <span class="savebar-old truncate" x-text="describeChange(k)[1]"></span>
+                  <svg class="w-3 h-3 shrink-0 text-muted"><use href="#i-chevron-right"/></svg>
+                  <span class="savebar-new truncate" x-text="describeChange(k)[2]"></span>
+                </span>
+                <button type="button" @click="revertOne(k)" class="savebar-undo w-7 h-7" :aria-label="t('capRevertOne')"><svg class="w-3.5 h-3.5"><use href="#i-undo"/></svg></button>
+              </li>
+            </template>
+          </ul>
+          <div class="h-px mx-1 bg-[var(--glass-border)]"></div>
+        </div>
+        <div x-show="!allChanged().length && cap.state === 'saved'" class="flex items-center justify-center gap-2 h-12 px-5 text-[14.5px] font-semibold text-emerald-500">
+          <span class="w-6 h-6 rounded-full grid place-items-center bg-emerald-500/20"><svg class="w-4 h-4"><use href="#i-check"/></svg></span>
+          <span x-text="t('capSaved')"></span>
+        </div>
+        <div x-show="allChanged().length" class="flex items-center gap-2 p-1.5 pl-2">
+          <button type="button" @click="cap.open = !cap.open" class="flex-1 min-w-0 flex items-center gap-2.5 text-left rounded-full py-1 pl-1 pr-2" :aria-expanded="cap.open">
+            <span x-show="cap.state !== 'error'" class="savebar-count" x-text="allChanged().length"></span>
+            <span x-show="cap.state === 'error'" class="savebar-count is-error"><svg class="w-4 h-4"><use href="#i-warn"/></svg></span>
+            <span class="min-w-0">
+              <span class="block text-[14.5px] font-semibold truncate" x-text="cap.state === 'error' ? t('capFailed') : (allChanged().length === 1 ? t('capOne') : t('capMany').replace('{n}', allChanged().length))"></span>
+              <span class="flex items-center gap-1 text-[12.5px] text-muted">
+                <span x-text="cap.open ? t('capHide') : t('capView')"></span>
+                <svg class="w-3 h-3 transition-transform" :class="cap.open ? 'rotate-90' : '-rotate-90'"><use href="#i-chevron-right"/></svg>
+              </span>
+            </span>
+          </button>
+          <button type="button" @click="discardAll()" class="savebar-undo w-11 h-11 shrink-0" :aria-label="t('discard')" :title="t('discard')"><svg class="w-[18px] h-[18px]"><use href="#i-undo"/></svg></button>
+          <button type="button" @click="saveAll()" :disabled="saving" class="savebar-save h-11 pl-4 pr-5 text-[14.5px] font-semibold shrink-0">
+            <svg x-show="!saving" class="w-4 h-4"><use href="#i-check"/></svg><svg x-show="saving" class="w-4 h-4 spin"><use href="#i-spinner"/></svg>
+            <span x-text="saving ? t('capSaving') : t('save')"></span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
