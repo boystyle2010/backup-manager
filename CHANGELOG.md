@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.4
+_Released: 2026-12-13_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.3` ➡️ **`v1.1.4`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.4` (`sha256:0f4323e57f4598ea1340f6cb7155354fc88b48780ffa8a949e669db7cb53566e`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Maintenance:** Multi-arch GHCR release sync and cleaned changelog layout.
+
+---
+
 ## 1.1.3
 _Released: 2026-12-13_
 
@@ -89,22 +108,3 @@ _Released: 2026-12-13_
 - Fix: a Sunday schedule ran on Monday
 - New image name ghcr.io/boystyle2010/backup-manager (the old name still gets :latest)
 - CI: a version set by hand in the Dockerfile now gets its CHANGELOG block and release notes
-
----
-
-## 1.0.18
-_Released: 2026-12-10_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.0.17` ➡️ **`v1.0.18`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.167.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:v1.0.18` (`sha256:ecf52ccddc8904e5cd1dd751208fae3ba16092ad616feaac856376be190443f4`)
-- **Latest Tag:** `ghcr.io/boystyle2010/casaos-backup-manager:latest`
-
-### 🚀 What's Changed
-- **Python Package (`fastapi`):** Updated from `0.166.0` ➡️ **`0.167.0`**
