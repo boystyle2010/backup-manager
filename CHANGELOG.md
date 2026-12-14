@@ -11,7 +11,7 @@ _Released: 2026-12-13_
 - **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
 
 ### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.3` (`sha256:014cbebc463d48949f8749f15d224fb371f4634f110e33b273e10d7ca2c23e22`)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.3` (`sha256:1791efeac8fd9d961e8367ee24ccc29a43dc7221c4bee651fa820f7b29fcc048`)
 - **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
 
 ### 🚀 What's Changed
