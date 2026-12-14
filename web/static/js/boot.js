@@ -94,20 +94,40 @@
   // Main page, once per app start (not on reload / back in the same tab session), in the browser and as a
   // Home Screen app. Not inside Home OS (it has its own splash), like AppManager Pro. Settings → Appearance
   // turns it off and "Preview" plays it (CBM_SPLASH(true)). Closes when the first data has loaded
-  // (event "cbm:ready"), at least 1.2 s, at most 6 s, with the icon zooming out and a circular reveal.
-  var SPLASH_CSS = '#cbm-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;' +
-    'background:radial-gradient(120% 80% at 50% 35%,color-mix(in srgb,var(--bg-base,#090f1d) 82%,#34d399),var(--bg-base,#090f1d));' +
-    'clip-path:circle(150% at 50% 45%);transition:clip-path .55s cubic-bezier(.6,0,.2,1),opacity .55s ease}' +
-    '#cbm-splash.out{clip-path:circle(0% at 50% 45%);opacity:.6;pointer-events:none}' +
-    '#cbm-splash img{width:104px;height:104px;border-radius:23%;box-shadow:0 22px 48px -18px rgba(0,0,0,.6);animation:cbm-pop .6s cubic-bezier(.2,.9,.3,1.25) both}' +
-    '#cbm-splash.out img{transform:scale(1.5);opacity:0;transition:transform .45s ease,opacity .35s ease}' +
-    '#cbm-splash .t{font:800 22px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.02em;color:var(--text-primary,#fff);display:flex;align-items:center;gap:8px;animation:cbm-up .6s .15s ease both}' +
+  // (event "cbm:ready"), at least 1.6 s, at most 10 s, with the icon zooming out and a circular reveal.
+  var SPLASH_CSS = '#cbm-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;' +
+    'background:radial-gradient(120% 80% at 50% 38%,color-mix(in srgb,var(--bg-base,#090f1d) 80%,#34d399),var(--bg-base,#090f1d));' +
+    'clip-path:circle(150% at 50% 42%);transition:clip-path .6s cubic-bezier(.6,0,.2,1),opacity .6s ease}' +
+    '#cbm-splash.out{clip-path:circle(0% at 50% 42%);opacity:.5;pointer-events:none}' +
+    '#cbm-splash .stage{position:relative;width:170px;height:170px;display:flex;align-items:center;justify-content:center}' +
+    '#cbm-splash .halo{position:absolute;inset:18px;border-radius:50%;background:radial-gradient(circle,rgba(52,211,153,.55),rgba(56,189,248,.25) 45%,transparent 70%);filter:blur(14px);animation:cbm-halo 2.2s ease-in-out infinite}' +
+    '#cbm-splash svg.sp-ring{position:absolute;inset:0;width:100%;height:100%;animation:cbm-spin 1.6s linear infinite}' +
+    '#cbm-splash svg.sp-ring circle{fill:none;stroke-width:4;stroke-linecap:round}' +
+    '#cbm-splash svg.sp-ring .trk{stroke:rgba(148,163,184,.18)}' +
+    '#cbm-splash svg.sp-ring .arc{stroke:url(#cbm-g);stroke-dasharray:120 400;animation:cbm-dash 1.6s ease-in-out infinite}' +
+    '#cbm-splash .orb{position:absolute;inset:0;animation:cbm-spin 3.2s linear infinite reverse}' +
+    '#cbm-splash .orb i{position:absolute;width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 12px #34d399}' +
+    '#cbm-splash .orb i:nth-child(1){top:4px;left:81px}#cbm-splash .orb i:nth-child(2){bottom:22px;left:16px;background:#38bdf8;box-shadow:0 0 12px #38bdf8;width:6px;height:6px}' +
+    '#cbm-splash .orb i:nth-child(3){bottom:22px;right:16px;background:#a78bfa;box-shadow:0 0 12px #a78bfa;width:5px;height:5px}' +
+    '#cbm-splash img{position:relative;width:104px;height:104px;border-radius:23%;box-shadow:0 22px 48px -18px rgba(0,0,0,.6);' +
+    'animation:cbm-pop .7s cubic-bezier(.2,.9,.3,1.3) both,cbm-breathe 2.2s .7s ease-in-out infinite}' +
+    '#cbm-splash .t{font:800 23px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.02em;display:flex;align-items:center;gap:8px;animation:cbm-up .6s .2s ease both}' +
+    '#cbm-splash .t b{background:linear-gradient(90deg,var(--text-primary,#fff) 0%,var(--text-primary,#fff) 40%,#6ee7b7 50%,var(--text-primary,#fff) 60%,var(--text-primary,#fff) 100%);' +
+    'background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:cbm-shine 2.4s .8s linear infinite}' +
     '#cbm-splash .t i{font:800 11px/1 system-ui,sans-serif;font-style:normal;padding:4px 7px;border-radius:7px;color:#93c5fd;border:1px solid rgba(147,197,253,.45);background:rgba(59,130,246,.15)}' +
-    '#cbm-splash .bar{width:120px;height:4px;border-radius:4px;background:rgba(148,163,184,.25);overflow:hidden;animation:cbm-up .6s .25s ease both}' +
-    '#cbm-splash .bar:after{content:"";display:block;height:100%;width:40%;border-radius:4px;background:linear-gradient(90deg,#34d399,#38bdf8);animation:cbm-bar 1s ease-in-out infinite}' +
-    '@keyframes cbm-pop{from{transform:scale(.6) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}' +
-    '@keyframes cbm-up{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}' +
-    '@keyframes cbm-bar{from{transform:translateX(-100%)}to{transform:translateX(250%)}}' +
+    '#cbm-splash .s{font:600 13px/1 system-ui,-apple-system,sans-serif;color:var(--text-secondary,#94a3b8);display:flex;gap:4px;align-items:center;animation:cbm-up .6s .35s ease both}' +
+    '#cbm-splash .s span{width:5px;height:5px;border-radius:50%;background:currentColor;animation:cbm-dot 1.2s ease-in-out infinite}' +
+    '#cbm-splash .s span:nth-child(2){animation-delay:.15s}#cbm-splash .s span:nth-child(3){animation-delay:.3s}' +
+    '#cbm-splash.out .stage{transform:scale(1.6);opacity:0;transition:transform .5s ease,opacity .4s ease}' +
+    '#cbm-splash.out .t,#cbm-splash.out .s{opacity:0;transition:opacity .2s}' +
+    '@keyframes cbm-pop{from{transform:scale(.4) rotate(-14deg);opacity:0}to{transform:none;opacity:1}}' +
+    '@keyframes cbm-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}' +
+    '@keyframes cbm-halo{0%,100%{transform:scale(.85);opacity:.6}50%{transform:scale(1.1);opacity:1}}' +
+    '@keyframes cbm-spin{to{transform:rotate(360deg)}}' +
+    '@keyframes cbm-dash{0%{stroke-dasharray:20 480;stroke-dashoffset:0}50%{stroke-dasharray:200 300;stroke-dashoffset:-60}100%{stroke-dasharray:20 480;stroke-dashoffset:-480}}' +
+    '@keyframes cbm-shine{from{background-position:100% 0}to{background-position:-150% 0}}' +
+    '@keyframes cbm-up{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}' +
+    '@keyframes cbm-dot{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}' +
     'html.cbm-pre body>*:not(#cbm-splash){visibility:hidden}' +
     '@media (prefers-reduced-motion:reduce){#cbm-splash,#cbm-splash *{animation:none!important;transition:opacity .2s!important}#cbm-splash.out{clip-path:none;opacity:0}}';
   window.CBM_SPLASH = function (preview) {
@@ -119,17 +139,21 @@
       var el = document.createElement('div');
       el.id = 'cbm-splash';
       el.setAttribute('aria-hidden', 'true');
-      el.innerHTML = '<img alt="" src="' + window.CBM_ICON_URL(ui().icon) + '"><div class="t">Backup Manager <i>Pro</i></div><div class="bar"></div>';
+      el.innerHTML = '<div class="stage"><div class="halo"></div>' +
+        '<svg class="sp-ring" viewBox="0 0 170 170"><defs><linearGradient id="cbm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>' +
+        '<circle class="trk" cx="85" cy="85" r="78"/><circle class="arc" cx="85" cy="85" r="78"/></svg>' +
+        '<div class="orb"><i></i><i></i><i></i></div><img alt="" src="' + window.CBM_ICON_URL(ui().icon) + '"></div>' +
+        '<div class="t"><b>Backup Manager</b> <i>Pro</i></div><div class="s"><span></span><span></span><span></span></div>';
       document.body.appendChild(el);
       h.classList.remove('cbm-pre');
       var t0 = Date.now(), done = false;
       var hide = function () {
         if (done) return; done = true;
-        setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 600); }, Math.max(0, (preview ? 1800 : 1200) - (Date.now() - t0)));
+        setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 600); }, Math.max(0, (preview ? 2600 : 1600) - (Date.now() - t0)));
       };
       if (preview) { hide(); return; }
       window.addEventListener('cbm:ready', hide, { once: true });
-      setTimeout(hide, 6000);
+      setTimeout(hide, 10000);
       if (preview === false) el.addEventListener('click', hide);
     };
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);

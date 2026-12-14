@@ -35,7 +35,7 @@
       deleteAllWarn: 'Mọi bản sao lưu của ứng dụng này sẽ bị xoá vĩnh viễn ở nơi bạn chọn bên dưới.', deleting: 'Đang xoá…',
       delBoth: 'Xoá trên SSD và Cloud', delSsd: 'Chỉ xoá trên SSD', delCloud: 'Chỉ xoá trên Cloud',
       // settings
-      settingsSub: 'Tuỳ chỉnh Backup Manager theo ý bạn', splashPreview: 'Xem thử', showPassword: 'Hiện mật khẩu',
+      uiSavedDevice: 'đã lưu trên thiết bị này', settingsSub: 'Tuỳ chỉnh Backup Manager theo ý bạn', splashPreview: 'Xem thử', showPassword: 'Hiện mật khẩu',
       pg_policy_sub: 'Chế độ, số bản giữ lại, giới hạn SSD', pg_schedule_sub: 'Lịch sao lưu tự động', pg_encryption_sub: 'Mã hoá AES-256',
       pg_notify_sub: 'Telegram, ntfy, Discord, webhook', pg_verify_sub: 'Kiểm tra bản sao lưu định kỳ', pg_history_sub: 'Sao lưu, khôi phục, kiểm tra',
       pg_cloud_sub: 'Kết nối rclone', pg_recovery_sub: 'Xuất hoặc nhập cài đặt', pg_appearance_sub: 'Giao diện, màu, biểu tượng',
@@ -126,7 +126,7 @@
       deleteTitle: 'Delete snapshot', deleteScope: 'Scope', deleteAllOpt: 'All versions',
       deleteAllWarn: 'Every snapshot of this app will be permanently removed from the place you choose below.', deleting: 'Deleting…',
       delBoth: 'Delete from SSD and Cloud', delSsd: 'Delete from SSD only', delCloud: 'Delete from Cloud only',
-      settingsSub: 'Make Backup Manager work your way', splashPreview: 'Preview', showPassword: 'Show password',
+      uiSavedDevice: 'saved on this device', settingsSub: 'Make Backup Manager work your way', splashPreview: 'Preview', showPassword: 'Show password',
       pg_policy_sub: 'Mode, versions kept, SSD limits', pg_schedule_sub: 'Automatic backups', pg_encryption_sub: 'AES-256 encryption',
       pg_notify_sub: 'Telegram, ntfy, Discord, webhook', pg_verify_sub: 'Check backups on a schedule', pg_history_sub: 'Backups, restores, checks',
       pg_cloud_sub: 'rclone connection', pg_recovery_sub: 'Export or import your setup', pg_appearance_sub: 'Theme, colour, icon',

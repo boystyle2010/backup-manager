@@ -327,7 +327,10 @@ html[data-radius="round"] textarea.glass-input { border-radius: 20px; }
 html[data-radius="round"] :is(.rounded-\[20px\], .rounded-\[22px\]) { border-radius: 26px; }
 html[data-radius="round"] div.rounded-2xl:not(.glass-btn) { border-radius: 24px; }
 html[data-radius="round"] :is(.rounded-\[26px\], .rounded-\[28px\]) { border-radius: 32px; }
-html[data-radius="round"] .ios-group { border-radius: 24px; }
+html[data-radius="round"] .ios-group { border-radius: 30px; }
+html[data-radius="round"] :is(.set-ic, .ios-ic) { border-radius: 9999px; }
+html[data-radius="round"] .rounded-\[14px\] { border-radius: 22px; }
+html[data-radius="crisp"] .rounded-\[14px\] { border-radius: 6px; }
 html[data-radius="round"] .app-tile { border-radius: 9999px; }
 
 html[data-radius="crisp"] { --radius-lg: .25rem; --radius-xl: .3125rem; --radius-2xl: .4375rem; --radius-3xl: .5rem; }

@@ -467,7 +467,22 @@ window.settingsPage = function () {
     },
 
     // ---------- appearance (device) ----------
-    setUi(k, v) { this.ui[k] = v; const p = this.uiPrefs(); p[k] = v; this.saveUiPrefs(p); },
+    setUi(k, v) {
+      if (this.ui[k] === v) return;
+      this.ui[k] = v; const p = this.uiPrefs(); p[k] = v; this.saveUiPrefs(p);
+      this.uiToast(k, v);
+    },
+    // Small pop-up saying what changed (device-only settings are applied at once, no Save button).
+    uiToast(k, v) {
+      const L = { theme: ['theme', 'theme_'], accent: ['accent', 'acc_'], text: ['uiTextSize', 'txt_'], radius: ['uiCorners', 'rad_'],
+                  icon: ['appIcon', 'ic_'], blur: ['uiGlass_blur'], opacity: ['uiGlass_opacity'], splash: ['splash'] }[k];
+      if (!L) return;
+      let val = L[1] ? this.t(L[1] + v) : (k === 'blur' ? v + 'px' : k === 'opacity' ? v + '%' : this.t(v ? 'on' : 'off'));
+      const msg = this.t(L[0]) + ': ' + val + ' · ' + this.t('uiSavedDevice');
+      clearTimeout(this._uiToastT);
+      if (k === 'blur' || k === 'opacity') this._uiToastT = setTimeout(() => this.showToast(msg), 500);
+      else this.showToast(msg);
+    },
     setIcon(id) { this.setUi('icon', id); },
     iconSrc(id) { return id && id !== 'emerald' ? 'static/icons/icon-' + id + '.png' : 'static/icon.png'; },
     glassFollowsHomeOS() { return document.documentElement.dataset.glassSrc === 'homeos'; },
