@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.5
+_Released: 2026-12-13_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.4` ➡️ **`v1.1.5`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.5` (`sha256:a59858bebda3ecf27f45a7e20c6686adc1136c47fef5aab1e1e953af352aee80`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** chore(release): v1.1.5 (2026-12-13) [skip ci]
+
+---
+
 ## 1.1.4
 _Released: 2026-12-13_
 
@@ -78,33 +97,3 @@ _Released: 2026-12-13_
 - **Update:** Fix start-up when an old compose file mounts a folder on /app
 - The app code now lives in /opt/backup-manager inside the image. Old installs that still mount
 - README: the old /app mount can be removed
-
----
-
-## 1.1.0
-_Released: 2026-12-13_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.0.19` ➡️ **`v1.1.0`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.0` (`sha256:370ecdc2d3287a6901c3c0dfa3a3e2ef62c1bf40e427416c01db6ffcb222ddf8`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** Backup Manager Pro 1.1.0: Settings v2, two-step sign-in, sign-in from Home OS, new name backup-manager
-- Notifications: Telegram, ntfy, Discord or webhook, with a test button
-- Scheduled backup verification (SHA-256, signature, test extract, Cloud comparison)
-- GFS retention (daily / weekly / monthly), separate Cloud count, per-app overrides
-- Per-app settings: stop during backup, exclude patterns, pre/post commands
-- Cloud: connection test with quota, bandwidth limit, mirror remote, zstd compression
-- Schedule builder with next run, activity history, searchable automatic-apps list
-- Two-step verification, signed-in devices, scoped API tokens, one-time sign-in from Home OS
-- Appearance options, icon variants, splash screen, update check in About
-- Fix: a Sunday schedule ran on Monday
-- New image name ghcr.io/boystyle2010/backup-manager (the old name still gets :latest)
-- CI: a version set by hand in the Dockerfile now gets its CHANGELOG block and release notes
