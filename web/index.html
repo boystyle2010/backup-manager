@@ -51,7 +51,7 @@
         <!-- Refresh + Settings share one capsule (same as the Home OS / AppManager top bar) -->
         <div class="pill-group glass-btn">
           <button type="button" @click="refresh()" :disabled="refreshing" :aria-label="t('refresh')">
-            <svg :class="refreshing ? 'spin' : ''"><use href="#i-refresh"/></svg>
+            <svg :class="(refreshing || cloudSyncing) ? 'spin' : ''"><use href="#i-refresh"/></svg>
           </button>
           <span class="pill-sep"></span>
           <a href="settings" class="relative" :aria-label="t('settings')">

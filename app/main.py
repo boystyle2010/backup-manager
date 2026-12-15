@@ -367,7 +367,29 @@ def sha256sum(filepath: Path) -> str:
 _DIR_SIZE_CACHE = {}
 
 def invalidate_dir_cache():
-    _DIR_SIZE_CACHE.clear()
+    # Mark every size as stale but keep the value: the overview shows it until the new one is ready.
+    for k, (_, v) in list(_DIR_SIZE_CACHE.items()):
+        _DIR_SIZE_CACHE[k] = (0.0, v)
+
+_DIR_SIZE_BUSY: set = set()
+
+def get_dir_size_mb_bg(path: Path, ttl: int = 300) -> float:
+    """Size for the overview without making the page wait: the last known value (0 the very
+    first time) while a background thread walks the folder. /DATA/AppData can hold hundreds
+    of thousands of files (Home Assistant, Scrypted...) and took seconds to walk on every load."""
+    key = str(path)
+    hit = _DIR_SIZE_CACHE.get(key)
+    if hit and (time.time() - hit[0]) < ttl:
+        return hit[1]
+    if key not in _DIR_SIZE_BUSY:
+        _DIR_SIZE_BUSY.add(key)
+        def work():
+            try:
+                get_dir_size_mb(path, ttl=0)
+            finally:
+                _DIR_SIZE_BUSY.discard(key)
+        threading.Thread(target=work, daemon=True).start()
+    return hit[1] if hit else 0.0
 
 def get_dir_size_mb(path: Path, ttl: int = 45) -> float:
     now = time.time()
@@ -2197,7 +2219,7 @@ def api_overview(refresh_cloud: bool = False):
             "free_gb": round(free / (1024**3), 1),
             "percent": round((used / total) * 100, 1),
             "backup_size_mb": get_dir_size_mb(BACKUP_ROOT),
-            "appdata_size_mb": get_dir_size_mb(Path("/DATA/AppData"))
+            "appdata_size_mb": get_dir_size_mb_bg(Path("/DATA/AppData"))
         },
         "containers": containers,
         "app_names": all_app_names,

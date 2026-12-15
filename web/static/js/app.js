@@ -3,6 +3,7 @@ window.backupManager = function () {
   return Object.assign(CBM_BASE(), {
     loaded: false,
     refreshing: false,
+    cloudSyncing: false,
     tab: sessionStorage.getItem('cbm_tab') || 'apps',
     search: '',
     filterApp: 'ALL',
@@ -29,20 +30,28 @@ window.backupManager = function () {
     init() {
       this.$watch('tab', v => sessionStorage.setItem('cbm_tab', v));
       this.embedInit();
-      this.load(true);
+      // Show the page from the server's cached cloud list first (fast), then ask the cloud
+      // (rclone lists the remote, several seconds on Google Drive) and update in place.
+      this.load(false).then(() => this.load(true, true));
       document.addEventListener('visibilitychange', () => { if (!document.hidden && this.loaded) this.load(false); });
     },
 
     // ---------- data ----------
-    async load(refreshCloud) {
+    async load(refreshCloud, background) {
+      if (background) this.cloudSyncing = true;
       try {
         const out = await CBM_API('api/overview' + (refreshCloud ? '?refresh_cloud=true' : ''));
         this.data = out;
         if (!this.loaded) window.dispatchEvent(new Event('cbm:ready'));
         this.loaded = true;
-        if (out.last_report && out.last_report.unread_by_admin && !(out.task && out.task.active)) this.reportOpen = true;
-        if (out.task && out.task.active) { this.task = out.task; this.poll(); }
-      } catch (e) { window.dispatchEvent(new Event('cbm:ready')); this.showToast(e.message, 'error'); }
+        if (!background) { // the cloud refresh right after must not reopen the report or the task card
+          if (out.last_report && out.last_report.unread_by_admin && !(out.task && out.task.active)) this.reportOpen = true;
+          if (out.task && out.task.active) { this.task = out.task; this.poll(); }
+        }
+      } catch (e) {
+        window.dispatchEvent(new Event('cbm:ready'));
+        if (!background) this.showToast(e.message, 'error');
+      } finally { if (background) this.cloudSyncing = false; }
     },
     async refresh() {
       this.refreshing = true;
