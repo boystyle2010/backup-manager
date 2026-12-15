@@ -47,6 +47,7 @@ window.CBM_BASE = function () {
     embedInit() {
       if (!this.embedded) return;
       document.documentElement.classList.add('in-homeos');
+      if (window.CBM_IN_SHEET) return;   // Settings sheet: the main page already talks to Home OS
       this.embedPost('homeos:ready');
     },
     embedPost(type) { try { window.parent.postMessage({ type, source: 'backup-manager' }, '*'); } catch (e) {} },

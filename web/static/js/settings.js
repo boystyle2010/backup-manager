@@ -69,6 +69,11 @@ window.settingsPage = function () {
       this.ui = { ...this.uiBase };
       this.embedInit();
       this.fromHash();
+      // Sheet over the main page: it is loaded once and shown again on every open (fresh data, home page).
+      if (window.CBM_IN_SHEET) window.CBM_SETTINGS_OPEN = (hash) => {
+        history.replaceState(null, '', location.pathname + (hash ? '#' + hash : ''));
+        this.pageAt = 0; this.fromHash(); window.scrollTo(0, 0); this.load();
+      };
       window.addEventListener('hashchange', () => this.fromHash());
       window.addEventListener('popstate', () => this.fromHash());
       // A tap that opens a page must not also press what the new page shows under the finger
@@ -102,6 +107,12 @@ window.settingsPage = function () {
     },
     navDepth() { return (history.state && history.state.cbmDepth) || 0; },
     closeSettings() {
+      if (window.CBM_IN_SHEET) {   // sheet over the main page: it slides out, nothing is reloaded
+        if (this.allChanged().length && !confirm(this.t('discardConfirm'))) return;
+        this.discardAll(true);
+        try { window.parent.CBM_CLOSE_SETTINGS(); } catch (e) { location.href = './'; }
+        return;
+      }
       let fromMain = false;
       try { const r = new URL(document.referrer); fromMain = r.origin === location.origin && !/\/(settings|login)(\/|$)/.test(r.pathname); } catch (e) { /* no referrer */ }
       if (fromMain && history.length > 1) history.go(-(this.navDepth() + 1));
@@ -390,7 +401,7 @@ window.settingsPage = function () {
       if (s.current) { if (!confirm(this.t('signOutThis'))) return; }
       try {
         const r = await CBM_API('api/auth/sessions/' + s.id, { method: 'DELETE' });
-        if (r.self) { location.replace('login'); return; }
+        if (r.self) { window.CBM_TOP_REPLACE('login'); return; }
         await this.loadSecurity(); this.showToast(this.t('sessRevoked'));
       } catch (e) { this.showToast(this.errText(e), 'error'); }
     },
@@ -606,7 +617,7 @@ window.settingsPage = function () {
     },
     async logout() {
       try { await CBM_API('api/logout', { method: 'POST', noRedirect: true }); } catch (e) {}
-      location.replace('login');
+      window.CBM_TOP_REPLACE('login');
     }
   });
 };

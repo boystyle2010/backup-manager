@@ -16,9 +16,32 @@
   var parentRoot = null;
   if (inFrame) { try { parentRoot = window.parent.document.documentElement; } catch (e) { parentRoot = null; } }
 
+  // ---- Settings opened as a sheet over the main page (iframe, same origin) ----
+  // The main page sets CBM_SHEET_HOST; the sheet then follows the main page's embedding (Home OS or
+  // not) instead of guessing from the parent, and takes its safe-area insets (env() is 0 in an iframe).
+  var inSheet = false;
+  if (inFrame && parentRoot) { try { inSheet = window.parent.CBM_SHEET_HOST === true; } catch (e) { inSheet = false; } }
+  window.CBM_IN_SHEET = inSheet;
+  // Pages that replace the whole app (sign-in): from the sheet, navigate the main page instead.
+  window.CBM_TOP_REPLACE = function (url) { try { if (inSheet) { window.parent.location.replace(url); return; } } catch (e) {} location.replace(url); };
+  if (inSheet) {
+    h.dataset.sheet = '1';
+    try {
+      var pd = window.parent.document, probe = pd.createElement('div');
+      probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+      pd.body.appendChild(probe);
+      var pcs = window.parent.getComputedStyle(probe);
+      h.style.setProperty('--sat', pcs.paddingTop); h.style.setProperty('--sab', pcs.paddingBottom);
+      pd.body.removeChild(probe);
+    } catch (e) {}
+  }
+
   // ---- Home OS embedding ----
   var emb = null;
-  try {
+  if (inSheet) {
+    try { var pe = window.parent.CBM_EMBED; emb = pe ? { theme: '', accent: '', lang: pe.lang || '' } : null; } catch (e) { emb = null; }
+  }
+  if (!inSheet) try {
     var q = new URLSearchParams(location.search);
     if (inFrame && q.get('embed') === 'homeos') {
       sessionStorage.setItem('cbm_embed', JSON.stringify({ theme: q.get('theme') || '', accent: (q.get('accent') || '').toLowerCase(), lang: (q.get('lang') || '').slice(0, 8) }));
@@ -26,7 +49,7 @@
     if (inFrame) emb = JSON.parse(sessionStorage.getItem('cbm_embed') || 'null');
     if (inFrame && !emb && (window.__homeosShim || (parentRoot && parentRoot.style.getPropertyValue('--glass-blur')))) emb = {};
   } catch (e) {}
-  if (emb && parentRoot) {
+  if (emb && parentRoot && !inSheet) {
     try {
       var ps = parentRoot.style;
       emb.theme = emb.theme || ps.colorScheme || '';
@@ -35,6 +58,7 @@
     } catch (e) {}
   }
   window.CBM_EMBED = emb ? { theme: emb.theme === 'light' || emb.theme === 'dark' ? emb.theme : '', accent: ACCENTS[emb.accent] || '', lang: emb.lang || '' } : null;
+  if (inSheet && emb) { try { var pE = window.parent.CBM_EMBED; window.CBM_EMBED.theme = pE.theme; window.CBM_EMBED.accent = pE.accent; } catch (e) {} }
   if (emb) h.dataset.embed = 'homeos';
 
   // ---- theme / accent ----
@@ -168,7 +192,7 @@
   }
 
   window.CBM_APPLY_UI();
-  if (emb && parentRoot) {
+  if (emb && parentRoot && !inSheet) {
     try {
       new window.parent.MutationObserver(function () {
         try {

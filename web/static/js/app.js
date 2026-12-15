@@ -1,4 +1,8 @@
 /* Main page: containers, snapshots, backup / restore / delete / cloud push-pull, task progress. */
+// Settings opens as a sheet over this page (like AppManager / Home OS): an iframe of /settings that
+// slides in from the right and out again, loaded once in the background so opening is instant.
+window.CBM_SHEET_HOST = true;
+
 window.backupManager = function () {
   return Object.assign(CBM_BASE(), {
     loaded: false,
@@ -32,10 +36,46 @@ window.backupManager = function () {
       this.embedInit();
       // Show the page from the server's cached cloud list first (fast), then ask the cloud
       // (rclone lists the remote, several seconds on Google Drive) and update in place.
-      this.load(false).then(() => this.load(true, true));
+      this.load(false).then(() => { this.load(true, true); this.preloadSettings(); });
+      window.CBM_CLOSE_SETTINGS = () => this.closeSettings();
       document.addEventListener('visibilitychange', () => { if (!document.hidden && this.loaded) this.load(false); });
       // Back from Settings: Safari shows this page from its page cache; refresh the data (settings may have changed).
       window.addEventListener('pageshow', (e) => { if (e.persisted && this.loaded) this.load(false); });
+    },
+
+    // ---------- Settings sheet ----------
+    settingsFrame(src) {
+      let host = document.getElementById('settingsSheet');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'settingsSheet'; host.className = 'settings-sheet'; host.setAttribute('aria-hidden', 'true');
+        const f = document.createElement('iframe');
+        f.title = this.t('settings'); f.src = src || 'settings';
+        host.appendChild(f); document.body.appendChild(host);
+      }
+      return host;
+    },
+    preloadSettings() {
+      const go = () => { if (!document.getElementById('settingsSheet')) this.settingsFrame('settings'); };
+      (window.requestIdleCallback || ((cb) => setTimeout(cb, 1200)))(go, { timeout: 2500 });
+    },
+    openSettings(hash = '') {
+      const fresh = !document.getElementById('settingsSheet');
+      const host = this.settingsFrame('settings' + (hash ? '#' + hash : ''));
+      const f = host.querySelector('iframe');
+      if (!fresh) { try { f.contentWindow.CBM_SETTINGS_OPEN && f.contentWindow.CBM_SETTINGS_OPEN(hash); } catch (e) {} }
+      host.setAttribute('aria-hidden', 'false');
+      requestAnimationFrame(() => { host.classList.add('is-open'); document.documentElement.classList.add('sheet-open'); });
+      setTimeout(() => { try { f.focus(); } catch (e) {} }, 380);
+    },
+    closeSettings() {
+      const host = document.getElementById('settingsSheet');
+      if (!host) return;
+      host.classList.remove('is-open'); document.documentElement.classList.remove('sheet-open');
+      host.setAttribute('aria-hidden', 'true');
+      // Settings may have changed the look, the language or the data shown here.
+      window.CBM_APPLY_UI(); this.lang = CBM_I18N.lang(); document.documentElement.lang = this.lang;
+      this.load(false);
     },
 
     // ---------- data ----------

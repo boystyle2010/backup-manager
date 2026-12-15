@@ -17,7 +17,7 @@
     }
     var res = await fetch(path.replace(/^\/+/, ''), init);
     if (res.status === 401 && !opts.noRedirect) {
-      location.replace(loginUrl());
+      (window.CBM_TOP_REPLACE || location.replace.bind(location))(loginUrl());
       return new Promise(function () {});
     }
     var text = await res.text(), json = {};
