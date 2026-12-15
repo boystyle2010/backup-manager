@@ -185,7 +185,16 @@ jobs:
           TODAY: ${{ steps.check.outputs.today }}
         run: |
           set -e
-          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          # Files changed by this push, against main as it was before it (github.event.before).
+          # Not HEAD~1: when the push ends with a merge of main, HEAD~1 is the branch side and the
+          # bot's own CHANGELOG commits looked like a hand-edited CHANGELOG, so no block was written
+          # and the next push re-released the same version instead of bumping it.
+          BEFORE="${{ github.event.before }}"
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            CHANGED_FILES=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null || true)
+          else
+            CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          fi
           MANUAL_CHANGELOG=$(echo "$CHANGED_FILES" | grep -q '^CHANGELOG\.md$' && echo "true" || echo "false")
 
           if [ "$MANUAL_CHANGELOG" = "false" ] && { [ "$NEED_VERSION_BUMP" = "true" ] || [ "$NEEDS_REBUILD" = "true" ]; }; then
