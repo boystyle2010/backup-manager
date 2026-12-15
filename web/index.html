@@ -33,9 +33,6 @@
         <button type="button" @click="reportOpen = true" class="flex items-center gap-3 min-w-0 flex-1 text-left">
           <span class="relative shrink-0">
             <span class="brand-squircle block w-10 h-10"><img src="static/icon.png" alt="" data-brand-icon /></span>
-            <span x-show="data.last_report?.unread_by_admin || data.last_report?.has_warnings"
-                  class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[var(--bg-base)]"
-                  :class="data.last_report?.has_warnings ? 'bg-amber-400 pulse-soft' : 'bg-emerald-400'"></span>
           </span>
           <span class="min-w-0">
             <span class="flex items-center gap-1.5">
@@ -44,6 +41,9 @@
             </span>
             <span class="flex items-center gap-1 text-[12px] truncate"
                   :class="data.last_report?.has_warnings ? 'text-amber-400 font-semibold' : 'text-muted'">
+              <!-- status of the last backup run (was a dot on the app icon): warning = apps skipped, green = new report -->
+              <svg x-show="data.last_report?.has_warnings" class="w-3.5 h-3.5 shrink-0"><use href="#i-warn"/></svg>
+              <span x-show="!data.last_report?.has_warnings && data.last_report?.unread_by_admin" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
               <span class="truncate" x-text="headerSummary()"></span>
             </span>
           </span>
@@ -139,11 +139,11 @@
       <nav class="segmented">
         <button type="button" @click="tab = 'apps'" :class="tab === 'apps' ? 'is-active' : ''">
           <svg class="w-4 h-4"><use href="#i-grid"/></svg><span x-text="t('tabApps')"></span>
-          <span class="chip chip-slate" x-text="data.containers.length"></span>
+          <span class="tab-count" x-text="data.containers.length"></span>
         </button>
         <button type="button" @click="tab = 'backups'" :class="tab === 'backups' ? 'is-active' : ''">
           <svg class="w-4 h-4"><use href="#i-archive"/></svg><span x-text="t('tabBackups')"></span>
-          <span class="chip chip-slate" x-text="groupedBackups().length"></span>
+          <span class="tab-count" x-text="groupedBackups().length"></span>
         </button>
       </nav>
 
@@ -151,8 +151,8 @@
       <section x-show="tab === 'apps'" class="space-y-3">
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
           <label class="relative basis-full sm:basis-auto flex-1 min-w-0">
-            <svg class="w-4 h-4 text-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"><use href="#i-search"/></svg>
             <input type="search" x-model="search" :placeholder="t('searchApps')" class="glass-input w-full h-10 pl-9 pr-3 text-[13.5px]" />
+            <svg class="field-ic !w-4 !h-4"><use href="#i-search"/></svg>
           </label>
           <button type="button" @click="toggleSelectMode()" :disabled="task.active" class="glass-btn h-10 px-3.5 rounded-xl flex-1 sm:flex-none justify-center text-[13px] font-bold inline-flex items-center gap-1.5"
                   :class="selectMode ? 'text-sky-400' : ''">

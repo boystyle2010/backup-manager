@@ -70,11 +70,12 @@ window.settingsPage = function () {
       this.embedInit();
       this.fromHash();
       window.addEventListener('hashchange', () => this.fromHash());
+      window.addEventListener('popstate', () => this.fromHash());
       // A tap that opens a page must not also press what the new page shows under the finger
       // (iOS Safari can deliver it to the new page, e.g. "Daily / weekly / monthly" turned on by
       // itself when opening Policy): clicks right after a page change are dropped.
       document.addEventListener('click', (e) => {
-        if (Date.now() - this.pageAt < 450) { e.preventDefault(); e.stopPropagation(); }
+        if (Date.now() - this.pageAt < 400 && !e.target.closest('[data-settings-nav]')) { e.preventDefault(); e.stopPropagation(); }
       }, true);
       window.addEventListener('beforeunload', (e) => { if (this.allChanged().length) { e.preventDefault(); e.returnValue = ''; } });
       this.load();
@@ -93,11 +94,22 @@ window.settingsPage = function () {
     },
     goPage(p) {
       this.homeScroll = window.scrollY;
-      location.hash = p;
+      // pushState (not location.hash) so each entry knows how deep it is: Close can then go
+      // back to the main page in history, which Safari restores at once from its page cache.
+      history.pushState({ cbmDepth: this.navDepth() + 1 }, '', '#' + p);
+      this.fromHash();
       window.scrollTo(0, 0);
     },
+    navDepth() { return (history.state && history.state.cbmDepth) || 0; },
+    closeSettings() {
+      let fromMain = false;
+      try { const r = new URL(document.referrer); fromMain = r.origin === location.origin && !/\/(settings|login)(\/|$)/.test(r.pathname); } catch (e) { /* no referrer */ }
+      if (fromMain && history.length > 1) history.go(-(this.navDepth() + 1));
+      else location.href = './';
+    },
     settingsBack() {
-      history.length > 1 && location.hash ? history.back() : (location.hash = '');
+      if (this.navDepth() > 0) history.back();
+      else { history.replaceState(null, '', location.pathname + location.search); this.fromHash(); }
       this.$nextTick(() => window.scrollTo(0, this.homeScroll));
     },
     pageTitle() { return this.page === 'home' ? this.t('settingsTitle') : this.t('pg_' + this.page); },

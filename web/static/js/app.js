@@ -34,6 +34,8 @@ window.backupManager = function () {
       // (rclone lists the remote, several seconds on Google Drive) and update in place.
       this.load(false).then(() => this.load(true, true));
       document.addEventListener('visibilitychange', () => { if (!document.hidden && this.loaded) this.load(false); });
+      // Back from Settings: Safari shows this page from its page cache; refresh the data (settings may have changed).
+      window.addEventListener('pageshow', (e) => { if (e.persisted && this.loaded) this.load(false); });
     },
 
     // ---------- data ----------

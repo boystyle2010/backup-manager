@@ -423,3 +423,18 @@ html.light .glass-slider input[type=range]::-moz-range-progress { background: va
 .sb-day.is-on { background: var(--color-sky-500); border-color: transparent; color: #fff; }
 .sb-pill { height: 36px; min-width: 96px; padding: 0 12px; font-size: 14px; font-weight: 700; text-align: center; }
 .sb-seg button { white-space: nowrap; }
+
+/* Count on the Apps / Backups tabs: accent-tinted so it stands out from the glass (the slate chip blended in). */
+.tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 9999px;
+  font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--color-sky-400);
+  background: color-mix(in srgb, var(--color-sky-400) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 32%, transparent); }
+.light .tab-count { color: var(--color-sky-600); }
+.is-active > .tab-count { color: #fff; background: var(--color-sky-500); box-shadow: none; }
+html[data-radius="soft"] .tab-count { border-radius: 6px; }
+html[data-radius="crisp"] .tab-count { border-radius: 3px; }
+
+/* Main page <-> Settings: a short cross-fade between the two pages instead of a blank reload
+   (Safari 18.2+, Chrome 126+; other browsers just navigate). */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; animation-timing-function: ease-out; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
