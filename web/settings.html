@@ -65,6 +65,17 @@
       <!-- POLICY -->
       <div x-show="page === 'policy'" class="space-y-6 pt-3">
         <div>
+          <div class="ios-label" x-text="t('backupMode')"></div>
+          <div class="ios-group">
+            <template x-for="m in ['local', 'cloud', 'local_cloud']" :key="m">
+              <button type="button" class="ios-row" @click="form.backup_mode = m">
+                <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('mode_' + m)"></span><span class="block text-[12px] text-muted" x-text="t('mode_' + m + '_desc')"></span></span>
+                <svg x-show="form.backup_mode === m" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
+              </button>
+            </template>
+          </div>
+        </div>
+        <div>
           <div class="ios-label" x-text="t('retentionTitle')"></div>
           <div class="segmented mb-2">
             <template x-for="m in ['count', 'gfs']" :key="m">
@@ -99,17 +110,6 @@
             <label class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('minFree')"></span><span class="flex items-center gap-1.5"><input type="number" min="0" step="1" x-model.number="form.min_free_ssd_gb" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /><span class="text-[12px] text-muted">GB</span></span></label>
           </div>
           <div class="ios-foot" x-text="t('limitsFoot2')"></div>
-        </div>
-        <div>
-          <div class="ios-label" x-text="t('backupMode')"></div>
-          <div class="ios-group">
-            <template x-for="m in ['local', 'local_cloud', 'cloud']" :key="m">
-              <button type="button" class="ios-row" @click="form.backup_mode = m">
-                <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('mode_' + m)"></span><span class="block text-[12px] text-muted" x-text="t('mode_' + m + '_desc')"></span></span>
-                <svg x-show="form.backup_mode === m" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
-              </button>
-            </template>
-          </div>
         </div>
       </div>
 
