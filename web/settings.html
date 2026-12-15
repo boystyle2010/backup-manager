@@ -65,17 +65,6 @@
       <!-- POLICY -->
       <div x-show="page === 'policy'" class="space-y-6 pt-3">
         <div>
-          <div class="ios-label" x-text="t('backupMode')"></div>
-          <div class="ios-group">
-            <template x-for="m in ['local', 'local_cloud', 'cloud']" :key="m">
-              <button type="button" class="ios-row" @click="form.backup_mode = m">
-                <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('mode_' + m)"></span><span class="block text-[12px] text-muted" x-text="t('mode_' + m + '_desc')"></span></span>
-                <svg x-show="form.backup_mode === m" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
-              </button>
-            </template>
-          </div>
-        </div>
-        <div>
           <div class="ios-label" x-text="t('retentionTitle')"></div>
           <div class="segmented mb-2">
             <template x-for="m in ['count', 'gfs']" :key="m">
@@ -111,6 +100,17 @@
           </div>
           <div class="ios-foot" x-text="t('limitsFoot2')"></div>
         </div>
+        <div>
+          <div class="ios-label" x-text="t('backupMode')"></div>
+          <div class="ios-group">
+            <template x-for="m in ['local', 'local_cloud', 'cloud']" :key="m">
+              <button type="button" class="ios-row" @click="form.backup_mode = m">
+                <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('mode_' + m)"></span><span class="block text-[12px] text-muted" x-text="t('mode_' + m + '_desc')"></span></span>
+                <svg x-show="form.backup_mode === m" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
+              </button>
+            </template>
+          </div>
+        </div>
       </div>
 
       <!-- SCHEDULE -->
@@ -121,33 +121,37 @@
               <span class="text-[14.5px] font-semibold" x-text="t('autoSchedule')"></span>
               <button type="button" class="ios-switch" :class="form.schedule_enabled ? 'is-on' : ''" @click="form.schedule_enabled = !form.schedule_enabled" role="switch"></button>
             </div>
-            <div class="ios-row !block space-y-3" x-show="form.schedule_enabled">
-              <div class="segmented !text-[12.5px]">
+            <!-- schedule builder (schedule): one row per setting, all hidden while the switch is off -->
+            <div class="ios-row sb-row" x-show="form.schedule_enabled">
+              <div class="segmented sb-seg w-full">
                 <template x-for="k in ['daily', 'weekly', 'hours', 'custom']" :key="k">
                   <button type="button" @click="sbSet('schedule', { kind: k })" :class="sb.schedule?.kind === k ? 'is-active' : ''"><span x-text="t('sb_' + k)"></span></button>
                 </template>
               </div>
-              <div x-show="sb.schedule?.kind === 'weekly'" class="flex justify-between gap-1">
+            </div>
+            <div class="ios-row sb-row" x-show="form.schedule_enabled && sb.schedule?.kind === 'weekly'">
+              <div class="flex justify-between w-full">
                 <template x-for="d in [1, 2, 3, 4, 5, 6, 0]" :key="d">
-                  <button type="button" @click="sbDay('schedule', d)" class="w-10 h-10 rounded-full text-[12.5px] font-bold border transition"
-                          :class="sb.schedule?.days.includes(d) ? 'bg-sky-500 border-sky-500 text-white' : 'border-[var(--glass-border)] text-muted'" x-text="t('dowS_' + d)"></button>
+                  <button type="button" @click="sbDay('schedule', d)" class="sb-day" :class="sb.schedule?.days.includes(d) ? 'is-on' : ''" x-text="t('dowS_' + d)"></button>
                 </template>
               </div>
-              <div x-show="['daily', 'weekly'].includes(sb.schedule?.kind)" class="flex items-center justify-between">
-                <span class="text-[14px] font-semibold" x-text="t('sbAt')"></span>
-                <input type="time" :value="sb.schedule?.time" @change="sbSet('schedule', { time: $event.target.value || '03:00' })" class="glass-input h-10 px-3 text-[14px] font-bold" />
-              </div>
-              <div x-show="sb.schedule?.kind === 'hours'" class="flex items-center justify-between">
-                <span class="text-[14px] font-semibold" x-text="t('sbEvery')"></span>
-                <select :value="sb.schedule?.n" @change="sbSet('schedule', { n: +$event.target.value })" class="glass-input h-10 pl-3 text-[14px] font-bold">
-                  <template x-for="n in [1, 2, 3, 4, 6, 8, 12]" :key="n"><option :value="n" :selected="sb.schedule?.n === n" x-text="n + ' ' + t('hours')"></option></template>
-                </select>
-              </div>
-              <input x-show="sb.schedule?.kind === 'custom'" type="text" x-model.trim="form.schedule" placeholder="0 3 * * *" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" />
-              <div class="flex items-center justify-between text-[12px]">
-                <span class="text-muted font-mono-code" x-text="form.schedule"></span>
-                <span class="text-sky-400 font-semibold" x-show="nextRun('auto_backup_all', 'schedule')" x-text="t('nextRun') + ': ' + nextRun('auto_backup_all', 'schedule')"></span>
-              </div>
+            </div>
+            <div class="ios-row" x-show="form.schedule_enabled && ['daily', 'weekly'].includes(sb.schedule?.kind)">
+              <span class="text-[14.5px] font-semibold" x-text="t('sbAt')"></span>
+              <input type="time" :value="sb.schedule?.time" @change="sbSet('schedule', { time: $event.target.value || '03:00' })" class="glass-input sb-pill" />
+            </div>
+            <div class="ios-row" x-show="form.schedule_enabled && sb.schedule?.kind === 'hours'">
+              <span class="text-[14.5px] font-semibold" x-text="t('sbEvery')"></span>
+              <select :value="sb.schedule?.n" @change="sbSet('schedule', { n: +$event.target.value })" class="glass-input sb-pill">
+                <template x-for="n in [1, 2, 3, 4, 6, 8, 12]" :key="n"><option :value="n" :selected="sb.schedule?.n === n" x-text="n + ' ' + t('hours')"></option></template>
+              </select>
+            </div>
+            <div class="ios-row" x-show="form.schedule_enabled && sb.schedule?.kind === 'custom'">
+              <input type="text" x-model.trim="form.schedule" placeholder="0 3 * * *" autocapitalize="off" spellcheck="false" class="glass-input w-full h-9 px-3 font-mono-code text-[13.5px]" />
+            </div>
+            <div class="ios-row" x-show="form.schedule_enabled">
+              <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.schedule"></span></span>
+              <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('auto_backup_all', 'schedule') || '—'"></span>
             </div>
           </div>
           <div class="ios-foot" x-text="t('cronHint2')"></div>
@@ -170,15 +174,17 @@
               <button type="button" class="ios-switch" :class="form.ha_schedule_enabled ? 'is-on' : ''" @click="form.ha_schedule_enabled = !form.ha_schedule_enabled" role="switch"></button>
             </div>
             <div class="ios-row" x-show="form.ha_schedule_enabled">
-              <select x-model="form.ha_schedule" class="glass-input w-full h-10 pl-3 text-[13.5px] font-semibold">
+              <span class="text-[14.5px] font-semibold" x-text="t('haRepeat')"></span>
+              <select x-model="form.ha_schedule" class="glass-input sb-pill !text-left max-w-[62%] truncate">
                 <option value="30 3 * * 0" x-text="t('haWeekly')"></option>
                 <option value="30 3 1,15 * *" x-text="t('haBiweekly')"></option>
                 <option value="30 3 1 * *" x-text="t('haMonthly')"></option>
                 <template x-if="!['30 3 * * 0', '30 3 1,15 * *', '30 3 1 * *'].includes(form.ha_schedule)"><option :value="form.ha_schedule" x-text="form.ha_schedule"></option></template>
               </select>
             </div>
-            <div class="ios-row text-[12px]" x-show="form.ha_schedule_enabled && nextRun('auto_backup_ha', 'ha_schedule')">
-              <span class="text-muted" x-text="t('nextRun')"></span><span class="text-sky-400 font-semibold" x-text="nextRun('auto_backup_ha', 'ha_schedule')"></span>
+            <div class="ios-row" x-show="form.ha_schedule_enabled">
+              <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.ha_schedule"></span></span>
+              <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('auto_backup_ha', 'ha_schedule') || '—'"></span>
             </div>
             <div class="ios-row">
               <span class="text-[14px] font-semibold" x-text="t('haClean')"></span>
@@ -273,33 +279,37 @@
               <span class="text-[14.5px] font-semibold" x-text="t('vScheduled')"></span>
               <button type="button" class="ios-switch" :class="form.verify_enabled ? 'is-on' : ''" @click="form.verify_enabled = !form.verify_enabled" role="switch"></button>
             </div>
-            <div class="ios-row !block space-y-3" x-show="form.verify_enabled">
-              <div class="segmented !text-[12.5px]">
+            <!-- schedule builder (verify_schedule): one row per setting, all hidden while the switch is off -->
+            <div class="ios-row sb-row" x-show="form.verify_enabled">
+              <div class="segmented sb-seg w-full">
                 <template x-for="k in ['daily', 'weekly', 'hours', 'custom']" :key="k">
                   <button type="button" @click="sbSet('verify_schedule', { kind: k })" :class="sb.verify_schedule?.kind === k ? 'is-active' : ''"><span x-text="t('sb_' + k)"></span></button>
                 </template>
               </div>
-              <div x-show="sb.verify_schedule?.kind === 'weekly'" class="flex justify-between gap-1">
+            </div>
+            <div class="ios-row sb-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'weekly'">
+              <div class="flex justify-between w-full">
                 <template x-for="d in [1, 2, 3, 4, 5, 6, 0]" :key="d">
-                  <button type="button" @click="sbDay('verify_schedule', d)" class="w-10 h-10 rounded-full text-[12.5px] font-bold border transition"
-                          :class="sb.verify_schedule?.days.includes(d) ? 'bg-sky-500 border-sky-500 text-white' : 'border-[var(--glass-border)] text-muted'" x-text="t('dowS_' + d)"></button>
+                  <button type="button" @click="sbDay('verify_schedule', d)" class="sb-day" :class="sb.verify_schedule?.days.includes(d) ? 'is-on' : ''" x-text="t('dowS_' + d)"></button>
                 </template>
               </div>
-              <div x-show="['daily', 'weekly'].includes(sb.verify_schedule?.kind)" class="flex items-center justify-between">
-                <span class="text-[14px] font-semibold" x-text="t('sbAt')"></span>
-                <input type="time" :value="sb.verify_schedule?.time" @change="sbSet('verify_schedule', { time: $event.target.value || '03:00' })" class="glass-input h-10 px-3 text-[14px] font-bold" />
-              </div>
-              <div x-show="sb.verify_schedule?.kind === 'hours'" class="flex items-center justify-between">
-                <span class="text-[14px] font-semibold" x-text="t('sbEvery')"></span>
-                <select :value="sb.verify_schedule?.n" @change="sbSet('verify_schedule', { n: +$event.target.value })" class="glass-input h-10 pl-3 text-[14px] font-bold">
-                  <template x-for="n in [1, 2, 3, 4, 6, 8, 12]" :key="n"><option :value="n" :selected="sb.verify_schedule?.n === n" x-text="n + ' ' + t('hours')"></option></template>
-                </select>
-              </div>
-              <input x-show="sb.verify_schedule?.kind === 'custom'" type="text" x-model.trim="form.verify_schedule" placeholder="0 3 * * *" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" />
-              <div class="flex items-center justify-between text-[12px]">
-                <span class="text-muted font-mono-code" x-text="form.verify_schedule"></span>
-                <span class="text-sky-400 font-semibold" x-show="nextRun('verify', 'verify_schedule')" x-text="t('nextRun') + ': ' + nextRun('verify', 'verify_schedule')"></span>
-              </div>
+            </div>
+            <div class="ios-row" x-show="form.verify_enabled && ['daily', 'weekly'].includes(sb.verify_schedule?.kind)">
+              <span class="text-[14.5px] font-semibold" x-text="t('sbAt')"></span>
+              <input type="time" :value="sb.verify_schedule?.time" @change="sbSet('verify_schedule', { time: $event.target.value || '03:00' })" class="glass-input sb-pill" />
+            </div>
+            <div class="ios-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'hours'">
+              <span class="text-[14.5px] font-semibold" x-text="t('sbEvery')"></span>
+              <select :value="sb.verify_schedule?.n" @change="sbSet('verify_schedule', { n: +$event.target.value })" class="glass-input sb-pill">
+                <template x-for="n in [1, 2, 3, 4, 6, 8, 12]" :key="n"><option :value="n" :selected="sb.verify_schedule?.n === n" x-text="n + ' ' + t('hours')"></option></template>
+              </select>
+            </div>
+            <div class="ios-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'custom'">
+              <input type="text" x-model.trim="form.verify_schedule" placeholder="0 3 * * *" autocapitalize="off" spellcheck="false" class="glass-input w-full h-9 px-3 font-mono-code text-[13.5px]" />
+            </div>
+            <div class="ios-row" x-show="form.verify_enabled">
+              <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.verify_schedule"></span></span>
+              <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('verify', 'verify_schedule') || '—'"></span>
             </div>
           </div>
         </div>
@@ -335,7 +345,7 @@
             <button type="button" class="ios-row text-sky-400 font-bold text-[14px] justify-center gap-2" :disabled="ct.busy || !form.rclone_remote" @click="testCloud(1)">
               <svg class="w-4 h-4" :class="ct.busy === 1 ? 'spin' : ''"><use :href="ct.busy === 1 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
             </button>
-            <div class="ios-row !block" x-show="ct[1]">
+            <div class="ios-row flex-col !items-stretch" x-show="ct[1]">
               <div class="flex items-center gap-2 text-[13px] font-semibold" :class="ct[1]?.ok ? 'text-emerald-400' : 'text-rose-400'">
                 <svg class="w-4 h-4 shrink-0"><use :href="ct[1]?.ok ? '#i-check-circle' : '#i-warn'"/></svg>
                 <span class="min-w-0 break-words" x-text="ct[1]?.ok ? t('cloudOk') + ' · ' + ct[1].ms + ' ms' : ct[1]?.error"></span>
@@ -358,7 +368,7 @@
             <button type="button" class="ios-row text-sky-400 font-bold text-[14px] justify-center gap-2" :disabled="ct.busy || !form.rclone_remote_2" @click="testCloud(2)">
               <svg class="w-4 h-4" :class="ct.busy === 2 ? 'spin' : ''"><use :href="ct.busy === 2 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
             </button>
-            <div class="ios-row !block" x-show="ct[2]">
+            <div class="ios-row flex-col !items-stretch" x-show="ct[2]">
               <div class="flex items-center gap-2 text-[13px] font-semibold" :class="ct[2]?.ok ? 'text-emerald-400' : 'text-rose-400'">
                 <svg class="w-4 h-4 shrink-0"><use :href="ct[2]?.ok ? '#i-check-circle' : '#i-warn'"/></svg>
                 <span class="min-w-0 break-words" x-text="ct[2]?.ok ? t('cloudOk') + ' · ' + ct[2].ms + ' ms' : ct[2]?.error"></span>

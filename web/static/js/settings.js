@@ -30,6 +30,7 @@ const HIST_KINDS = { backup: ['i-archive', 'from-sky-400 to-blue-600'], restore:
 window.settingsPage = function () {
   return Object.assign(CBM_BASE(), {
     page: 'home',
+    pageAt: 0,
     homeScroll: 0,
     saving: false,
     showPw: false,
@@ -69,13 +70,21 @@ window.settingsPage = function () {
       this.embedInit();
       this.fromHash();
       window.addEventListener('hashchange', () => this.fromHash());
+      // A tap that opens a page must not also press what the new page shows under the finger
+      // (iOS Safari can deliver it to the new page, e.g. "Daily / weekly / monthly" turned on by
+      // itself when opening Policy): clicks right after a page change are dropped.
+      document.addEventListener('click', (e) => {
+        if (Date.now() - this.pageAt < 450) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
       window.addEventListener('beforeunload', (e) => { if (this.allChanged().length) { e.preventDefault(); e.returnValue = ''; } });
       this.load();
       if (!this.upd.busy) this.checkUpdate(false);   // cached on the server (6 h): shows "new version" on the About row
     },
     fromHash() {
       const p = location.hash.replace('#', '');
-      this.page = PAGES.includes(p) ? p : 'home';
+      const next = PAGES.includes(p) ? p : 'home';
+      if (next !== this.page) this.pageAt = Date.now();
+      this.page = next;
       if (this.page === 'cloud' && !this.rclone.path) this.rclone.path = '';
       if (this.page === 'about' && !this.upd.data && !this.upd.busy) this.checkUpdate(false);
       if (this.page === 'history') this.loadHistory();

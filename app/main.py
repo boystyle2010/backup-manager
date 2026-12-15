@@ -670,26 +670,23 @@ def retention_keep(app_name: str, versions: list, settings: dict, cloud: bool = 
                     monthly=int(settings.get("gfs_monthly", 6)))
 
 def apply_retention(app_name: str, settings: dict | None = None):
+    """The rule counts snapshots across SSD and Cloud together: "keep 3" means 3 versions in all.
+    Before, SSD and Cloud each kept their own 3 newest; a version only on one side (an upload
+    that failed, an SSD copy removed after an error) then left 4 or more versions in the list."""
     if not is_safe_name(app_name):
         return
     settings = settings or load_settings()
 
-    # 1. SSD
     app_dir = APPS_BACKUP_DIR / app_name
-    if app_dir.exists():
-        versions = [d.name for d in app_dir.iterdir() if d.is_dir() and is_safe_name(d.name)]
-        keep = retention_keep(app_name, versions, settings)
-        for v in versions:
-            if v not in keep:
-                shutil.rmtree(app_dir / v, ignore_errors=True)
+    ssd_vers = [d.name for d in app_dir.iterdir() if d.is_dir() and is_safe_name(d.name)] if app_dir.exists() else []
 
-    # 2. Cloud (chính + phụ), mỗi remote áp dụng quy tắc Cloud
     cache = load_cloud_cache()
     remotes = cloud_remotes(settings) if get_rclone_remotes() else []
     primary = remotes[0] if remotes else ""
     cached_vers = [k.split("/", 1)[1] for k in cache if k.startswith(f"{app_name}/")]
+    cloud_vers: dict = {}   # remote -> versions on it (None when it could not be listed)
     for remote in remotes:
-        vers = []
+        vers = None
         try:
             res = subprocess.run(
                 ["rclone", "lsf", f"{remote}/apps/{app_name}", "--dirs-only", "--contimeout", "15s", "--timeout", "30s"],
@@ -700,15 +697,32 @@ def apply_retention(app_name: str, settings: dict | None = None):
         except Exception:
             pass
         if remote == primary:
-            vers = sorted(set(vers) | set(cached_vers))
-        keep = retention_keep(app_name, vers, settings, cloud=True)
+            vers = sorted(set(vers or []) | set(cached_vers))
+        cloud_vers[remote] = vers
+
+    # One rule over every known version (SSD + primary Cloud), applied to both sides.
+    known = sorted(set(ssd_vers) | set(cloud_vers.get(primary) or cached_vers))
+    keep_all = retention_keep(app_name, known, settings)
+
+    # 1. SSD
+    for v in ssd_vers:
+        if v not in keep_all:
+            shutil.rmtree(app_dir / v, ignore_errors=True)
+
+    # 2. Cloud (primary + mirror): "Versions kept on Cloud" > 0 is its own count, else the shared rule
+    crc = int(settings.get("cloud_retention_count") or 0)
+    per_app = int(app_config(app_name).get("retention_count") or 0)
+    for remote, vers in cloud_vers.items():
+        if vers is None:
+            continue   # not listed (network): delete nothing rather than guess
+        keep = retention_keep(app_name, vers, settings, cloud=True) if (crc > 0 and per_app <= 0) else keep_all
         for v in vers:
             if v not in keep:
                 if remote == primary:
                     cache.pop(f"{app_name}/{v}", None)
                 _purge_cloud_dir_sync(f"{remote}/apps/{app_name}/{v}")
     if not remotes and cached_vers:
-        keep = retention_keep(app_name, cached_vers, settings, cloud=True)
+        keep = retention_keep(app_name, cached_vers, settings, cloud=True) if (crc > 0 and per_app <= 0) else keep_all
         for v in cached_vers:
             if v not in keep:
                 cache.pop(f"{app_name}/{v}", None)
