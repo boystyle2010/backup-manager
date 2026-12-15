@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.9
+_Released: 2026-12-14_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.8` ➡️ **`v1.1.9`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.9` (`sha256:0c63c38544327a59fee453c82c7c117cf72aea17083071716282bfce15960991`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Policy: Store backups back at the top, in the order SSD only, Cloud only, SSD + Cloud
+- Store backups is the first section of Policy again
+- Options ordered SSD only, Cloud only, SSD + Cloud
+
+---
+
 ## 1.1.8
 _Released: 2026-12-14_
 
@@ -82,22 +103,3 @@ _Released: 2026-12-13_
 
 ### 🚀 What's Changed
 - **Update:** chore(release): v1.1.5 (2026-12-13) [skip ci]
-
----
-
-## 1.1.4
-_Released: 2026-12-13_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.3` ➡️ **`v1.1.4`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.4` (`sha256:0f4323e57f4598ea1340f6cb7155354fc88b48780ffa8a949e669db7cb53566e`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Maintenance:** Multi-arch GHCR release sync and cleaned changelog layout.
