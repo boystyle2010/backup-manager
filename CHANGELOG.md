@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.7
+_Released: 2026-12-14_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.6` ➡️ **`v1.1.7`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.7` (`sha256:0cec6c839afa7190260ddfe26f0dd1917318fe47d779d58b6cd40ea7b53d16f4`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Retention counts SSD + Cloud together; even schedule rows; Policy order
+- Retention: one rule over every version (SSD + Cloud), applied to both sides; before, each side kept its own N newest and a version present on one side only left N+1 or more versions
+- Schedule / Verification builders: one even row per setting, hidden while the switch is off (a !block class kept them visible), smaller weekday buttons, Next run row with the cron expression
+- Home Assistant schedule rows in the same style, shorter labels
+- Policy: Store backups moved to the end
+- Settings: a tap that opens a page no longer also presses the control under the finger on the new page
+
+---
+
 ## 1.1.6
 _Released: 2026-12-14_
 
@@ -77,22 +101,3 @@ _Released: 2026-12-13_
 - Splash: spinning gradient ring, orbiting dots, glowing halo, breathing icon, shimmering title and
 - Corner style Rounded now changes Settings too: rounder cards, round icons and pickers;
 - Appearance: a pop-up says what changed (Corner style: Rounded · saved on this device)
-
----
-
-## 1.1.2
-_Released: 2026-12-13_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.1` ➡️ **`v1.1.2`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.2` (`sha256:629e254c1f57ce8cf728197176cfff5daae9bb0ad9b66c6e606a6253c35d746e`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Maintenance:** Multi-arch GHCR release sync and cleaned changelog layout.
