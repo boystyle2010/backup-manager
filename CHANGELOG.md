@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.8
+_Released: 2026-12-14_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.7` ➡️ **`v1.1.8`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.8` (`sha256:1467a5450ae7df1269ef26cb61fe8dbe6b9896ab429444f01283becb26f874ef`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Release 1.1.8: retention over SSD + Cloud, even schedule rows, Policy order
+- Retention: one rule over every version on SSD and Cloud, so a limit of 3 keeps 3 versions in all
+- Schedule / Verification: even rows, hidden while switched off; Store backups moved to the end of Policy; no change made by the tap that opens a page
+- CI: the hand-edited CHANGELOG check compares with main before the push, not HEAD~1 (a merge made it skip the 1.1.7 block, and the next push re-released 1.1.7)
+
+---
+
 ## 1.1.7
 _Released: 2026-12-14_
 
@@ -79,25 +101,3 @@ _Released: 2026-12-13_
 
 ### 🚀 What's Changed
 - **Maintenance:** Multi-arch GHCR release sync and cleaned changelog layout.
-
----
-
-## 1.1.3
-_Released: 2026-12-13_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.2` ➡️ **`v1.1.3`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.3` (`sha256:1791efeac8fd9d961e8367ee24ccc29a43dc7221c4bee651fa820f7b29fcc048`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** Animated splash until the app is loaded, clearer corner styles, pop-up for appearance changes
-- Splash: spinning gradient ring, orbiting dots, glowing halo, breathing icon, shimmering title and
-- Corner style Rounded now changes Settings too: rounder cards, round icons and pickers;
-- Appearance: a pop-up says what changed (Corner style: Rounded · saved on this device)
