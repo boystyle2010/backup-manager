@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.6
+_Released: 2026-12-14_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.5` ➡️ **`v1.1.6`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.6` (`sha256:23c0eb98321c965fe8d6784f41295242f3fc053f63dc6520716c2e096c9d7335`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Python Package (`fastapi`):** Updated from `0.168.0` ➡️ **`0.168.1`**
+- **Python Package (`uvicorn`):** Updated from `0.56.0` ➡️ **`0.57.0`**
+
+---
+
 ## 1.1.5
 _Released: 2026-12-13_
 
@@ -76,24 +96,3 @@ _Released: 2026-12-13_
 
 ### 🚀 What's Changed
 - **Maintenance:** Multi-arch GHCR release sync and cleaned changelog layout.
-
----
-
-## 1.1.1
-_Released: 2026-12-13_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.0` ➡️ **`v1.1.1`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.0` • `Uvicorn 0.56.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.1` (`sha256:aa9ad7e126472e7e8be7ee5fca10453fb4d10de9e4492912652ff9a39c3e1d70`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** Fix start-up when an old compose file mounts a folder on /app
-- The app code now lives in /opt/backup-manager inside the image. Old installs that still mount
-- README: the old /app mount can be removed
