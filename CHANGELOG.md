@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.11
+_Released: 2026-12-14_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v1.1.10` ➡️ **`v1.1.11`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Python Base Image:** `python:3.15-slim`
+- **Rclone Engine:** `v1.76.1`
+- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.11` (`sha256:9eb71c5075fb0475bf24813f0c4026f9e60abf1ca4e29ae59584c3b2144de7ce`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Settings slides in as a sheet; rectangular tab counters; header warning moved
+- Settings opens as a sheet over the main page and slides back out, instead of loading a separate page
+- Apps/Backups tab counters keep their accent colour but are rectangular again
+- The last-run warning icon sits next to the title, so the summary line keeps its full width
+
+---
+
 ## 1.1.10
 _Released: 2026-12-14_
 
@@ -87,23 +109,3 @@ _Released: 2026-12-14_
 - Home Assistant schedule rows in the same style, shorter labels
 - Policy: Store backups moved to the end
 - Settings: a tap that opens a page no longer also presses the control under the finger on the new page
-
----
-
-## 1.1.6
-_Released: 2026-12-14_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.5` ➡️ **`v1.1.6`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.6` (`sha256:23c0eb98321c965fe8d6784f41295242f3fc053f63dc6520716c2e096c9d7335`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Python Package (`fastapi`):** Updated from `0.168.0` ➡️ **`0.168.1`**
-- **Python Package (`uvicorn`):** Updated from `0.56.0` ➡️ **`0.57.0`**
