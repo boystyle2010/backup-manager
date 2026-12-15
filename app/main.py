@@ -1076,11 +1076,22 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                 cache = load_cloud_cache()
                 cache[f"{app_name}/{ver_id}"] = manifest
                 save_cloud_cache(cache)
+                # Re-upload the manifest marked synced_cloud=True. The archive is already in the cloud:
+                # a slow cloud (e.g. Google Drive rate limits) here must never fail the backup or
+                # delete the local copy, so this step is best effort with its own retries.
                 for remote in cloud_remotes(settings):
-                    subprocess.run(
-                        ["rclone", "copyto", str(target_dir / "manifest.json"), f"{remote}/apps/{app_name}/{ver_id}/manifest.json"],
-                        capture_output=True, timeout=30
-                    )
+                    try:
+                        r = subprocess.run(
+                            ["rclone", "copyto", str(target_dir / "manifest.json"),
+                             f"{remote}/apps/{app_name}/{ver_id}/manifest.json",
+                             "--contimeout", "15s", "--timeout", "60s", "--retries", "3",
+                             "--low-level-retries", "5", *rclone_extra(settings)],
+                            capture_output=True, text=True, timeout=180
+                        )
+                        if r.returncode != 0:
+                            print(f"[backup] manifest upload for {app_name}/{ver_id} to {remote} failed: {(r.stderr or '').strip()[:300]}")
+                    except subprocess.TimeoutExpired:
+                        print(f"[backup] manifest upload for {app_name}/{ver_id} to {remote} timed out (archive is uploaded)")
 
             if ok and settings.get("backup_mode") == "cloud":
                 shutil.rmtree(target_dir, ignore_errors=True)
