@@ -1,5 +1,5 @@
-fastapi==0.168.0
-uvicorn==0.56.0
+fastapi==0.168.1
+uvicorn==0.57.0
 docker==7.2.0
 apscheduler==3.11.3
 cryptography==51.0.1
