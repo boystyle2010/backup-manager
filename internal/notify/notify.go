@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -74,8 +76,8 @@ func ShouldSend(s settings.S, level string) bool {
 
 var client = &http.Client{Timeout: 10 * time.Second}
 
-func post(url string, body []byte, headers map[string]string) error {
-	req, err := http.NewRequestWithContext(context.Background(), "POST", url, bytes.NewReader(body))
+func post(target string, body []byte, headers map[string]string) error {
+	req, err := http.NewRequestWithContext(context.Background(), "POST", target, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -85,6 +87,10 @@ func post(url string, body []byte, headers map[string]string) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) { // the URL itself can be the secret (Discord / webhook URLs, user:pass@)
+			return ue.Err
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -162,8 +168,10 @@ func Send(s settings.S, title, message, level, event string, extra map[string]an
 			continue
 		}
 		msg := err.Error()
-		if tok := s.Str("notify_telegram_token"); tok != "" { // never echo a secret (the token is in the URL)
-			msg = strings.ReplaceAll(msg, tok, "***")
+		for _, k := range settings.NotifySecrets { // never echo a secret
+			if v := s.Str(k); v != "" {
+				msg = strings.ReplaceAll(msg, v, "***")
+			}
 		}
 		results[ch] = cutRunes(msg, 200)
 		log.Printf("[notify] %s failed: %s", ch, cutRunes(msg, 200))

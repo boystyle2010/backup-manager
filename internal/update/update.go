@@ -22,9 +22,10 @@ type Checker struct {
 	Enabled bool
 	URL     string // API URL (tests point it elsewhere)
 
-	mu   sync.Mutex
-	at   time.Time
-	data map[string]any
+	mu    sync.Mutex
+	at    time.Time
+	tried time.Time // last failed fetch: GitHub is not asked again for a minute
+	data  map[string]any
 }
 
 func New(current string, enabled bool) *Checker {
@@ -104,16 +105,17 @@ func (c *Checker) Check(force bool) (map[string]any, error) {
 	if force {
 		ttl = time.Minute
 	}
-	if c.data == nil || time.Since(c.at) >= ttl {
+	if (c.data == nil || time.Since(c.at) >= ttl) && time.Since(c.tried) >= time.Minute {
 		d, err := c.fetch()
 		if err != nil {
 			log.Printf("[update] check failed: %v", err)
-			if c.data == nil {
-				return nil, ErrFailed
-			}
+			c.tried = time.Now()
 		} else {
 			c.data, c.at = d, time.Now()
 		}
+	}
+	if c.data == nil {
+		return nil, ErrFailed
 	}
 	for k, v := range c.data {
 		out[k] = v

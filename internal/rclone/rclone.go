@@ -35,6 +35,19 @@ func (t *tailBuf) String() string {
 	return string(t.b)
 }
 
+// childEnv is the server's environment without the account credentials: child processes (rclone and
+// the ssh it may run for sftp) never need them.
+func childEnv() []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "ADMIN_PASS=") || strings.HasPrefix(kv, "ADMIN_USER=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 // Result of a command. Code is -1 when it could not start.
 type Result struct {
 	Code           int
@@ -46,7 +59,7 @@ func Run(ctx context.Context, timeout time.Duration, env []string, name string, 
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, name, args...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(childEnv(), env...)
 	out, errb := &tailBuf{max: 1 << 20}, &tailBuf{max: 1 << 20}
 	cmd.Stdout, cmd.Stderr = out, errb
 	cmd.WaitDelay = 3 * time.Second
