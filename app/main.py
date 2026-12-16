@@ -6,6 +6,7 @@ import time
 import shutil
 import asyncio
 import tarfile
+import tempfile
 import threading
 import subprocess
 import urllib.parse
@@ -219,6 +220,10 @@ def cloud_remotes(settings: dict) -> list:
             out.append(r)
     return out
 
+# Temporary files of restore / verify (decrypted or decompressed data): never part of a Cloud upload
+TEMP_EXCLUDES = ["--exclude", "decrypted_temp.*", "--exclude", "decompressed_temp.tar",
+                 "--exclude", ".verify_dec*", "--exclude", "extract_tmp/**", "--exclude", "*.tmp"]
+
 def rclone_extra(settings: dict) -> list:
     bw = (settings.get("rclone_bwlimit") or "").strip()
     # một tham số "--bwlimit=..." duy nhất: giá trị đã kiểm tra bằng regex, không thể chèn thêm cờ
@@ -246,6 +251,17 @@ class TaskCancelledError(Exception):
 class AppSkippedOversizeError(Exception):
     """Ngoại lệ riêng khi Container phình quá lớn hoặc làm đầy SSD"""
     pass
+
+TASK_START_LOCK = threading.Lock()
+
+def claim_task(task_type: str, title: str, detail: str = "", progress: int = 5) -> bool:
+    """Marks a new task as running unless one is already active (atomic check + set)."""
+    with TASK_START_LOCK:
+        if TASK_STATE.get("active"):
+            return False
+        CANCEL_EVENT.clear()
+        update_task(True, task_type, title, detail, progress, "running")
+        return True
 
 def update_task(active: bool, task_type="", title="", detail="", progress=0, status="running"):
     TASK_STATE.update({
@@ -318,9 +334,18 @@ def run_cancellable_cmd(cmd: list, timeout: int = 900, extra_env: dict = None):
     if extra_env:
         env.update(extra_env)
 
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    # Output goes to temp files, not pipes: a pipe nobody reads fills at ~64 KB and blocks the child.
+    out_f = tempfile.TemporaryFile()
+    err_f = tempfile.TemporaryFile()
+    proc = subprocess.Popen(cmd, stdout=out_f, stderr=err_f, env=env)
     with PROC_LOCK:
         ACTIVE_PROC = proc
+
+    def _read(f, limit=1024 * 1024):
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - limit))   # keep the tail: the error is at the end
+        return f.read().decode("utf-8", errors="replace")
 
     start_t = time.time()
     try:
@@ -334,13 +359,15 @@ def run_cancellable_cmd(cmd: list, timeout: int = 900, extra_env: dict = None):
                 raise TaskCancelledError("Đã hủy tiến trình theo yêu cầu người dùng")
             if time.time() - start_t > timeout:
                 proc.kill()
+                proc.wait()
                 raise Exception("Quá thời gian thực thi (Timeout)")
             time.sleep(0.25)
-        stdout, stderr = proc.communicate()
-        return proc.returncode, stdout, stderr
+        return proc.returncode, _read(out_f), _read(err_f)
     finally:
         with PROC_LOCK:
             ACTIVE_PROC = None
+        out_f.close()
+        err_f.close()
 
 def load_settings():
     if SETTINGS_FILE.exists():
@@ -793,6 +820,7 @@ def sync_to_cloud(app_name: str = "ALL", version_id: str = None, update_progress
                 "--contimeout", "15s",
                 "--timeout", "60s",
                 "--exclude", "cloud_index_cache.json",
+                *TEMP_EXCLUDES,
                 *rclone_extra(settings),
             ]
             return run_cancellable_cmd(cmd, timeout=3600)
@@ -1072,11 +1100,13 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
                 "-in", str(archive_path), "-out", str(enc_path),
                 "-pass", "env:CBM_ENC_PASS"
             ]
-            rc, _, _ = run_cancellable_cmd(cmd, timeout=300, extra_env={"CBM_ENC_PASS": pwd})
-            if rc == 0 and enc_path.exists():
-                archive_path.unlink()
-                final_file = enc_path
-                encrypted = True
+            rc, _, err = run_cancellable_cmd(cmd, timeout=3600, extra_env={"CBM_ENC_PASS": pwd})
+            if rc != 0 or not enc_path.exists():
+                # Never fall back to an unencrypted archive when encryption is on (it would go to the Cloud)
+                raise Exception(f"Mã hóa thất bại, đã hủy bản sao lưu: {(err or '').strip()[-200:]}")
+            archive_path.unlink()
+            final_file = enc_path
+            encrypted = True
 
         checksum = sha256sum(final_file)
         raw_mb = final_file.stat().st_size / (1024 * 1024)
@@ -1220,6 +1250,18 @@ def open_archive_for_read(archive: Path, workdir: Path):
             raise HTTPException(status_code=400, detail=f"Giải nén zstd thất bại: {err.strip()[:200]}")
         return tarfile.open(tmp_tar, "r:"), lambda: tmp_tar.unlink(missing_ok=True)
     return tarfile.open(archive, "r:gz"), lambda: None
+
+def restore_tar_filter(member, dest_path):
+    """tarfile's "data" filter, except that symlinks may point anywhere (absolute or outside).
+
+    Apps keep links like config/tz -> /usr/share/zoneinfo/... that only make sense inside their own
+    container; the "data" filter refused them, so such backups could not be restored. Keeping a link is
+    safe: the link's own path is still checked, and every later member's path is resolved with realpath()
+    by the filter, so nothing can be written THROUGH a link to a place outside the extract folder."""
+    if member.issym():
+        checked = tarfile.data_filter(member.replace(linkname="placeholder", deep=False), dest_path)
+        return checked.replace(linkname=member.linkname, deep=False) if checked is not None else None
+    return tarfile.data_filter(member, dest_path)
 
 def run_app_hook(container, cmd: str, label: str):
     """Runs a user command inside the app's own container (sh -c), max 15 min, fails the backup on exit != 0."""
@@ -1417,9 +1459,9 @@ class UnverifiedBackupError(Exception):
 
 def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recreate_container: bool = False,
                        allow_unverified: bool = False) -> dict:
-    CANCEL_EVENT.clear()
     validate_safe_segment(app_name)
     validate_safe_segment(version_id)
+    restore_state: dict = {}
     try:
         ver_dir = APPS_BACKUP_DIR / app_name / version_id
         settings = load_settings()
@@ -1494,6 +1536,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             if rc != 0:
                 raise HTTPException(status_code=400, detail="Giải mã thất bại: Sai mật khẩu!")
             tar_to_extract = dec_path
+            restore_state["plain"] = dec_path
 
         update_task(True, "restore", f"Đang bung dữ liệu [{app_name}]...", "Tạm dừng container và khôi phục AppData", 80, "running")
         client = get_docker_client()
@@ -1502,6 +1545,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             existing_container = client.containers.get(app_name)
             if existing_container.status == "running":
                 existing_container.stop(timeout=15)
+                restore_state["stopped"] = existing_container
         except docker.errors.NotFound:
             pass
 
@@ -1513,7 +1557,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         try:
             tar, cleanup = open_archive_for_read(tar_to_extract, ver_dir)
             with tar:
-                tar.extractall(path=temp_extract, filter="data")
+                tar.extractall(path=temp_extract, filter=restore_tar_filter)
 
             for m_info in manifest.get("mounts_map", []):
                 if not should_backup_mount(m_info.get("source", ""), app_name):
@@ -1544,11 +1588,13 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         src_label = "Cloud" if source == "cloud" else "SSD"
         if existing_container and not recreate_container:
             existing_container.start()
+            restore_state.pop("stopped", None)
             msg = f"Đã phục hồi [{app_name}] từ {src_label} (bản {version_id}) thành công!"
             update_task(False, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
             return {"status": "success", "message": msg}
 
         if existing_container:
+            restore_state.pop("stopped", None)
             existing_container.remove(force=True)
 
         recreate_container_from_spec(client, app_name, spec)
@@ -1568,6 +1614,24 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
     except Exception as e:
         update_task(False, "restore", "Lỗi khôi phục", str(e), 100, "error")
         raise HTTPException(status_code=400, detail=f"Lỗi khi khôi phục {app_name}: {str(e)}")
+    finally:
+        _restore_cleanup(app_name, restore_state)
+
+def _restore_cleanup(app_name: str, state: dict):
+    """After a restore (also a failed one): no decrypted copy left on disk, and an app we stopped runs again."""
+    plain = state.get("plain")
+    if plain is not None:
+        try:
+            plain.unlink(missing_ok=True)
+        except OSError as e:
+            print(f"[restore] could not remove {plain}: {e}")
+    stopped = state.get("stopped")
+    if stopped is not None:
+        try:
+            stopped.start()
+            print(f"[restore] restarted {app_name} after a failed restore")
+        except Exception as e:
+            print(f"[restore] could not restart {app_name}: {e}")
 
 def restore_job(app_name: str, version_id: str, source: str, recreate: bool, allow_unverified: bool):
     started = time.time()
@@ -1762,22 +1826,16 @@ scheduler = BackgroundScheduler()
 scheduler.start()
 
 def scheduled_backup_all():
-    if TASK_STATE.get("active"):
-        return
-    CANCEL_EVENT.clear()
-    run_backup_task("AUTO", is_scheduled=True)
+    if claim_task("backup", "Đang chuẩn bị..."):
+        run_backup_task("AUTO", is_scheduled=True)
 
 def scheduled_backup_ha():
-    if TASK_STATE.get("active"):
-        return
-    CANCEL_EVENT.clear()
-    run_backup_task("homeassistant", is_scheduled=True)
+    if claim_task("backup", "Đang chuẩn bị..."):
+        run_backup_task("homeassistant", is_scheduled=True)
 
 def scheduled_verify():
-    if TASK_STATE.get("active"):
-        return
-    CANCEL_EVENT.clear()
-    verify_backups("schedule")
+    if claim_task("verify", "Đang kiểm tra bản sao lưu...", "Đang chuẩn bị...", 2):
+        verify_backups("schedule")
 
 def reload_scheduler():
     scheduler.remove_all_jobs()
@@ -2299,14 +2357,12 @@ class BatchBackupRequest(BaseModel):
 
 @app.post("/api/backup-batch")
 def api_backup_batch(req: BatchBackupRequest):
-    if TASK_STATE.get("active"):
-        raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
     if not req.app_names or len(req.app_names) > 500:
         raise HTTPException(status_code=400, detail="Chưa chọn ứng dụng nào!")
     for name in req.app_names:
         validate_safe_segment(name)
-    CANCEL_EVENT.clear()
-    update_task(True, "backup", f"Khởi tạo sao lưu ({len(req.app_names)} ứng dụng)...", ", ".join(req.app_names), 5, "running")
+    if not claim_task("backup", f"Khởi tạo sao lưu ({len(req.app_names)} ứng dụng)...", ", ".join(req.app_names)[:500]):
+        raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
     t = threading.Thread(target=run_backup_task, args=(req.app_names,), daemon=True)
     t.start()
     return {"status": "started"}
@@ -2314,10 +2370,8 @@ def api_backup_batch(req: BatchBackupRequest):
 @app.post("/api/backup/{app_name}")
 def api_backup_app(app_name: str):
     validate_safe_segment(app_name)
-    if TASK_STATE.get("active"):
+    if not claim_task("backup", f"Khởi tạo sao lưu ({app_name})...", "Đang chuẩn bị..."):
         raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
-    CANCEL_EVENT.clear()
-    update_task(True, "backup", f"Khởi tạo sao lưu ({app_name})...", "Đang chuẩn bị...", 5, "running")
     t = threading.Thread(target=run_backup_task, args=(app_name,), daemon=True)
     t.start()
     return {"status": "started"}
@@ -2335,10 +2389,8 @@ def api_restore(req: RestoreRequest):
     validate_safe_segment(req.version_id)
     if req.source not in ("ssd", "cloud"):
         raise HTTPException(status_code=400, detail="Nguồn khôi phục không hợp lệ")
-    if TASK_STATE.get("active"):
+    if not claim_task("restore", f"Đang bung dữ liệu [{req.app_name}]...", "Đang chuẩn bị...", 10):
         raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
-    CANCEL_EVENT.clear()
-    update_task(True, "restore", f"Đang bung dữ liệu [{req.app_name}]...", "Đang chuẩn bị...", 10, "running")
     t = threading.Thread(
         target=restore_job,
         args=(req.app_name, req.version_id, req.source, req.recreate_container, req.allow_unverified),
@@ -2448,10 +2500,8 @@ class CloudActionRequest(BaseModel):
 @app.post("/api/cloud/sync-up")
 def api_cloud_sync_up(req: CloudActionRequest = CloudActionRequest()):
     validate_safe_segment(req.app_name)
-    if TASK_STATE.get("active"):
+    if not claim_task("cloud_sync", f"Đang kết nối Đám mây ({req.app_name})...", "Chuẩn bị đẩy dữ liệu...", 10):
         raise HTTPException(status_code=400, detail="Hệ thống đang bận!")
-    CANCEL_EVENT.clear()
-    update_task(True, "cloud_sync", f"Đang kết nối Đám mây ({req.app_name})...", "Chuẩn bị đẩy dữ liệu...", 10, "running")
     t = threading.Thread(target=cloud_sync_job, args=(req.app_name,), daemon=True)
     t.start()
     return {"status": "started"}
@@ -2459,14 +2509,12 @@ def api_cloud_sync_up(req: CloudActionRequest = CloudActionRequest()):
 @app.post("/api/cloud/pull-catalog")
 def api_cloud_pull(req: CloudActionRequest = CloudActionRequest()):
     validate_safe_segment(req.app_name)
-    if TASK_STATE.get("active"):
-        raise HTTPException(status_code=400, detail="Hệ thống đang bận!")
     settings = load_settings()
     remote = settings.get("rclone_remote", "").strip()
     if not remote or not get_rclone_remotes():
         raise HTTPException(status_code=400, detail="Chưa cấu hình kết nối Cloud (rclone.conf)")
-    CANCEL_EVENT.clear()
-    update_task(True, "cloud_pull", f"Khởi tạo tải từ Cloud ({req.app_name})...", "Đang kết nối...", 10, "running")
+    if not claim_task("cloud_pull", f"Khởi tạo tải từ Cloud ({req.app_name})...", "Đang kết nối...", 10):
+        raise HTTPException(status_code=400, detail="Hệ thống đang bận!")
     t = threading.Thread(target=cloud_pull_job, args=(req.app_name,), daemon=True)
     t.start()
     return {"status": "started"}
@@ -2485,10 +2533,8 @@ def api_clear_history():
 
 @app.post("/api/verify/run")
 def api_verify_run():
-    if TASK_STATE.get("active"):
+    if not claim_task("verify", "Đang kiểm tra bản sao lưu...", "Đang chuẩn bị...", 2):
         raise HTTPException(status_code=400, detail="Hệ thống đang chạy một tiến trình khác!")
-    CANCEL_EVENT.clear()
-    update_task(True, "verify", "Đang kiểm tra bản sao lưu...", "Đang chuẩn bị...", 2, "running")
     threading.Thread(target=verify_backups, args=("manual",), daemon=True).start()
     return {"status": "started"}
 
