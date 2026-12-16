@@ -34,6 +34,10 @@ class AuthStore:
         self._secret = self._load_secret()
         self._fails: dict[str, list[float]] = {}
         self._global_fails: list[float] = []
+        self.guard_file = data_dir / ".access_guard.json"
+        self._guard = None
+        # on_event(kind, ip, info) is set by the server to write the activity history / send a notification
+        self.on_event = None
         self._trusted = _parse_networks(os.getenv("TRUSTED_PROXIES", ""))
         self.sessions_file = data_dir / ".sessions.json"
         self.totp_file = data_dir / ".totp.json"
@@ -391,38 +395,133 @@ class AuthStore:
                     return t
         return None
 
-    # ---------- rate limit ----------
+    # ---------- access guard (failed sign-ins) ----------
+    # 3 failures (password, 2FA code, Home OS ticket, password confirmations) lock the IP for LOCK_SECONDS.
+    # 3 more failures within 24 h after that lock block the IP for good (until unblocked in Settings -> Security).
+    # An IP that has signed in successfully before ("known") is only ever locked for LOCK_SECONDS, never blocked,
+    # so a typo cannot lock the owner out (also when every client comes through one reverse proxy).
+    # The overall brake (GLOBAL_FAILS from all IPs in 5 min) only applies to unknown IPs for the same reason.
+    # State lives in .access_guard.json so a restart does not reset it.
     def client_ip(self, peer: str, headers) -> str:
         """X-Forwarded-For / CF-Connecting-IP are only trusted when the direct peer is in TRUSTED_PROXIES."""
         if peer and _ip_in(peer, self._trusted):
             fwd = headers.get("cf-connecting-ip") or headers.get("x-real-ip") or headers.get("x-forwarded-for", "").split(",")[0]
             fwd = (fwd or "").strip()
             if fwd:
-                return fwd
+                return fwd[:64]
         return peer or "unknown"
 
-    def is_locked(self, ip: str) -> bool:
+    def _g(self) -> dict:
+        if self._guard is None:
+            try:
+                data = json.loads(self.guard_file.read_text())
+            except Exception:
+                data = {}
+            if not isinstance(data, dict):
+                data = {}
+            self._guard = {k: data.get(k) if isinstance(data.get(k), dict) else {} for k in ("blocked", "known", "strikes")}
+        return self._guard
+
+    def _save_guard(self):
+        _write_private(self.guard_file, json.dumps(self._guard or {}))
+
+    def _event(self, kind: str, ip: str, info: dict):
+        if self.on_event:
+            try:
+                self.on_event(kind, ip, info)
+            except Exception as e:
+                print(f"[auth] event hook failed: {e}")
+
+    def lock_state(self, ip: str) -> str:
+        """"blocked" (for good), "locked" (temporarily) or "" (may try)."""
         now = time.time()
         with self._lock:
+            g = self._g()
+            if ip in g["blocked"]:
+                return "blocked"
+            st = g["strikes"].get(ip)
+            if st and st.get("until", 0) > now:
+                return "locked"
             self._global_fails = [t for t in self._global_fails if now - t < 300]
-            recent = [t for t in self._fails.get(ip, []) if now - t < 300]
-            if recent:
-                self._fails[ip] = recent
-            else:
-                self._fails.pop(ip, None)
+            if ip not in g["known"] and len(self._global_fails) >= GLOBAL_FAILS:
+                return "locked"
+            return ""
+
+    def is_locked(self, ip: str) -> bool:
+        return bool(self.lock_state(ip))
+
+    def record_fail(self, ip: str, what: str = "login"):
+        now = time.time()
+        event = None
+        with self._lock:
+            g = self._g()
+            self._global_fails.append(now)
+            fails = [t for t in self._fails.get(ip, []) if now - t < 900] + [now]
             if len(self._fails) > 5000:  # bounded memory
                 self._fails.clear()
-            return len(recent) >= 10 or len(self._global_fails) >= 100
-
-    def record_fail(self, ip: str):
-        now = time.time()
-        with self._lock:
-            self._fails.setdefault(ip, []).append(now)
-            self._global_fails.append(now)
+            if len(fails) < LOCK_FAILS:
+                self._fails[ip] = fails
+                return
+            self._fails.pop(ip, None)
+            st = g["strikes"].get(ip) or {}
+            count = st.get("count", 0) + 1 if now - st.get("at", 0) < STRIKE_MEMORY else 1
+            if count >= 2 and ip not in g["known"] and ip != "unknown":
+                g["blocked"][ip] = {"since": int(now), "reason": what}
+                g["strikes"].pop(ip, None)
+                event = ("ip_blocked", {"reason": what})
+            else:
+                g["strikes"][ip] = {"count": count, "at": int(now), "until": int(now + LOCK_SECONDS)}
+                event = ("ip_locked", {"reason": what, "seconds": LOCK_SECONDS, "known": ip in g["known"]})
+            if len(g["strikes"]) > 1000:  # bounded: keep the newest
+                for k in sorted(g["strikes"], key=lambda k: g["strikes"][k].get("at", 0))[:-1000]:
+                    g["strikes"].pop(k, None)
+            self._save_guard()
+        print(f"[auth] {event[0]}: {ip} ({what})")
+        self._event(event[0], ip, event[1])
 
     def clear_fails(self, ip: str):
+        """A successful sign-in: forget the failures and remember the IP as known."""
         with self._lock:
+            g = self._g()
             self._fails.pop(ip, None)
+            g["strikes"].pop(ip, None)
+            if ip and ip != "unknown":
+                g["known"][ip] = int(time.time())
+                if len(g["known"]) > MAX_KNOWN:
+                    for k in sorted(g["known"], key=g["known"].get)[:-MAX_KNOWN]:
+                        g["known"].pop(k, None)
+            self._save_guard()
+
+    def blocked_list(self) -> list:
+        now = time.time()
+        with self._lock:
+            g = self._g()
+            out = [{"ip": ip, "since": v.get("since"), "reason": v.get("reason", ""), "until": None}
+                   for ip, v in g["blocked"].items()]
+            out += [{"ip": ip, "since": v.get("at"), "reason": "", "until": v.get("until")}
+                    for ip, v in g["strikes"].items() if v.get("until", 0) > now]
+        return sorted(out, key=lambda x: x.get("since") or 0, reverse=True)
+
+    def unblock(self, ip: str, trust: bool = False) -> bool:
+        """Admin action: lift the block / lock of an IP. trust=True also marks it as known (someone the
+        admin recognises): from then on it is only ever locked for a few minutes, never blocked."""
+        with self._lock:
+            g = self._g()
+            found = g["blocked"].pop(ip, None) is not None
+            found = g["strikes"].pop(ip, None) is not None or found
+            self._fails.pop(ip, None)
+            if trust:
+                g["known"][ip] = int(time.time())
+            if found or trust:
+                self._save_guard()
+        return found
+
+
+LOCK_FAILS = 3
+LOCK_SECONDS = max(1, int(os.getenv("LOGIN_LOCK_SECONDS", "300") or 300))
+STRIKE_MEMORY = 24 * 3600
+GLOBAL_FAILS = 100
+MAX_KNOWN = 200
 
 
 def totp_code(secret: str, step: int) -> str:

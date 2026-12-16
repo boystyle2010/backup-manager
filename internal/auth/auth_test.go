@@ -174,16 +174,50 @@ func TestTokens(t *testing.T) {
 	}
 }
 
-func TestRateLimitAndClientIP(t *testing.T) {
-	s := newStore(t, Options{TrustedProxies: "10.0.0.0/8, 192.168.1.1"})
-	for i := 0; i < 10; i++ {
-		if s.IsLocked("1.1.1.1") {
-			t.Fatal("locked too early")
+func TestAccessGuard(t *testing.T) {
+	s := newStore(t, Options{TrustedProxies: "10.0.0.0/8, 192.168.1.1", LockSeconds: 2})
+	var events []string
+	s.OnEvent = func(kind, ip string, _ map[string]any) { events = append(events, kind+" "+ip) }
+	fail3 := func(ip string) {
+		for i := 0; i < 3; i++ {
+			s.RecordFail(ip, "login")
 		}
-		s.RecordFail("1.1.1.1")
 	}
-	if !s.IsLocked("1.1.1.1") || s.IsLocked("2.2.2.2") {
-		t.Fatal("per-IP limit")
+	fail3("1.1.1.1")
+	if s.LockState("1.1.1.1") != "locked" || s.LockState("2.2.2.2") != "" {
+		t.Fatal("3 failures must lock that IP only")
+	}
+	time.Sleep(2100 * time.Millisecond)
+	if s.LockState("1.1.1.1") != "" {
+		t.Fatal("lock must expire")
+	}
+	fail3("1.1.1.1")
+	if s.LockState("1.1.1.1") != "blocked" {
+		t.Fatal("second round must block an unknown IP")
+	}
+	// a known IP is only ever locked
+	s.ClearFails("3.3.3.3")
+	fail3("3.3.3.3")
+	time.Sleep(2100 * time.Millisecond)
+	fail3("3.3.3.3")
+	if s.LockState("3.3.3.3") != "locked" {
+		t.Fatalf("known IP: %q", s.LockState("3.3.3.3"))
+	}
+	if len(events) != 4 || events[1] != "ip_blocked 1.1.1.1" {
+		t.Fatalf("events %v", events)
+	}
+	if len(s.BlockedList()) != 2 || !s.Unblock("1.1.1.1", true) || s.LockState("1.1.1.1") != "" {
+		t.Fatal("unblock")
+	}
+	// state survives a restart, and the trusted IP is now known
+	s2, _ := New(Options{DataDir: s.dir, LockSeconds: 2})
+	fail3("1.1.1.1")
+	time.Sleep(2100 * time.Millisecond)
+	for i := 0; i < 3; i++ {
+		s2.RecordFail("1.1.1.1", "login")
+	}
+	if s2.LockState("1.1.1.1") == "blocked" {
+		t.Fatal("trusted IP blocked")
 	}
 	h := map[string][]string{"X-Forwarded-For": {"9.9.9.9, 10.0.0.2"}}
 	if s.ClientIP("10.1.2.3", h) != "9.9.9.9" || s.ClientIP("8.8.8.8", h) != "8.8.8.8" || s.ClientIP("192.168.1.1", h) != "9.9.9.9" {

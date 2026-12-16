@@ -84,6 +84,15 @@ func (b *body) invalid(w http.ResponseWriter) bool {
 	return b.bad
 }
 
+// queryBool reads a FastAPI-style bool query value (true/1/yes/on).
+func queryBool(r *http.Request, key string) bool {
+	switch strings.ToLower(r.URL.Query().Get(key)) {
+	case "1", "true", "yes", "on", "t", "y":
+		return true
+	}
+	return false
+}
+
 func peerIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

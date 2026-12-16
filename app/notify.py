@@ -14,11 +14,13 @@ TEXT = {
     "vi": {"backup_ok": "Sao lưu hoàn tất", "backup_warn": "Sao lưu có cảnh báo", "backup_fail": "Sao lưu thất bại",
            "verify_ok": "Kiểm tra bản sao lưu: tốt", "verify_fail": "Kiểm tra bản sao lưu: có lỗi",
            "restore_ok": "Khôi phục hoàn tất", "restore_fail": "Khôi phục thất bại", "test": "Thông báo thử",
-           "test_body": "Backup Manager gửi được thông báo tới kênh này.", "saved": "Đã lưu", "skipped": "Bỏ qua"},
+           "test_body": "Backup Manager gửi được thông báo tới kênh này.", "saved": "Đã lưu", "skipped": "Bỏ qua",
+           "ip_blocked": "Đã chặn một IP lạ (đăng nhập sai nhiều lần)"},
     "en": {"backup_ok": "Backup finished", "backup_warn": "Backup finished with warnings", "backup_fail": "Backup failed",
            "verify_ok": "Backup check: all good", "verify_fail": "Backup check: problems found",
            "restore_ok": "Restore finished", "restore_fail": "Restore failed", "test": "Test notification",
-           "test_body": "Backup Manager can send notifications to this channel.", "saved": "Saved", "skipped": "Skipped"},
+           "test_body": "Backup Manager can send notifications to this channel.", "saved": "Saved", "skipped": "Skipped",
+           "ip_blocked": "Blocked an unknown IP (repeated failed sign-ins)"},
 }
 
 

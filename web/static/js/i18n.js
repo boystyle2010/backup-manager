@@ -351,6 +351,32 @@
   ];
 
   // Server messages are Vietnamese; translate the common ones for English UI.
+  // ---- access guard: locked / blocked IPs ----
+  Object.assign(S.vi, {
+    err_too_many_attempts: 'Sai quá nhiều lần — địa chỉ IP này bị khoá 5 phút.',
+    err_ip_blocked: 'Địa chỉ IP này đã bị chặn vì đăng nhập sai nhiều lần. Quản trị viên có thể mở khoá trong Cài đặt → Bảo mật.',
+    err_bad_ip: 'Địa chỉ IP không hợp lệ',
+    hk_security: 'Bảo mật', sec_ip_blocked: 'Đã chặn IP lạ', sec_ip_locked: 'Tạm khoá IP 5 phút', sec_ip_unblocked: 'Đã mở khoá IP',
+    why_login: 'sai mật khẩu', why_totp: 'sai mã xác thực', why_password: 'sai mật khẩu xác nhận', why_homeos: 'vé Home OS không hợp lệ', why_trusted: 'đánh dấu tin cậy',
+    blockedTitle: 'IP bị chặn', blockedForever: 'Chặn hẳn', lockedUntil: 'Khoá tới', unblock: 'Mở khoá', trust: 'Tin cậy', thisIp: 'IP của bạn',
+    unblockConfirm: 'Mở khoá IP này? Nó được thử đăng nhập lại.',
+    trustConfirm: 'Mở khoá và tin cậy IP này (người quen)? Sau này IP này chỉ bị khoá tạm 5 phút khi nhập sai, không bị chặn hẳn.',
+    ipUnblocked: 'Đã mở khoá IP', none: 'Không có',
+    blockedFoot: 'Sai 3 lần: khoá IP 5 phút. Sai tiếp 3 lần trong 24 giờ: chặn hẳn IP lạ. IP đã từng đăng nhập thành công (hoặc được tin cậy) chỉ bị khoá tạm, không bao giờ bị chặn hẳn.'
+  });
+  Object.assign(S.en, {
+    err_too_many_attempts: 'Too many failed attempts — this IP is locked for 5 minutes.',
+    err_ip_blocked: 'This IP address is blocked after repeated failed sign-ins. The admin can unblock it in Settings → Security.',
+    err_bad_ip: 'Invalid IP address',
+    hk_security: 'Security', sec_ip_blocked: 'Unknown IP blocked', sec_ip_locked: 'IP locked for 5 minutes', sec_ip_unblocked: 'IP unblocked',
+    why_login: 'wrong password', why_totp: 'wrong verification code', why_password: 'wrong confirmation password', why_homeos: 'invalid Home OS ticket', why_trusted: 'marked as trusted',
+    blockedTitle: 'Blocked IPs', blockedForever: 'Blocked', lockedUntil: 'Locked until', unblock: 'Unblock', trust: 'Trust', thisIp: 'Your IP',
+    unblockConfirm: 'Unblock this IP? It may try to sign in again.',
+    trustConfirm: 'Unblock and trust this IP (someone you know)? From now on it is only locked for 5 minutes after wrong attempts, never blocked.',
+    ipUnblocked: 'IP unblocked', none: 'None',
+    blockedFoot: '3 wrong attempts: the IP is locked for 5 minutes. 3 more within 24 hours: an unknown IP is blocked. An IP that has signed in before (or is trusted) is only ever locked for a while, never blocked.'
+  });
+
   var RULES = [
     [/^chưa đồng bộ$/i, 'Never synced'], [/^chưa có$/i, 'None'],
     [/sao lưu tự động theo lịch( trình)?\s*\(auto cron\)/i, 'Scheduled backup (cron)'],

@@ -113,12 +113,23 @@ TOKEN_ROUTES = {
                ("POST", r"/api/backup/[A-Za-z0-9_.-]{1,128}"), ("POST", r"/api/backup-batch")],
 }
 
+def _check_lock(ip: str):
+    """403 ip_blocked (blocked for good) or 429 too_many_attempts (locked for a few minutes)."""
+    st = AUTH.lock_state(ip)
+    if st == "blocked":
+        raise HTTPException(status_code=403, detail="ip_blocked")
+    if st:
+        raise HTTPException(status_code=429, detail="too_many_attempts")
+
 def _client_ip(request: Request) -> str:
     return AUTH.client_ip(request.client.host if request.client else "", request.headers)
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     path = request.url.path
+    if path.startswith("/api/") and path not in ("/api/health", "/api/auth/status") \
+            and AUTH.lock_state(_client_ip(request)) == "blocked":
+        return _security_headers(JSONResponse({"detail": "ip_blocked"}, status_code=403), path)
     # Bearer token (scripts, Home Assistant): no cookies involved, so no CSRF; limited to TOKEN_ROUTES
     authz = request.headers.get("authorization", "")
     if authz[:7].lower() == "bearer " and path.startswith("/api/"):
@@ -1878,6 +1889,19 @@ def schedule_next() -> dict:
 reload_scheduler()
 threading.Thread(target=enforce_all_retentions, daemon=True).start()
 
+def _on_auth_event(kind: str, ip: str, info: dict):
+    """Access guard -> Settings -> History (kind "security") and, for a block, a notification."""
+    reason = info.get("reason", "")
+    if kind == "ip_blocked":
+        HISTORY.add("security", "error", f"ip_blocked {ip}", time.time(), reason, "auto",
+                    [{"app": ip, "ok": False, "reason": reason}])
+        notify_event("error", "ip_blocked", f"IP {ip} ({reason})", "ip_blocked", {"ip": ip, "reason": reason})
+    elif kind == "ip_locked":
+        HISTORY.add("security", "partial", f"ip_locked {ip}", time.time(), reason, "auto",
+                    [{"app": ip, "ok": False, "reason": reason}])
+
+AUTH.on_event = _on_auth_event
+
 # ================= API ENDPOINTS =================
 # Hợp đồng API (để port sang Go): docs/API.md
 @app.get("/api/health")
@@ -1976,11 +2000,10 @@ async def api_login(req: LoginRequest, request: Request):
     if AUTH.mode() == "setup":
         raise HTTPException(status_code=409, detail="setup_required")
     ip = AUTH.client_ip(request.client.host if request.client else "", request.headers)
-    if AUTH.is_locked(ip):
-        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    _check_lock(ip)
     ok = await asyncio.to_thread(AUTH.check_password, req.username[:128], req.password[:512])
     if not ok:
-        AUTH.record_fail(ip)
+        AUTH.record_fail(ip, "login")
         print(f"[auth] failed login from {ip}")
         await asyncio.sleep(0.5)  # không chặn event loop
         raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
@@ -1989,7 +2012,7 @@ async def api_login(req: LoginRequest, request: Request):
         if not req.code.strip():
             raise HTTPException(status_code=401, detail="totp_required")
         if not await asyncio.to_thread(AUTH.totp_verify, req.code[:20]):
-            AUTH.record_fail(ip)
+            AUTH.record_fail(ip, "totp")
             await asyncio.sleep(0.5)
             raise HTTPException(status_code=401, detail="totp_invalid")
     AUTH.clear_fails(ip)
@@ -2021,10 +2044,9 @@ async def api_change_password(req: PasswordChangeRequest, request: Request):
     if AUTH.mode() != "stored":
         raise HTTPException(status_code=400, detail="Mật khẩu đang được đặt bằng ADMIN_PASS trong docker-compose")
     ip = AUTH.client_ip(request.client.host if request.client else "", request.headers)
-    if AUTH.is_locked(ip):
-        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    _check_lock(ip)
     if not await asyncio.to_thread(AUTH.check_password, AUTH.username(), req.current_password[:512]):
-        AUTH.record_fail(ip)
+        AUTH.record_fail(ip, "password")
         raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
     err = validate_new_credentials(AUTH.username(), req.new_password)
     if err:
@@ -2049,10 +2071,9 @@ class PasswordConfirm(BaseModel):
 
 async def _require_password(request: Request, password: str):
     ip = _client_ip(request)
-    if AUTH.is_locked(ip):
-        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    _check_lock(ip)
     if not await asyncio.to_thread(AUTH.check_password, AUTH.username(), password[:512]):
-        AUTH.record_fail(ip)
+        AUTH.record_fail(ip, "password")
         await asyncio.sleep(0.5)
         raise HTTPException(status_code=400, detail="bad_password")
 
@@ -2065,7 +2086,19 @@ def api_security_info(request: Request):
         "tokens": AUTH.list_tokens(),
         "homeos": AUTH.homeos_status(),
         "can_manage": AUTH.mode() in ("stored", "env"),
+        "blocked_ips": AUTH.blocked_list(),
+        "this_ip": _client_ip(request),
     }
+
+@app.delete("/api/auth/blocked-ips/{ip}")
+def api_unblock_ip(ip: str, trust: bool = False):
+    """Lift a block / lock. trust=true: the admin knows this IP, it is never blocked for good again."""
+    if len(ip) > 64 or not re.fullmatch(r"[0-9A-Fa-f:.]{2,64}", ip):
+        raise HTTPException(status_code=400, detail="bad_ip")
+    found = AUTH.unblock(ip, trust)
+    HISTORY.add("security", "success", f"ip_unblocked {ip}", time.time(), "trusted" if trust else "", "manual",
+                [{"app": ip, "ok": True, "reason": "trusted" if trust else ""}])
+    return {"ok": True, "found": found}
 
 @app.delete("/api/auth/sessions/{sid}")
 def api_revoke_session(sid: str, request: Request):
@@ -2092,11 +2125,10 @@ async def api_2fa_begin(req: PasswordConfirm, request: Request):
 @app.post("/api/auth/2fa/confirm")
 def api_2fa_confirm(req: PasswordConfirm, request: Request):
     ip = _client_ip(request)
-    if AUTH.is_locked(ip):
-        raise HTTPException(status_code=429, detail="Thử sai quá nhiều lần. Vui lòng đợi 5 phút.")
+    _check_lock(ip)
     codes = AUTH.totp_confirm(req.code[:20])
     if not codes:
-        AUTH.record_fail(ip)
+        AUTH.record_fail(ip, "totp")
         raise HTTPException(status_code=400, detail="totp_invalid")
     return {"ok": True, "recovery_codes": codes}
 
@@ -2104,7 +2136,7 @@ def api_2fa_confirm(req: PasswordConfirm, request: Request):
 async def api_2fa_disable(req: PasswordConfirm, request: Request):
     await _require_password(request, req.password)
     if AUTH.totp_enabled() and not AUTH.totp_verify(req.code[:20]):
-        AUTH.record_fail(_client_ip(request))
+        AUTH.record_fail(_client_ip(request), "totp")
         raise HTTPException(status_code=400, detail="totp_invalid")
     AUTH.totp_disable()
     return {"ok": True}
@@ -2125,9 +2157,10 @@ async def api_auth_homeos(request: Request, ticket: str = "", next: str = "/"):
     if AUTH.mode() == "disabled" or getattr(request.state, "sid", ""):
         return RedirectResponse(nxt, status_code=302, headers=no_store)      # already signed in: keep that session
     ip = _client_ip(request)
-    if AUTH.mode() == "setup" or AUTH.is_locked(ip) or not AUTH.homeos_verify(ticket):
-        if ticket and AUTH.mode() != "setup":
-            AUTH.record_fail(ip)
+    locked = AUTH.is_locked(ip)
+    if AUTH.mode() == "setup" or locked or not AUTH.homeos_verify(ticket):
+        if ticket and AUTH.mode() != "setup" and not locked:
+            AUTH.record_fail(ip, "homeos")
             print(f"[auth] rejected Home OS ticket from {ip}")
         return RedirectResponse("/login?rd=" + urllib.parse.quote(nxt, safe="/"), status_code=302, headers=no_store)
     AUTH.clear_fails(ip)
@@ -2522,7 +2555,7 @@ def api_cloud_pull(req: CloudActionRequest = CloudActionRequest()):
 # ---------- History / verify / notifications / cloud test / per-app settings ----------
 @app.get("/api/history")
 def api_history(limit: int = 100, kind: str = ""):
-    if kind and kind not in ("backup", "restore", "verify", "cloud_sync", "cloud_pull"):
+    if kind and kind not in ("backup", "restore", "verify", "cloud_sync", "cloud_pull", "security"):
         raise HTTPException(status_code=400, detail="bad_kind")
     return {"items": HISTORY.list(limit, kind)}
 

@@ -525,7 +525,7 @@
       <!-- HISTORY -->
       <div x-show="page === 'history'" class="space-y-4 pt-3">
         <div class="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1">
-          <template x-for="k in ['', 'backup', 'restore', 'verify', 'cloud_sync', 'cloud_pull']" :key="k">
+          <template x-for="k in ['', 'backup', 'restore', 'verify', 'cloud_sync', 'cloud_pull', 'security']" :key="k">
             <button type="button" @click="setHistKind(k)" class="h-8 px-3.5 rounded-full text-[12.5px] font-bold whitespace-nowrap border transition"
                     :class="hist.kind === k ? 'bg-sky-500 border-sky-500 text-white' : 'glass-btn border-transparent'" x-text="k ? t('hk_' + k) : t('allAvailable')"></button>
           </template>
@@ -538,11 +538,11 @@
                 <span class="flex items-start gap-3 min-w-0">
                   <span class="ios-ic bg-gradient-to-br mt-0.5" :class="histIcon(e.kind)[1]"><svg><use :href="'#' + histIcon(e.kind)[0]"/></svg></span>
                   <span class="min-w-0">
-                    <span class="flex items-center gap-1.5"><span class="text-[14px] font-semibold truncate" x-text="t('hk_' + e.kind)"></span>
+                    <span class="flex items-center gap-1.5"><span class="text-[14px] font-semibold truncate" x-text="histTitle(e)"></span>
                       <span class="text-[10.5px] font-bold uppercase px-1.5 py-0.5 rounded-md" :class="{ 'bg-emerald-500/15 text-emerald-400': e.status === 'success', 'bg-amber-500/15 text-amber-400': e.status === 'partial' || e.status === 'needs_confirm', 'bg-rose-500/15 text-rose-400': e.status === 'error', 'bg-slate-500/15 text-muted': e.status === 'cancelled' }" x-text="t('st_' + e.status)"></span>
                       <span x-show="e.trigger === 'schedule'" class="text-subtle"><svg class="w-3.5 h-3.5"><use href="#i-clock"/></svg></span>
                     </span>
-                    <span class="block text-[12px] text-muted truncate" x-text="histApps(e) || tr(e.detail)"></span>
+                    <span class="block text-[12px] text-muted truncate" x-text="histSub(e)"></span>
                   </span>
                 </span>
                 <span class="text-right shrink-0">
@@ -551,8 +551,8 @@
                 </span>
               </button>
               <div x-show="hist.open === e.id" class="px-4 pb-3 -mt-1 space-y-1.5 text-[12px]">
-                <div x-show="e.detail" class="text-muted whitespace-pre-line break-words" x-text="tr(e.detail)"></div>
-                <template x-for="(it, i) in (e.items || []).slice(0, 40)" :key="i">
+                <div x-show="e.detail && e.kind !== 'security'" class="text-muted whitespace-pre-line break-words" x-text="tr(e.detail)"></div>
+                <template x-for="(it, i) in (e.kind === 'security' ? [] : (e.items || []).slice(0, 40))" :key="i">
                   <div class="flex items-start gap-2">
                     <svg class="w-3.5 h-3.5 mt-0.5 shrink-0" :class="it.ok ? 'text-emerald-400' : 'text-rose-400'"><use :href="it.ok ? '#i-check' : '#i-warn'"/></svg>
                     <span class="min-w-0"><span class="font-semibold" x-text="it.app === '*' ? t('allApps') : it.app"></span><span x-show="it.size_mb" class="text-subtle" x-text="' · ' + formatSize(it.size_mb)"></span>
@@ -802,6 +802,30 @@
             </template>
           </div>
           <div class="ios-foot" x-text="t('hosFoot')"></div>
+        </div>
+
+        <!-- Blocked / locked IPs -->
+        <div x-show="sec.data && data.auth.mode !== 'disabled'">
+          <div class="ios-label" x-text="t('blockedTitle')"></div>
+          <div class="ios-group">
+            <template x-for="b in (sec.data?.blocked_ips || [])" :key="b.ip">
+              <div class="ios-row">
+                <span class="flex items-center gap-3 min-w-0">
+                  <span class="ios-ic" :class="b.until ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-rose-400 to-rose-600'"><svg><use href="#i-shield"/></svg></span>
+                  <span class="min-w-0">
+                    <span class="block text-[14px] font-semibold font-mono-code truncate" x-text="b.ip"></span>
+                    <span class="block text-[12px] text-muted truncate" x-text="(b.until ? t('lockedUntil') + ' ' + epochTime(b.until) : t('blockedForever') + ' · ' + epochRel(b.since)) + (b.reason ? ' · ' + t('why_' + b.reason) : '')"></span>
+                  </span>
+                </span>
+                <span class="flex items-center gap-3 shrink-0">
+                  <button type="button" @click="unblockIp(b, true)" class="text-[12.5px] font-bold text-sky-400" x-text="t('trust')"></button>
+                  <button type="button" @click="unblockIp(b, false)" class="text-[12.5px] font-bold text-rose-400" x-text="t('unblock')"></button>
+                </span>
+              </div>
+            </template>
+            <div x-show="!(sec.data?.blocked_ips || []).length" class="ios-row text-[13px] text-muted" x-text="t('none')"></div>
+          </div>
+          <div class="ios-foot"><span x-text="t('blockedFoot')"></span> <span x-show="sec.data?.this_ip" x-text="t('thisIp') + ': ' + (sec.data?.this_ip || '')"></span></div>
         </div>
 
         <!-- Devices -->

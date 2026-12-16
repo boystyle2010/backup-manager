@@ -29,6 +29,7 @@ const SessionCookie = "cbm_sess"
 // Options are the parts of the configuration auth needs.
 type Options struct {
 	DataDir        string
+	LockSeconds    int // LOGIN_LOCK_SECONDS (default 300)
 	AdminUser      string
 	AdminPass      string
 	Disabled       bool
@@ -49,6 +50,11 @@ type Store struct {
 	nonces   map[string]int64 // Home OS ticket nonces -> exp
 	fails    map[string][]time.Time
 	gfails   []time.Time
+	guard    *guardFile
+	lockFor  time.Duration
+
+	// OnEvent(kind, ip, info) is called after "ip_locked" / "ip_blocked" (history, notification).
+	OnEvent func(kind, ip string, info map[string]any)
 }
 
 func New(o Options) (*Store, error) {
@@ -58,7 +64,10 @@ func New(o Options) (*Store, error) {
 	s := &Store{
 		dir: o.DataDir, envUser: o.AdminUser, envPass: o.AdminPass, disabled: o.Disabled,
 		nonces: map[string]int64{}, fails: map[string][]time.Time{},
-		trusted: parseNetworks(o.TrustedProxies),
+		trusted: parseNetworks(o.TrustedProxies), lockFor: 300 * time.Second,
+	}
+	if o.LockSeconds > 0 {
+		s.lockFor = time.Duration(o.LockSeconds) * time.Second
 	}
 	if s.envUser == "" {
 		s.envUser = "admin"

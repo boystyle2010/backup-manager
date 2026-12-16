@@ -102,12 +102,11 @@ func TestSetupFlow(t *testing.T) {
 	expect(t, s.get("/api/auth/security", cookie(c)), 401, "cookie after logout")
 }
 
-func TestLoginAndRateLimit(t *testing.T) {
+func TestLogin(t *testing.T) {
 	s := start(t)
 	s.setup("Admin", "password1")
-	r := s.login("admin", "wrong-pass", nil)
-	expect(t, r, 401, "wrong password")
-	r = s.login(" ADMIN ", "password1", map[string]any{"remember": false})
+	expect(t, s.login("admin", "wrong-pass", nil), 401, "wrong password")
+	r := s.login(" ADMIN ", "password1", map[string]any{"remember": false})
 	expect(t, r, 200, "login (user name is case-insensitive)")
 	c := r.sessionCookie()
 	if c == nil || c.MaxAge != 86400 || !c.HttpOnly || c.Path != "/" {
@@ -120,11 +119,69 @@ func TestLoginAndRateLimit(t *testing.T) {
 	if c := r.sessionCookie(); c == nil || c.MaxAge != 30*86400 {
 		t.Fatalf("remember cookie %+v", c)
 	}
-	for i := 0; i < 10; i++ { // a successful login clears the failures
-		s.login("admin", "wrong", nil)
+}
+
+// 3 failures lock an IP for LOGIN_LOCK_SECONDS (stored in whole seconds, so tests use 2 s); 3 more after that block an unknown IP for good.
+// A known (signed in before) or trusted IP is only ever locked. Locks and blocks go to the history.
+func TestAccessGuard(t *testing.T) {
+	s := start(t, "LOGIN_LOCK_SECONDS=2", "TRUSTED_PROXIES=127.0.0.1")
+	c := s.setup("admin", "password1")
+	from := func(ip string) opt { return header("X-Forwarded-For", ip) }
+	login := func(ip, pw string) resp {
+		return s.do("POST", "/api/login", map[string]any{"username": "admin", "password": pw}, from(ip))
 	}
-	r = s.login("admin", "password1", nil)
-	expect(t, r, 429, "locked after 10 failures")
+	const stranger = "203.0.113.5"
+	for i := 0; i < 3; i++ {
+		expect(t, login(stranger, "wrong"), 401, "wrong password")
+	}
+	r := login(stranger, "password1")
+	if r.StatusCode != 429 || r.detail() != "too_many_attempts" {
+		t.Fatalf("locked: %d %s", r.StatusCode, r.body)
+	}
+	expect(t, login("198.51.100.1", "password1"), 200, "another IP is not locked")
+	sec := s.get("/api/auth/security", cookie(c)).json(t)
+	bl := sec["blocked_ips"].([]any)
+	if len(bl) != 1 || bl[0].(map[string]any)["ip"] != stranger || bl[0].(map[string]any)["until"] == nil {
+		t.Fatalf("blocked_ips while locked: %v", bl)
+	}
+	if sec["this_ip"] != "127.0.0.1" {
+		t.Errorf("this_ip %v", sec["this_ip"])
+	}
+	time.Sleep(2200 * time.Millisecond)
+	for i := 0; i < 3; i++ {
+		expect(t, login(stranger, "wrong"), 401, "wrong password after the lock")
+	}
+	r = login(stranger, "password1")
+	if r.StatusCode != 403 || r.detail() != "ip_blocked" {
+		t.Fatalf("blocked: %d %s", r.StatusCode, r.body)
+	}
+	expect(t, s.get("/api/auth/status", from(stranger)), 200, "status stays open for a blocked IP")
+	expect(t, s.get("/api/auth/security", cookie(c), from(stranger)), 403, "a blocked IP gets nothing, even with a cookie")
+	items := s.get("/api/history?kind=security", cookie(c)).json(t)["items"].([]any)
+	if len(items) != 2 || items[0].(map[string]any)["title"] != "ip_blocked "+stranger || items[1].(map[string]any)["title"] != "ip_locked "+stranger {
+		t.Fatalf("history %v", items)
+	}
+	bl = s.get("/api/auth/security", cookie(c)).json(t)["blocked_ips"].([]any)
+	if len(bl) != 1 || bl[0].(map[string]any)["until"] != nil || bl[0].(map[string]any)["reason"] != "login" {
+		t.Fatalf("blocked_ips: %v", bl)
+	}
+	expect(t, s.do("DELETE", "/api/auth/blocked-ips/not-an-ip!", nil, cookie(c)), 400, "bad ip")
+	expect(t, s.do("DELETE", "/api/auth/blocked-ips/"+stranger+"?trust=true", nil, cookie(c)), 200, "unblock + trust")
+	expect(t, login(stranger, "password1"), 200, "unblocked")
+	// trusted / known: locked again and again, never blocked
+	for round := 0; round < 2; round++ {
+		for i := 0; i < 3; i++ {
+			login(stranger, "wrong")
+		}
+		if r := login(stranger, "password1"); r.StatusCode != 429 {
+			t.Fatalf("known IP round %d: %d %s", round, r.StatusCode, r.body)
+		}
+		time.Sleep(2200 * time.Millisecond)
+	}
+	expect(t, login(stranger, "password1"), 200, "known IP after the lock")
+	if items := s.get("/api/history?kind=security", cookie(c)).json(t)["items"].([]any); items[2].(map[string]any)["title"] != "ip_unblocked "+stranger {
+		t.Fatalf("unblock not in history: %v", items)
+	}
 }
 
 func TestCSRFAndCookiePath(t *testing.T) {
@@ -209,7 +266,7 @@ func TestDevices(t *testing.T) {
 }
 
 func TestTwoStepVerification(t *testing.T) {
-	s := start(t)
+	s := start(t, "LOGIN_LOCK_SECONDS=2")
 	c := s.setup("admin", "password1")
 	r := s.do("POST", "/api/auth/2fa/begin", map[string]any{"password": "wrong"}, cookie(c))
 	if r.StatusCode != 400 || r.detail() != "bad_password" {
@@ -245,6 +302,7 @@ func TestTwoStepVerification(t *testing.T) {
 	if r.StatusCode != 401 || r.detail() != "totp_invalid" {
 		t.Fatalf("reused code: %d %s", r.StatusCode, r.body)
 	}
+	time.Sleep(2200 * time.Millisecond) // 3 failures so far (bad password, wrong code, reused code): wait out the lock
 	expect(t, s.login("admin", "password1", map[string]any{"code": code(step)}), 200, "login with code")
 	expect(t, s.login("admin", "password1", map[string]any{"code": rec[0]}), 200, "login with recovery code")
 	expect(t, s.login("admin", "password1", map[string]any{"code": rec[0]}), 401, "recovery code reused")

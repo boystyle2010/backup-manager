@@ -195,9 +195,16 @@ On the first visit you create the admin account. The app controls Docker through
 | `RESTORE_ROOTS` | Folders a restore may write to (default `/DATA,/var/lib/docker/volumes`) |
 | `EMBED_ORIGINS` | Other origins allowed to show the app in an iframe |
 | `UPDATE_CHECK=0` | Do not check GitHub Releases for a new version (Settings → About) |
+| `LOGIN_LOCK_SECONDS` | How long 3 failed sign-ins lock an IP (default `300`) |
 | `AUTH_DISABLED=1` | Turn the login off (not recommended) |
 | `SELF_CONTAINER_NAME` | Name of this container if you changed it (it is never stopped or backed up by itself) |
 | `BACKUP_ROOT` | Where backups, settings and the account live (default `/DATA/Backups`) |
+
+**Failed sign-ins:** 3 wrong attempts (password, 2FA code, Home OS ticket) lock that IP for 5 minutes. 3 more within
+24 hours block an unknown IP for good; it shows up in Settings → History (Security) and is sent as a notification.
+An IP that has signed in successfully before is only ever locked for 5 minutes, never blocked. In
+Settings → Security → Blocked IPs you can **Unblock** an IP, or **Trust** it (someone you know: from then on it is
+treated like your own devices). Locked out yourself? Delete `BACKUP_ROOT/.access_guard.json` and restart the container.
 
 Everything the app stores (account, sessions, 2FA, API tokens, Home OS link, settings, history, signing keys) is kept in `BACKUP_ROOT`, next to the backups, so moving or reinstalling the container keeps it. Secrets (notification tokens, link codes, API tokens) are shown once and never sent back to the browser.
 

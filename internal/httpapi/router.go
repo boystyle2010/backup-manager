@@ -6,23 +6,30 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/boystyle2010/backup-manager/internal/auth"
 	"github.com/boystyle2010/backup-manager/internal/config"
+	"github.com/boystyle2010/backup-manager/internal/history"
 )
 
 type Server struct {
 	cfg  config.Config
 	auth *auth.Store
+	hist *history.History
 	web  fs.FS
 	mux  *http.ServeMux
 	page *pageCache
+	// notify(level, titleKey, message, event, extra) sends a notification when the settings allow it
+	notify func(level, titleKey, message, event string, extra map[string]any)
 }
 
 func New(cfg config.Config, a *auth.Store, web fs.FS) *Server {
-	s := &Server{cfg: cfg, auth: a, web: web, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, auth: a, web: web, mux: http.NewServeMux(),
+		hist: history.New(filepath.Join(cfg.BackupRoot, "history.json"))}
+	a.OnEvent = s.onAuthEvent
 	s.page = newPageCache(web, cfg.Version)
 	s.routes()
 	return s
@@ -34,6 +41,7 @@ func (s *Server) routes() {
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 	s.authRoutes()
+	s.miscRoutes()
 	s.pageRoutes()
 	// Not ported yet: answer clearly instead of a bare 404.
 	m.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -108,6 +116,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	s.securityHeaders(w.Header(), r)
 	api := strings.HasPrefix(path, "/api/")
+	// A blocked IP gets nothing but health / status (the login page then explains why).
+	if api && path != "/api/health" && path != "/api/auth/status" && s.auth.LockState(s.clientIP(r)) == "blocked" {
+		fail(w, 403, "ip_blocked")
+		return
+	}
 
 	// Bearer token (scripts, Home Assistant): no cookies, so no CSRF; limited to the token routes.
 	if authz := r.Header.Get("Authorization"); api && len(authz) >= 7 && strings.EqualFold(authz[:7], "bearer ") {

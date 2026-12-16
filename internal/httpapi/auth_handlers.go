@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	tooMany     = "Thử sai quá nhiều lần. Vui lòng đợi 5 phút."
 	failDelay   = 500 * time.Millisecond
 	rememberTTL = 30 * 24 * time.Hour
 	shortTTL    = 24 * time.Hour
@@ -42,6 +41,55 @@ func (s *Server) authRoutes() {
 	m.HandleFunc("DELETE /api/auth/homeos-link", s.homeosLinkRemove)
 	m.HandleFunc("POST /api/auth/tokens", s.createToken)
 	m.HandleFunc("DELETE /api/auth/tokens/{id}", s.revokeToken)
+	m.HandleFunc("DELETE /api/auth/blocked-ips/{ip}", s.unblockIP)
+}
+
+// checkLock answers 403 ip_blocked or 429 too_many_attempts; true = may go on.
+func (s *Server) checkLock(w http.ResponseWriter, ip string) bool {
+	switch s.auth.LockState(ip) {
+	case "blocked":
+		fail(w, 403, "ip_blocked")
+		return false
+	case "locked":
+		fail(w, 429, "too_many_attempts")
+		return false
+	}
+	return true
+}
+
+var ipParam = regexp.MustCompile(`^[0-9A-Fa-f:.]{2,64}$`)
+
+// unblockIP lifts a block / lock; ?trust=true: the admin knows this IP, it is never blocked again.
+func (s *Server) unblockIP(w http.ResponseWriter, r *http.Request) {
+	ip := r.PathValue("ip")
+	if !ipParam.MatchString(ip) {
+		fail(w, 400, "bad_ip")
+		return
+	}
+	trust := queryBool(r, "trust")
+	found := s.auth.Unblock(ip, trust)
+	reason := ""
+	if trust {
+		reason = "trusted"
+	}
+	s.hist.Add("security", "success", "ip_unblocked "+ip, time.Now(), reason, "manual",
+		[]map[string]any{{"app": ip, "ok": true, "reason": reason}}, 0)
+	writeJSON(w, 200, map[string]bool{"ok": true, "found": found})
+}
+
+// onAuthEvent: access guard -> history (kind "security") and, for a block, a notification.
+func (s *Server) onAuthEvent(kind, ip string, info map[string]any) {
+	reason, _ := info["reason"].(string)
+	item := []map[string]any{{"app": ip, "ok": false, "reason": reason}}
+	switch kind {
+	case "ip_blocked":
+		s.hist.Add("security", "error", "ip_blocked "+ip, time.Now(), reason, "auto", item, 0)
+		if s.notify != nil {
+			s.notify("error", "ip_blocked", "IP "+ip+" ("+reason+")", "ip_blocked", map[string]any{"ip": ip, "reason": reason})
+		}
+	case "ip_locked":
+		s.hist.Add("security", "partial", "ip_locked "+ip, time.Now(), reason, "auto", item, 0)
+	}
 }
 
 // cookiePath: opened through the Home OS proxy (/proxy/<id>/) the cookie belongs to this app only.
@@ -98,12 +146,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if s.auth.IsLocked(ip) {
-		fail(w, 429, tooMany)
+	if !s.checkLock(w, ip) {
 		return
 	}
 	if !s.auth.CheckPassword(truncate(user, 128), truncate(pass, 512)) {
-		s.auth.RecordFail(ip)
+		s.auth.RecordFail(ip, "login")
 		log.Printf("[auth] failed login from %s", ip)
 		time.Sleep(failDelay)
 		fail(w, 401, "Sai tên đăng nhập hoặc mật khẩu")
@@ -116,7 +163,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.auth.TOTPVerify(truncate(code, 20)) {
-			s.auth.RecordFail(ip)
+			s.auth.RecordFail(ip, "totp")
 			time.Sleep(failDelay)
 			fail(w, 401, "totp_invalid")
 			return
@@ -160,12 +207,11 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if s.auth.IsLocked(ip) {
-		fail(w, 429, tooMany)
+	if !s.checkLock(w, ip) {
 		return
 	}
 	if !s.auth.CheckPassword(s.auth.Username(), truncate(cur, 512)) {
-		s.auth.RecordFail(ip)
+		s.auth.RecordFail(ip, "password")
 		time.Sleep(failDelay)
 		fail(w, 400, "Mật khẩu hiện tại không đúng")
 		return
@@ -194,12 +240,11 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 // requirePassword checks the account password for sensitive changes (rate limited).
 func (s *Server) requirePassword(w http.ResponseWriter, r *http.Request, password string) bool {
 	ip := s.clientIP(r)
-	if s.auth.IsLocked(ip) {
-		fail(w, 429, tooMany)
+	if !s.checkLock(w, ip) {
 		return false
 	}
 	if !s.auth.CheckPassword(s.auth.Username(), truncate(password, 512)) {
-		s.auth.RecordFail(ip)
+		s.auth.RecordFail(ip, "password")
 		time.Sleep(failDelay)
 		fail(w, 400, "bad_password")
 		return false
@@ -219,6 +264,7 @@ func (s *Server) securityInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"sessions": sessions, "totp": s.auth.TOTPStatus(), "tokens": s.auth.ListTokens(),
 		"homeos": s.auth.HomeOSStatus(), "can_manage": s.canManage(),
+		"blocked_ips": s.auth.BlockedList(), "this_ip": s.clientIP(r),
 	})
 }
 
@@ -263,13 +309,12 @@ func (s *Server) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if s.auth.IsLocked(ip) {
-		fail(w, 429, tooMany)
+	if !s.checkLock(w, ip) {
 		return
 	}
 	codes := s.auth.TOTPConfirm(truncate(code, 20))
 	if codes == nil {
-		s.auth.RecordFail(ip)
+		s.auth.RecordFail(ip, "totp")
 		fail(w, 400, "totp_invalid")
 		return
 	}
@@ -283,7 +328,7 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.auth.TOTPEnabled() && !s.auth.TOTPVerify(truncate(code, 20)) {
-		s.auth.RecordFail(s.clientIP(r))
+		s.auth.RecordFail(s.clientIP(r), "totp")
 		fail(w, 400, "totp_invalid")
 		return
 	}
@@ -315,9 +360,10 @@ func (s *Server) homeosSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if mode == "setup" || s.auth.IsLocked(ip) || !s.auth.HomeOSVerify(ticket) {
-		if ticket != "" && mode != "setup" {
-			s.auth.RecordFail(ip)
+	locked := s.auth.IsLocked(ip)
+	if mode == "setup" || locked || !s.auth.HomeOSVerify(ticket) {
+		if ticket != "" && mode != "setup" && !locked {
+			s.auth.RecordFail(ip, "homeos")
 			log.Printf("[auth] rejected Home OS ticket from %s", ip)
 		}
 		redirect(w, "/login?rd="+quote(nxt, "/"))
