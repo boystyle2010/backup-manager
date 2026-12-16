@@ -56,3 +56,22 @@ Status: the Go server keeps all of the fixes below and the parity suite checks t
 - Archive extraction must keep fix 1 (links allowed, nothing written through a link, `..` and absolute names refused).
 - Run external commands with output to files or a reader goroutine (fix 2), fail closed on encryption (fix 3),
   and clean up plaintext + restart the app on every restore path (fixes 4, 5). One task at a time with an atomic claim (fix 6).
+
+## Pre-release review of the Go server
+
+Found by reading every package against the rules in `docs/PLAN-GO-TAILWIND.md` and by new tests (every package
+now has a `_test.go`; the parity suite also runs with `PARITY_RACE=1`, which builds the server with `-race`):
+
+- **Stop during a backup** (`docker stop`, host reboot) left the app stopped: archiving only checked for cancel
+  between files, so a large file kept the process busy past Docker's grace period. Copies now check cancel on every
+  read, shutdown cancels the running task and waits up to 25 s for its cleanup (the app is started again, partial
+  files removed), and `docker-compose.yml` sets `stop_grace_period: 30s`. Test: `TestShutdownDuringBackup`.
+- **Saving settings** could overwrite a change written at the same moment by a background task (e.g. a new version
+  number). Load, validate and write now happen under one lock (`settings.Store.Change`).
+- **Notification errors** could include the webhook URL (Discord/Slack URLs are the secret) in the log and in
+  History. Errors now never contain the URL, and every secret value is replaced by `***`.
+- **Child processes** (rclone, and the `ssh` it may start) no longer receive `ADMIN_USER` / `ADMIN_PASS`.
+- **Update check**: while GitHub was unreachable every page load waited for the 8 s timeout; failures are now
+  retried at most once a minute.
+- **Go 1.27.5** (1.24 is out of support); `govulncheck` runs in CI.
+- `tar.TypeRegA` (deprecated) dropped; Go's tar reader already reports such entries as `TypeReg`.
