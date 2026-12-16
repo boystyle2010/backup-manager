@@ -8,9 +8,15 @@ see no change except a smaller, faster image.
 
 | Step | State |
 |---|---|
-| 1. Parity tests | **Done (auth part):** `tests/parity` (Go, black-box HTTP). Same suite passes on both servers, plus an upgrade test (Python writes `BACKUP_ROOT`, Go reads it, and back). Data / task routes still to add. |
-| 2. Skeleton | **Done:** `cmd/backup-manager`, `internal/{config,store,auth,httpapi}`, `web/embed.go`. Auth, sessions, 2FA, tokens, Home OS tickets, CSRF, headers, pages and static files. Routes not ported yet answer `501 not_implemented`. |
-| 3–8 | Not started. Next: step 3 (overview needs a `docker` package first, see layout). |
+| 1. Parity tests | **Done:** `tests/parity` (Go, black-box HTTP) with a fake Docker Engine API and a local rclone remote. The same suite passes on both servers: auth, backup/restore round trips, encryption + zstd, refusals, retention, settings, recovery key, Cloud, plus upgrade and cross-server tests (a Python backup restores on Go and the other way round, legacy openssl archives too). |
+| 2. Skeleton | **Done:** `cmd/backup-manager`, `internal/{config,store,auth,httpapi}`, `web/embed.go`. |
+| 3. Read-only pages | **Done:** overview, apps, history, settings, report. |
+| 4. Engine | **Done:** backup, restore (owner/mode kept, recreate container), verify, retention, AES-256-GCM `CBMENC1` streamed (no plaintext temp file), byte-compatible manifests. |
+| 5. Cloud | **Done:** rclone wrapper, push/pull, mirror, bwlimit, cloud index cache. |
+| 6. Scheduler etc. | **Done:** scheduler (Sun=0 fix), notifications, update check, recovery key, Home OS tickets. |
+| 7. Image | **Done:** `go.Dockerfile` (UI build → static Go binary → rclone checked against SHA256SUMS → distroless), `healthcheck` subcommand. CI builds both images and runs `tests/docker-e2e.sh` against the real Docker daemon. |
+| 8. Switch | **Next:** run both images side by side on a test server (same `BACKUP_ROOT` copy). Then rename `go.Dockerfile` to `Dockerfile` and adapt `auto-update-base.yml` (it reads `FROM python:` and `requirements.txt`), and remove `app/`. Owner's decision. |
+| Tailwind / UI split | **Done:** `@theme` tokens, page partials (`web/pages/`), per-page settings scripts, `web/i18n/*.json` with a key check (see below). |
 
 Also done: a full code & security review of the Python server, with fixes (`docs/SECURITY-REVIEW.md`).
 
@@ -79,7 +85,7 @@ internal/
   notify/      notify.go           # Telegram, ntfy (RFC 2047 title), Discord, webhook
   history/     history.go          # history.json
   update/      update.go           # GitHub Releases check
-web/                               # unchanged, embedded with embed.FS
+web/                               # built UI, embedded with embed.FS
 ```
 
 Rules of thumb: handlers only parse input and call a package; the engine never touches HTTP; every
@@ -102,8 +108,11 @@ package has its own `_test.go`.
 
 ## Tailwind 4
 
-Tailwind v4 (`@tailwindcss/cli`) already builds `web/static/css/app.css` from `tailwind.input.css`.
-What is left:
+Tailwind v4 (`@tailwindcss/cli`) builds `web/static/css/app.css` from `tailwind.input.css`.
+Done (December 2026): the tokens below are in `@theme` (`text-fg/muted/subtle`, `bg-glass*`, `border-glass-border*`,
+`shadow-glass`, `rounded-card/sheet/field` following the corner style) and `@custom-variant light|dark`; screenshots
+of every page and sheet matched the previous build. Still open, step by step: replacing more hand-written classes with
+utilities where it makes the HTML shorter. Original notes:
 
 - Move the design tokens in `glass.css` (colours, radius, blur, accent, shadows) into `@theme` so they are
   Tailwind utilities (`bg-glass`, `rounded-card`, …) and the same names as Home OS / AppManager / OmniDrive.
@@ -114,7 +123,8 @@ What is left:
 
 ## Splitting the UI files
 
-The HTML pages are long too (`settings.html` ~950 lines, `index.html` ~600). Split before or during the Go work:
+Done (December 2026): `web/pages/` + `scripts/pages.mjs`, `static/js/settings/<page>.js`, `web/i18n/*.json` +
+`scripts/i18n.mjs`. Original notes:
 
 - One partial per Settings page (`web/partials/settings/notify.html`, …) and per sheet on the dashboard;
   join them at build time (a small Node script next to `scripts/vendor.mjs`), so the output is still plain

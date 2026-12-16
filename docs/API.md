@@ -1,8 +1,9 @@
 # Backup Manager — HTTP API contract
 
 The web UI in `web/` is plain static files that talk to the server only through this JSON API.
-Any backend (today FastAPI in `app/main.py`, later Go) that serves `web/` and implements the routes
-below works with the UI unchanged.
+Both servers — FastAPI (`app/main.py`, the current image) and Go (`cmd/backup-manager`, `go.Dockerfile`) — serve
+the built `web/` and implement the routes below; `tests/parity` checks that they answer the same. They reach Docker
+through `DOCKER_HOST` (default `unix:///var/run/docker.sock`).
 
 ## Conventions
 
@@ -41,7 +42,7 @@ below works with the UI unchanged.
 
 | Route | File |
 |---|---|
-| `GET /` | `web/index.html` |
+| `GET /` | `web/index.html` (built from `web/pages/`) |
 | `GET /settings` | `web/settings.html` (sub-pages by hash: `#policy`, `#schedule`, `#autoapps`, `#encryption`, `#verify`, `#cloud`, `#recovery`, `#notify`, `#history`, `#appearance`, `#security`, `#about`) |
 | `GET /login` | `web/login.html` (302 to `/` when already signed in or auth disabled) |
 | `GET /static/*` | `web/static/*` |

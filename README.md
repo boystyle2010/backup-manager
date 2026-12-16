@@ -199,6 +199,7 @@ On the first visit you create the admin account. The app controls Docker through
 | `AUTH_DISABLED=1` | Turn the login off (not recommended) |
 | `SELF_CONTAINER_NAME` | Name of this container if you changed it (it is never stopped or backed up by itself) |
 | `BACKUP_ROOT` | Where backups, settings and the account live (default `/DATA/Backups`) |
+| `DOCKER_HOST` | Docker Engine API to use (default `unix:///var/run/docker.sock`) |
 
 **Failed sign-ins:** 3 wrong attempts (password, 2FA code, Home OS ticket) lock that IP for 5 minutes. 3 more within
 24 hours block an unknown IP for good; it shows up in Settings → History (Security) and is sent as a notification.
@@ -289,9 +290,34 @@ cd web && npm ci && npm run build      # or: npm run watch
 cd ../app && BACKUP_ROOT=/tmp/cbm uvicorn main:app --port 8095
 ```
 
-`web/static/vendor/` and `web/static/css/app.css` are build output and are not committed.
+Edit the sources, not the build output:
+
+- **Pages:** `web/pages/` (`index.html`, `settings.html`, `login.html` and one partial per Settings page or
+  dashboard sheet, joined by `<!-- @include … -->`). `web/*.html` are built.
+- **Strings:** `web/i18n/en.json` and `vi.json`. The build stops if a key or a `{placeholder}` is missing in one language.
+- **Settings logic:** shared state and saving in `static/js/settings.js`, each page in `static/js/settings/<page>.js`.
+- **Styles:** Tailwind utilities; design tokens are in `@theme` (`text-muted`, `bg-glass`, `rounded-card`, …) in
+  `static/css/tailwind.input.css`, glass components in `glass.css`.
+
+`web/*.html`, `web/static/js/strings.js`, `web/static/vendor/` and `web/static/css/app.css` are build output and are not committed.
 
 The UI only uses the JSON API described in [`docs/API.md`](docs/API.md) and relative URLs, so it works at `/`, behind the Home OS proxy, and with any backend that follows that contract.
+
+## Go server (preview)
+
+The same app is being ported to Go (`docs/PLAN-GO-TAILWIND.md`): same API, same files in `BACKUP_ROOT`, so you can
+switch either way and keep the account, settings and every backup. The image is smaller (static binary + rclone on
+distroless, no Python) and starts at once.
+
+```bash
+cd web && npm ci && npm run build && cd ..
+go run ./cmd/backup-manager                         # LISTEN_ADDR=0.0.0.0:8095, same variables as above
+docker build -f go.Dockerfile -t backup-manager:go .
+```
+
+Tests: `go test ./...` runs the unit tests and the black-box parity suite against the Go server;
+`PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test ./tests/parity` runs the same suite against the Python server.
+`tests/docker-e2e.sh <image>` backs up and restores a real container (CI runs it for both images).
 
 ---
 

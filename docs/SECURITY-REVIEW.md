@@ -14,6 +14,11 @@ First full read of the Python server (`app/`) and the UI (`web/`), done while st
 | 5 | Bug | A failed restore left the app's container **stopped**. | Restarted in `finally` when the restore had stopped it. |
 | 6 | Bug | "Is a task running?" and "start the task" were two steps: two quick clicks, or a schedule firing during a manual task, could run **two tasks at once** (shared progress / cancel). | `claim_task()` checks and claims under a lock (API + scheduler). |
 
+| 7 | Bug | Restore dropped file **owner and mode** (Python `tarfile` filter `"data"` clears them): databases running as another user (postgres 999, mysql) could not open their files after a restore. | Owner, group and mode are kept (`numeric_owner`), also when the data is copied across filesystems. FIFOs and device files in an archive are skipped. |
+| 8 | Bug | Name checks used `re.match` with `$`, so `"app\n"` passed. | `fullmatch` for app / version / remote names. |
+| 9 | Security | Encrypted restore wrote the **decrypted archive to disk** before extracting. | Go server: decrypt → decompress → extract as one stream (no plaintext temp file); a wrong password or a changed file stops before anything is written (AES-GCM). |
+| 10 | Bug | The UI could see a task as "done" before its history entry existed (race). | Go server: the final task state is published only after history and notifications are written; a newer task's progress can never be overwritten by an older one. |
+
 ## Reviewed, no change needed
 
 - **Sign-in:** scrypt (n=2^14), cookie HMAC keyed by a server secret *and* the credentials (password change ends every session),
@@ -45,6 +50,8 @@ All of the above is covered by the parity suite (`tests/parity`), which runs aga
    that run an `ssh` command). That is by design; turning on 2FA is the main protection.
 
 ## For the Go port
+
+Status: the Go server keeps all of the fixes below and the parity suite checks them on both servers.
 
 - Archive extraction must keep fix 1 (links allowed, nothing written through a link, `..` and absolute names refused).
 - Run external commands with output to files or a reader goroutine (fix 2), fail closed on encryption (fix 3),
