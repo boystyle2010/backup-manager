@@ -27,7 +27,7 @@ class ValidationError(ValueError):
 
 
 def is_safe_name(val) -> bool:
-    return isinstance(val, str) and val not in (".", "..") and bool(SAFE_NAME_RE.match(val))
+    return isinstance(val, str) and val not in (".", "..") and bool(SAFE_NAME_RE.fullmatch(val))
 
 
 # ---------------- settings ----------------
@@ -100,7 +100,7 @@ def sanitize_settings(body: dict, current: dict) -> dict:
             if not isinstance(val, str):
                 raise ValidationError("rclone_remote: expected text")
             val = val.strip().rstrip("/")
-            if val and not REMOTE_RE.match(val):
+            if val and not REMOTE_RE.fullmatch(val):
                 raise ValidationError("rclone_remote: use the form remote:folder")
             out[key] = val
         elif key == "encryption_password":
@@ -132,7 +132,7 @@ def sanitize_settings(body: dict, current: dict) -> dict:
             if not isinstance(val, str):
                 raise ValidationError("rclone_remote_2: expected text")
             val = val.strip().rstrip("/")
-            if val and not REMOTE_RE.match(val):
+            if val and not REMOTE_RE.fullmatch(val):
                 raise ValidationError("rclone_remote_2: use the form remote:folder")
             out[key] = val
         # ---- verification ----
@@ -275,7 +275,7 @@ def check_manifest_shape(manifest: dict, app_name: str, version_id: str):
     if manifest.get("archive_file") not in ARCHIVE_FILES:
         raise ValidationError("manifest: unexpected archive file name")
     for m in manifest.get("mounts_map", []) or []:
-        if not isinstance(m, dict) or not ARCNAME_RE.match(str(m.get("arcname", ""))):
+        if not isinstance(m, dict) or not ARCNAME_RE.fullmatch(str(m.get("arcname", ""))):
             raise ValidationError("manifest: invalid mount entry")
 
 

@@ -1,5 +1,5 @@
-// Command backup-manager is the Go server of Backup Manager Pro (work in progress, see
-// docs/PLAN-GO-TAILWIND.md). It serves the same UI and the API in docs/API.md.
+// Command backup-manager is the Go server of Backup Manager Pro. It serves the UI and the API in
+// docs/API.md (see docs/PLAN-GO-TAILWIND.md).
 package main
 
 import (
@@ -13,10 +13,16 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	_ "time/tzdata" // schedules follow TZ even in a minimal image
 
 	"github.com/boystyle2010/backup-manager/internal/auth"
 	"github.com/boystyle2010/backup-manager/internal/config"
+	"github.com/boystyle2010/backup-manager/internal/docker"
+	"github.com/boystyle2010/backup-manager/internal/engine"
+	"github.com/boystyle2010/backup-manager/internal/history"
 	"github.com/boystyle2010/backup-manager/internal/httpapi"
+	"github.com/boystyle2010/backup-manager/internal/schedule"
+	"github.com/boystyle2010/backup-manager/internal/settings"
 	"github.com/boystyle2010/backup-manager/web"
 )
 
@@ -32,12 +38,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("auth: %v", err)
 	}
+	st := settings.NewStore(cfg.BackupRoot)
+	hist := history.New(filepath.Join(cfg.BackupRoot, "history.json"))
+	eng, err := engine.New(cfg, st, hist, docker.New(cfg.DockerHost))
+	if err != nil {
+		log.Fatalf("engine: %v", err)
+	}
+	eng.Sched = schedule.New()
+	eng.ReloadScheduler()
+	go eng.EnforceAllRetentions()
+
 	var webFS fs.FS = web.FS
 	if cfg.WebRoot != "" {
 		webFS = os.DirFS(cfg.WebRoot)
 	}
 	srv := &http.Server{
-		Addr: cfg.Addr, Handler: httpapi.New(cfg, a, webFS),
+		Addr: cfg.Addr, Handler: httpapi.New(cfg, a, eng, webFS),
 		ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second,
 	}
 	go func() {

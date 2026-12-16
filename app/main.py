@@ -256,6 +256,7 @@ PROC_LOCK = threading.Lock()
 CACHE_LOCK = threading.Lock()
 REPORT_LOCK = threading.Lock()
 _DOCKER_CLIENT = None
+DOCKER_HOST = os.getenv("DOCKER_HOST") or "unix://var/run/docker.sock"
 
 class TaskCancelledError(Exception):
     pass
@@ -291,12 +292,12 @@ def get_docker_client():
     global _DOCKER_CLIENT
     try:
         if _DOCKER_CLIENT is None:
-            _DOCKER_CLIENT = docker.DockerClient(base_url="unix://var/run/docker.sock", version="auto", timeout=30)
+            _DOCKER_CLIENT = docker.DockerClient(base_url=DOCKER_HOST, version="auto", timeout=30)
         else:
             _DOCKER_CLIENT.ping()
         return _DOCKER_CLIENT
     except Exception:
-        _DOCKER_CLIENT = docker.DockerClient(base_url="unix://var/run/docker.sock", version="auto", timeout=30)
+        _DOCKER_CLIENT = docker.DockerClient(base_url=DOCKER_HOST, version="auto", timeout=30)
         return _DOCKER_CLIENT
 
 def load_last_report() -> dict:
@@ -1262,16 +1263,39 @@ def open_archive_for_read(archive: Path, workdir: Path):
     return tarfile.open(archive, "r:gz"), lambda: None
 
 def restore_tar_filter(member, dest_path):
-    """tarfile's "data" filter, except that symlinks may point anywhere (absolute or outside).
+    """tarfile's "data" filter for the path checks, but it gives the app its files back as they were.
 
-    Apps keep links like config/tz -> /usr/share/zoneinfo/... that only make sense inside their own
-    container; the "data" filter refused them, so such backups could not be restored. Keeping a link is
-    safe: the link's own path is still checked, and every later member's path is resolved with realpath()
-    by the filter, so nothing can be written THROUGH a link to a place outside the extract folder."""
-    if member.issym():
-        checked = tarfile.data_filter(member.replace(linkname="placeholder", deep=False), dest_path)
-        return checked.replace(linkname=member.linkname, deep=False) if checked is not None else None
-    return tarfile.data_filter(member, dest_path)
+    - Symlinks may point anywhere (absolute or outside): apps keep links like config/tz -> /usr/share/zoneinfo/...
+      that only make sense inside their own container. Keeping a link is safe: the link's own path is still
+      checked, and every later member's path is resolved with realpath() by the filter, so nothing can be
+      written THROUGH a link to a place outside the extract folder.
+    - Owner (numeric uid / gid) and permission bits are kept: the "data" filter drops both, so restored files
+      belonged to root and folders got default modes (a database running as its own user, or PostgreSQL that
+      wants 0700, could no longer start).
+    - Devices / FIFOs are skipped instead of failing the whole restore."""
+    if member.ischr() or member.isblk() or member.isfifo():
+        return None
+    probe = member.replace(linkname="placeholder", deep=False) if member.issym() else member
+    checked = tarfile.data_filter(probe, dest_path)
+    if checked is None:
+        return None
+    return checked.replace(linkname=member.linkname, mode=member.mode & 0o7777, uid=member.uid, gid=member.gid,
+                           uname=member.uname, gname=member.gname, deep=False)
+
+def copy_owner(src_root: Path, dst_root: Path):
+    """shutil.copytree / copy2 keep modes and times but not the owner: copy uid / gid (also of symlinks)."""
+    def own(s, d):
+        try:
+            st = os.lstat(s)
+            os.lchown(d, st.st_uid, st.st_gid)
+        except OSError:
+            pass
+    own(src_root, dst_root)
+    if src_root.is_dir() and not src_root.is_symlink():
+        for root, dirs, files in os.walk(src_root):
+            rel = os.path.relpath(root, src_root)
+            for n in dirs + files:
+                own(os.path.join(root, n), os.path.join(dst_root, rel, n))
 
 def _check_cancel():
     if CANCEL_EVENT.is_set():
@@ -1583,7 +1607,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
         try:
             tar, cleanup = open_archive_for_read(tar_to_extract, ver_dir)
             with tar:
-                tar.extractall(path=temp_extract, filter=restore_tar_filter)
+                tar.extractall(path=temp_extract, filter=restore_tar_filter, numeric_owner=True)
 
             for m_info in manifest.get("mounts_map", []):
                 if not should_backup_mount(m_info.get("source", ""), app_name):
@@ -1607,6 +1631,7 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
                         if dest_src.is_symlink():
                             dest_src.unlink()
                         shutil.copy2(arc_path, dest_src, follow_symlinks=False)
+                    copy_owner(arc_path, dest_src)
         finally:
             cleanup()
             shutil.rmtree(temp_extract, ignore_errors=True)

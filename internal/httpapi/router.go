@@ -6,29 +6,32 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/boystyle2010/backup-manager/internal/auth"
 	"github.com/boystyle2010/backup-manager/internal/config"
+	"github.com/boystyle2010/backup-manager/internal/engine"
 	"github.com/boystyle2010/backup-manager/internal/history"
+	"github.com/boystyle2010/backup-manager/internal/update"
 )
 
 type Server struct {
-	cfg  config.Config
-	auth *auth.Store
-	hist *history.History
-	web  fs.FS
-	mux  *http.ServeMux
-	page *pageCache
+	cfg    config.Config
+	auth   *auth.Store
+	eng    *engine.Engine
+	hist   *history.History
+	update *update.Checker
+	web    fs.FS
+	mux    *http.ServeMux
+	page   *pageCache
 	// notify(level, titleKey, message, event, extra) sends a notification when the settings allow it
 	notify func(level, titleKey, message, event string, extra map[string]any)
 }
 
-func New(cfg config.Config, a *auth.Store, web fs.FS) *Server {
-	s := &Server{cfg: cfg, auth: a, web: web, mux: http.NewServeMux(),
-		hist: history.New(filepath.Join(cfg.BackupRoot, "history.json"))}
+func New(cfg config.Config, a *auth.Store, eng *engine.Engine, web fs.FS) *Server {
+	s := &Server{cfg: cfg, auth: a, eng: eng, web: web, mux: http.NewServeMux(), hist: eng.Hist,
+		notify: eng.Notify, update: update.New(cfg.Version, cfg.UpdateCheck)}
 	a.OnEvent = s.onAuthEvent
 	s.page = newPageCache(web, cfg.Version)
 	s.routes()
@@ -42,11 +45,10 @@ func (s *Server) routes() {
 	})
 	s.authRoutes()
 	s.miscRoutes()
+	s.taskRoutes()
+	s.cloudRoutes()
+	s.settingsRoutes()
 	s.pageRoutes()
-	// Not ported yet: answer clearly instead of a bare 404.
-	m.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		fail(w, http.StatusNotImplemented, "not_implemented")
-	})
 	m.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fail(w, 404, "Not Found") })
 }
 

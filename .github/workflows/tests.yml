@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: Install rclone and zstd (Cloud and zstd tests)
+        run: sudo apt-get update -q && sudo apt-get install -y -q rclone zstd
       - name: Install Python requirements
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
       - name: Go vet
