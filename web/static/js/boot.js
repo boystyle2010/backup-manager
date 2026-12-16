@@ -191,6 +191,24 @@
     window.CBM_SPLASH(false);
   }
 
+  // The dashboard has its first data (cbm:ready): keep the timings of this load for Settings → About
+  // ("Last app start"), so a slow start can be told apart: network, server or this device.
+  if (h.dataset.page === 'app' && !inSheet) {
+    window.addEventListener('cbm:ready', function () {
+      try {
+        var ready = performance.now(), n = performance.getEntriesByType('navigation')[0];
+        if (!n || n.type === 'back_forward') return;
+        var api = performance.getEntriesByType('resource').filter(function (r) { return /\/api\/overview/.test(r.name); })[0];
+        var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+        localStorage.setItem('cbm_lt', JSON.stringify({ at: Date.now(), conn: Math.round(n.requestStart || 0),
+          wait: Math.round(n.requestStart ? n.responseStart - n.requestStart : n.responseStart), html: Math.round(n.responseEnd),
+          api: api ? Math.round(api.responseEnd - api.startTime) : 0, reuse: n.connectStart === n.connectEnd,
+          ready: Math.round(ready), splash: !!document.getElementById('cbm-splash'),
+          how: inFrame ? 'homeos' : standalone ? 'pwa' : 'browser' }));
+      } catch (e) {}
+    }, { once: true });
+  }
+
   window.CBM_APPLY_UI();
   if (emb && parentRoot && !inSheet) {
     try {

@@ -44,10 +44,10 @@
         </div>
         <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn !w-11 !h-11 shrink-0 mt-1" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
       </div>
-      <div x-show="page !== 'home'" data-settings-nav class="flex items-center gap-2 h-[50px]">
-        <button type="button" @click="settingsBack()" class="icon-btn glass-btn"><svg><use href="#i-chevron-left"/></svg></button>
-        <h2 class="flex-1 min-w-0 truncate font-extrabold text-[17px] text-center" x-text="pageTitle()"></h2>
-        <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
+      <div x-show="page !== 'home'" data-settings-nav class="flex items-center gap-2 h-[56px]">
+        <button type="button" @click="settingsBack()" class="icon-btn glass-btn !w-11 !h-11 [&>svg]:!w-[21px] [&>svg]:!h-[21px]" :aria-label="t('back')"><svg><use href="#i-chevron-left"/></svg></button>
+        <h2 class="flex-1 min-w-0 truncate font-extrabold text-[18px] text-center" x-text="pageTitle()"></h2>
+        <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn !w-11 !h-11 [&>svg]:!w-[21px] [&>svg]:!h-[21px]" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
       </div>
 
       <!-- @include settings/home.html -->

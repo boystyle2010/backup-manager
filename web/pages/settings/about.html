@@ -1,32 +1,41 @@
-<!-- ABOUT -->
+<!-- ABOUT (same layout as OmniDrive Pro → About) -->
 <div x-show="page === 'about'" class="space-y-6 pt-3">
-  <div class="flex flex-col items-center text-center gap-2 pt-2">
+  <!-- hero: icon, name, version + update chip, image -->
+  <div class="ios-group flex flex-col items-center text-center gap-2 px-4 py-6">
     <span class="brand-squircle block w-20 h-20"><img src="static/icon.png" alt="" data-brand-icon /></span>
-    <div class="text-[20px] font-extrabold flex items-center gap-1.5">Backup Manager <span class="pro-badge">Pro</span></div>
-    <div class="text-[13px] text-muted" x-text="t('subtitle')"></div>
+    <div class="text-[21px] font-extrabold flex items-center gap-1.5 pt-1">Backup Manager <span class="pro-badge">Pro</span></div>
+    <div class="text-[14px] text-muted" x-text="t('subtitle')"></div>
+    <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+      <span class="about-chip text-sky-400 border-sky-400/40 bg-sky-400/10 font-mono" x-text="data.version ? 'v' + data.version : '…'"></span>
+      <span x-show="upd.data?.has_update" class="about-chip text-amber-500 border-amber-400/50 bg-amber-400/12" x-text="t('aboutUpdChip')"></span>
+      <span x-show="upd.data && upd.data.enabled && !upd.data.has_update" class="about-chip text-emerald-500 border-emerald-400/50 bg-emerald-400/12" x-text="t('aboutOkChip')"></span>
+      <span x-show="upd.busy && !upd.data" class="about-chip text-muted border-[var(--glass-border)]" x-text="t('updChecking')"></span>
+      <span x-show="upd.error && !upd.data" class="about-chip text-rose-400 border-rose-400/50 bg-rose-400/10" x-text="t('aboutErrChip')"></span>
+    </div>
+    <div class="text-[12.5px] text-subtle font-mono pt-1 break-all"><span class="whitespace-nowrap">ghcr.io/boystyle2010/</span><wbr><span class="whitespace-nowrap">backup-manager:latest</span></div>
   </div>
 
-  <!-- Update status -->
+  <!-- updates -->
   <div>
-    <div class="ios-label" x-text="t('updTitle')"></div>
+    <div class="set-label" x-text="t('updTitle')"></div>
     <div class="ios-group">
-      <div class="ios-row !items-start gap-3">
-        <span class="ios-ic mt-0.5" :class="upd.data?.has_update ? 'bg-gradient-to-br from-amber-400 to-orange-500' : (upd.error ? 'bg-gradient-to-br from-rose-400 to-rose-600' : 'bg-gradient-to-br from-emerald-400 to-emerald-600')">
-          <svg :class="upd.busy ? 'animate-spin' : ''"><use :href="upd.busy ? '#i-spinner' : (upd.data?.has_update ? '#i-cloud-down' : (upd.error ? '#i-warn' : '#i-check-circle'))"/></svg>
+      <button type="button" class="set-row" :disabled="upd.busy || (upd.data && !upd.data.enabled)" @click="checkUpdate(true)">
+        <span class="set-ic" :class="upd.data?.has_update ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-emerald-400 to-emerald-600'">
+          <svg :class="upd.busy ? 'animate-spin' : ''"><use :href="upd.busy ? '#i-spinner' : '#i-refresh'"/></svg>
         </span>
-        <span class="min-w-0 flex-1">
-          <span class="block text-[14.5px] font-bold"
-                x-text="upd.busy && !upd.data ? t('updChecking') : upd.error && !upd.data ? upd.error : !upd.data?.enabled && upd.data ? t('updDisabled') : upd.data?.has_update ? t('updAvailable') + ' v' + upd.data.latest : t('updLatest')"></span>
-          <span class="block text-[12px] text-muted mt-0.5">
-            <span x-text="t('updCurrent') + ' v' + (upd.data?.current || data.version || '')"></span>
-            <template x-if="upd.data?.latest"><span x-text="' · ' + t('updNewest') + ' v' + upd.data.latest"></span></template>
-            <template x-if="upd.data?.checked_at"><span x-text="' · ' + t('updChecked') + ' ' + updCheckedAgo()"></span></template>
-          </span>
+        <span class="flex-1 min-w-0">
+          <span class="block text-[16.5px] font-semibold" x-text="t('updCheck')"></span>
+          <span class="block text-[14px] text-muted mt-0.5" x-text="aboutUpdSub()"></span>
         </span>
-      </div>
-      <button type="button" class="ios-row justify-center text-sky-400 font-bold text-[14.5px] gap-2" :disabled="upd.busy || (upd.data && !upd.data.enabled)" @click="checkUpdate(true)">
-        <svg class="w-4 h-4" :class="upd.busy ? 'animate-spin' : ''"><use href="#i-refresh"/></svg><span x-text="t('updCheck')"></span>
       </button>
+      <a x-show="upd.data?.has_update" class="set-row" :href="upd.data?.url" target="_blank" rel="noopener noreferrer">
+        <span class="set-ic bg-gradient-to-br from-amber-400 to-orange-500"><svg><use href="#i-doc"/></svg></span>
+        <span class="flex-1 min-w-0">
+          <span class="block text-[16.5px] font-semibold" x-text="t('aboutWhatsNewIn') + ' v' + (upd.data?.latest || '')"></span>
+          <span class="block text-[14px] text-muted mt-0.5" x-text="t('aboutReleaseNotes')"></span>
+        </span>
+        <svg class="ios-chevron !w-[18px] !h-[18px]"><use href="#i-external"/></svg>
+      </a>
     </div>
     <div x-show="upd.data?.has_update" class="mt-3 space-y-3">
       <div x-show="upd.data?.notes" class="glass-inset rounded-2xl p-3.5 max-h-60 overflow-y-auto">
@@ -40,23 +49,76 @@
         </div>
       </div>
       <div class="ios-foot !pt-0" x-text="t('updHow')"></div>
-      <a :href="upd.data?.url" target="_blank" rel="noopener noreferrer" class="glass-btn-primary w-full h-11 rounded-2xl text-[14px] font-bold inline-flex items-center justify-center gap-2">
-        <svg class="w-4 h-4"><use href="#i-globe"/></svg><span x-text="t('updOpen')"></span>
-      </a>
     </div>
   </div>
 
-  <div class="ios-group">
-    <div class="ios-row text-[14px]"><span x-text="t('version')"></span><span class="text-muted font-mono" x-text="data.version"></span></div>
-    <a class="ios-row text-[14px]" href="https://github.com/boystyle2010/backup-manager" target="_blank" rel="noopener noreferrer"><span>GitHub</span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></a>
-    <a class="ios-row text-[14px]" href="https://github.com/boystyle2010/backup-manager/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><span x-text="t('changelog')"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></a>
+  <!-- version -->
+  <div>
+    <div class="set-label" x-text="t('version')"></div>
+    <div class="ios-group">
+      <div class="set-row">
+        <span class="set-ic bg-gradient-to-br from-sky-400 to-blue-600"><svg><use href="#i-cube"/></svg></span>
+        <span class="flex-1 min-w-0 text-[16.5px] font-semibold" x-text="t('version')"></span>
+        <span class="text-[15px] text-muted" x-text="data.version ? 'v' + data.version : '…'"></span>
+      </div>
+      <div class="set-row">
+        <span class="set-ic bg-gradient-to-br from-violet-400 to-purple-600"><svg><use href="#i-grid"/></svg></span>
+        <span class="flex-1 min-w-0 text-[16.5px] font-semibold" x-text="t('aboutPlatform')"></span>
+        <span class="text-[15px] text-muted" x-text="aboutPlatform()"></span>
+      </div>
+      <div x-show="data.auth.mode !== 'disabled' && data.auth.user" class="set-row">
+        <span class="set-ic bg-gradient-to-br from-emerald-400 to-emerald-600"><svg><use href="#i-shield"/></svg></span>
+        <span class="flex-1 min-w-0 text-[16.5px] font-semibold" x-text="t('aboutRole')"></span>
+        <span class="text-[15px] text-muted truncate max-w-[45%]" x-text="t('aboutAdmin') + ' · ' + data.auth.user"></span>
+      </div>
+    </div>
   </div>
-  <div class="glass-inset rounded-2xl p-4 text-[12px] leading-relaxed text-muted space-y-1">
-    <p class="font-semibold text-[12.5px] text-fg" x-text="t('aboutCopyright')"></p>
-    <p>Copyright © 2026 <a href="https://github.com/boystyle2010" target="_blank" rel="noopener noreferrer" class="text-sky-400 font-semibold">boystyle2010</a>.</p>
+
+  <!-- last app start (recorded by boot.js when the dashboard has its first data) -->
+  <div x-show="lastStart()">
+    <div class="set-label" x-text="t('aboutLastStart')"></div>
+    <div class="ios-group">
+      <template x-for="r in lastStartRows()" :key="r.k">
+        <div class="set-row">
+          <span class="set-ic" :class="r.cls"><svg><use :href="'#' + r.icon"/></svg></span>
+          <span class="flex-1 min-w-0">
+            <span class="block text-[16.5px] font-semibold" x-text="r.title"></span>
+            <span x-show="r.sub" class="block text-[14px] text-muted mt-0.5 truncate" x-text="r.sub"></span>
+          </span>
+          <span class="text-[15px] text-muted tabular-nums shrink-0" x-text="r.ms + ' ms'"></span>
+        </div>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('aboutStartFoot')"></div>
+  </div>
+
+  <!-- project -->
+  <div>
+    <div class="set-label" x-text="t('aboutProject')"></div>
+    <div class="ios-group">
+      <template x-for="l in aboutLinks()" :key="l.k">
+        <a class="set-row" :href="l.href" target="_blank" rel="noopener noreferrer">
+          <span class="set-ic" :class="l.cls"><svg><use :href="'#' + l.icon"/></svg></span>
+          <span class="flex-1 min-w-0">
+            <span class="block text-[16.5px] font-semibold" x-text="l.title"></span>
+            <span class="block text-[14px] text-muted mt-0.5 truncate" x-text="l.sub"></span>
+          </span>
+          <svg class="ios-chevron !w-[18px] !h-[18px]"><use href="#i-external"/></svg>
+        </a>
+      </template>
+    </div>
+  </div>
+
+  <!-- copyright -->
+  <div class="ios-group p-5 text-[14px] leading-relaxed text-muted space-y-2.5">
+    <p class="font-bold text-[16px] text-fg" x-text="t('aboutCopyright')"></p>
+    <p>Copyright © <span x-text="Math.max(2026, new Date().getFullYear())"></span> <a href="https://github.com/boystyle2010" target="_blank" rel="noopener noreferrer" class="text-sky-400 font-semibold">boystyle2010</a> (Minh Hua).</p>
     <p x-text="t('aboutLicenseText')"></p>
-    <p x-text="t('aboutCopyrightText')"></p>
-    <a href="https://github.com/boystyle2010/backup-manager/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="inline-block text-sky-400 font-semibold pt-0.5" x-text="t('aboutReadLicense')"></a>
+    <p x-text="t('aboutOssText')"></p>
+    <a href="https://github.com/boystyle2010/backup-manager/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="inline-block text-sky-400 font-semibold" x-text="t('aboutReadLicense')"></a>
   </div>
-  <p class="text-center text-[11px] text-subtle" x-text="'© 2026 boystyle2010 · Backup Manager Pro v' + (data.version || '')"></p>
+  <p class="text-center text-[13px] text-subtle leading-relaxed px-4">
+    <span x-text="t('aboutMadeWith')"></span> <svg class="inline w-3.5 h-3.5 -mt-0.5 text-rose-500 fill-current"><use href="#i-heart"/></svg>
+    <span x-text="t('aboutCredit')"></span>
+  </p>
 </div>
