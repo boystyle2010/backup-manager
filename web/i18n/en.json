@@ -453,6 +453,7 @@
   "apExcludes": "Exclusions",
   "apExcludesPh": "One pattern per line, e.g.:\ncache\n*.log\nthumbs/",
   "apExcludesFoot": "Paths relative to the data folder, * and ? supported. Matching a folder skips the whole folder.",
+  "apBuiltinExcludes": "Always skipped (the app’s own data, kept on restore):",
   "apHooks": "Before / after commands",
   "apPre": "Before backup",
   "apPost": "After backup",

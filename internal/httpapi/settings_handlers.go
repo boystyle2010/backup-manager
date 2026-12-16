@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/boystyle2010/backup-manager/internal/engine"
 	"github.com/boystyle2010/backup-manager/internal/notify"
 	"github.com/boystyle2010/backup-manager/internal/safety"
 	"github.com/boystyle2010/backup-manager/internal/settings"
@@ -21,7 +22,17 @@ func (s *Server) settingsRoutes() {
 		if !safeSeg(w, app) {
 			return
 		}
-		writeJSON(w, 200, appSettingsJSON(s.eng.AppConfig(app), !contains(s.eng.Settings.Load().Strings("excluded_auto_apps"), app)))
+		out := appSettingsJSON(s.eng.AppConfig(app), !contains(s.eng.Settings.Load().Strings("excluded_auto_apps"), app))
+		image := ""
+		if ct, err := s.eng.Docker.Inspect(r.Context(), app); err == nil {
+			image = ct.Image()
+		}
+		builtin := engine.BuiltinExcludes(app, image)
+		if builtin == nil {
+			builtin = []string{}
+		}
+		out["builtin_excludes"] = builtin // always skipped for this app, on top of "excludes"
+		writeJSON(w, 200, out)
 	})
 	m.HandleFunc("POST /api/apps/{app}/settings", s.saveAppSettings)
 	m.HandleFunc("POST /api/notify/test", func(w http.ResponseWriter, _ *http.Request) {

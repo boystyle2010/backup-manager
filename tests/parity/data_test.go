@@ -1,6 +1,8 @@
 package parity
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -673,5 +675,58 @@ func TestShutdownDuringBackup(t *testing.T) {
 	left, _ := os.ReadDir(filepath.Join(s.root, "apps", "app1"))
 	if len(left) != 0 {
 		t.Fatalf("partial backup left: %v", left)
+	}
+}
+
+// AppManager keeps its own backups of other apps in app-backups/ and the Trivy scanner in trivy/: they
+// are not archived with it, and a restore leaves them where they are.
+func TestAppManagerBuiltinExcludes(t *testing.T) {
+	d := newFakeDocker(t)
+	data := t.TempDir()
+	dir := filepath.Join(data, "appmanager", "data")
+	for rel, body := range map[string]string{"app.db": "v1", "app-backups/home-os/1.tar.gz": "big",
+		"trivy/cache/db.bin": "scanner", "compose-good/x.yml": "kept in the archive"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755)
+		os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644)
+	}
+	d.add("manager", "ghcr.io/boystyle2010/appmanager-pro:latest", [2]string{dir, "/app/data"})
+	s := startData(t, d, data)
+	if st := s.run("POST", "/api/backup/manager", nil); st["status"] != "completed" {
+		t.Fatalf("backup: %v\n%s", st, s.log)
+	}
+	ver := s.versions("manager")[0]
+	f, err := os.Open(filepath.Join(s.root, "apps", "manager", ver, "appdata.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz, _ := gzip.NewReader(f)
+	tr := tar.NewReader(gz)
+	var names []string
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		names = append(names, h.Name)
+	}
+	f.Close()
+	all := strings.Join(names, "\n")
+	if strings.Contains(all, "app-backups") || strings.Contains(all, "trivy") || !strings.Contains(all, "compose-good/x.yml") {
+		t.Fatalf("archive:\n%s", all)
+	}
+	if b := s.get("/api/apps/manager/settings").json(t)["builtin_excludes"]; fmt.Sprint(b) != "[app-backups trivy]" {
+		t.Fatalf("builtin_excludes %v", b)
+	}
+
+	os.WriteFile(filepath.Join(dir, "app.db"), []byte("v2"), 0o644)
+	os.WriteFile(filepath.Join(dir, "app-backups", "home-os", "2.tar.gz"), []byte("newer"), 0o644)
+	if st := s.run("POST", "/api/restore", map[string]any{"app_name": "manager", "version_id": ver}); st["status"] != "completed" {
+		t.Fatalf("restore: %v\n%s", st, s.log)
+	}
+	for rel, want := range map[string]string{"app.db": "v1", "app-backups/home-os/1.tar.gz": "big",
+		"app-backups/home-os/2.tar.gz": "newer", "trivy/cache/db.bin": "scanner", "compose-good/x.yml": "kept in the archive"} {
+		if b, _ := os.ReadFile(filepath.Join(dir, rel)); string(b) != want {
+			t.Errorf("%s = %q, want %q", rel, b, want)
+		}
 	}
 }

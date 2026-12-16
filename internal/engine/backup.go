@@ -126,6 +126,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	}
 	upd("Đang kiểm tra dung lượng "+app+"...", "Đo kích thước AppData & kiểm tra giới hạn SSD", 10)
 	mounts := ct.Mounts()
+	excludes := excludesFor(app, ct.Image(), cfg.Excludes)
 	var est int64
 	for _, m := range mounts {
 		if !e.ShouldBackupMount(m.Source, app) {
@@ -134,7 +135,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		if _, err := os.Stat(m.Source); err != nil {
 			continue
 		}
-		ok, sz := e.mountSize(m.Source, limit-est, cfg.Excludes)
+		ok, sz := e.mountSize(m.Source, limit-est, excludes)
 		est += sz
 		if !ok || est > limit {
 			return nil, &SkipError{fmt.Sprintf("Phình quá mức cho phép (nặng hơn %s GB / giới hạn %s GB)",
@@ -211,7 +212,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	if app == "homeassistant" && (st["ha_auto_clean"] == nil || st.Bool("ha_auto_clean")) {
 		haClean()
 	}
-	backedUp, err := e.writeArchive(run, archive, useZstd, specFile, mounts, app, cfg.Excludes, limit, minFree, maxGB, minFreeGB)
+	backedUp, err := e.writeArchive(run, archive, useZstd, specFile, mounts, app, excludes, limit, minFree, maxGB, minFreeGB)
 	if err != nil {
 		return nil, err
 	}

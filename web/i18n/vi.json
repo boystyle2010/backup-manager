@@ -453,6 +453,7 @@
   "apExcludes": "Loại trừ",
   "apExcludesPh": "Mỗi dòng một mẫu, vd:\ncache\n*.log\nthumbs/",
   "apExcludesFoot": "Đường dẫn tương đối trong thư mục dữ liệu, hỗ trợ * và ?. Khớp tên thư mục thì bỏ cả thư mục.",
+  "apBuiltinExcludes": "Luôn bỏ qua (dữ liệu riêng của app, khôi phục không xoá):",
   "apHooks": "Lệnh trước / sau",
   "apPre": "Trước khi sao lưu",
   "apPost": "Sau khi sao lưu",

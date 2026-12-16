@@ -27,6 +27,10 @@
       <div class="ios-label" x-text="t('apExcludes')"></div>
       <textarea x-model="ap.f.excludesText" rows="3" spellcheck="false" autocapitalize="off" :placeholder="t('apExcludesPh')" class="code-input w-full p-3 font-mono text-[12.5px]"></textarea>
       <div class="ios-foot !pt-1" x-text="t('apExcludesFoot')"></div>
+      <div x-show="(ap.f.builtin_excludes || []).length" class="ios-foot !pt-1">
+        <span x-text="t('apBuiltinExcludes')"></span>
+        <span class="font-mono text-fg" x-text="(ap.f.builtin_excludes || []).join(', ')"></span>
+      </div>
     </div>
     <div>
       <div class="ios-label" x-text="t('apHooks')"></div>
