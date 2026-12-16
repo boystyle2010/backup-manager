@@ -244,16 +244,27 @@ def restore_roots() -> list[str]:
 
 def safe_restore_target(source: str, backup_root: Path) -> bool:
     """A manifest (possibly downloaded from the cloud) may only restore into a normalised absolute path under
-    one of RESTORE_ROOTS and never into the backup folder itself."""
+    one of RESTORE_ROOTS and never into the backup folder itself.
+
+    The folders ABOVE the target are resolved with realpath(): a symlink planted in a parent folder cannot
+    redirect the write outside RESTORE_ROOTS (or into BACKUP_ROOT). Symlinks that stay inside the allowed
+    folders (e.g. /DATA/AppData -> /DATA/disk2/AppData) keep working. The target itself is never followed:
+    restore removes a symlink there and writes a real folder / file."""
     if not isinstance(source, str) or not source.startswith("/") or "\x00" in source:
         return False
     norm = os.path.normpath(source)
-    if norm != source.rstrip("/") or "/../" in source + "/":
+    if norm != source.rstrip("/") or "/../" in source + "/" or norm == "/":
         return False
+    roots = restore_roots()
     br = str(backup_root).rstrip("/")
-    if norm == br or norm.startswith(br + "/"):
-        return False
-    return any(norm.startswith(root + "/") for root in restore_roots())
+    real = os.path.join(os.path.realpath(os.path.dirname(norm)), os.path.basename(norm))
+    for path, root_list, b in ((norm, roots, br),
+                               (real, [os.path.realpath(r) for r in roots], os.path.realpath(br))):
+        if path == b or path.startswith(b + "/"):
+            return False
+        if not any(path.startswith(root + "/") for root in root_list):
+            return False
+    return True
 
 
 def check_manifest_shape(manifest: dict, app_name: str, version_id: str):

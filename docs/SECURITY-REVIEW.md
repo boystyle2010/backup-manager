@@ -30,14 +30,14 @@ All of the above is covered by the parity suite (`tests/parity`), which runs aga
 
 ## Open points (not changed; need a decision)
 
-1. **Global lockout:** 100 failed logins in 5 min from *any* IPs lock out the admin too. This is a trade-off: it blocks
-   brute force, but someone on the network can deny sign-in. Option: exempt the IP that last signed in successfully.
+1. ~~Global lockout~~ — **done:** 3 failures lock an IP for 5 min, repeated failures block an unknown IP (History,
+   notification, Unblock / Trust in Settings → Security). The overall brake only applies to unknown IPs.
 2. **Unsigned (legacy) backups:** after "restore anyway", `container_spec.json` is trusted as is and can recreate a container
    with any binds or `privileged`. The UI asks first; the message could say this more plainly.
 3. **Recovery key import** adds its manifest signing keys and per-app `pre_cmd`/`post_cmd`. Only import keys you made.
-4. **Restore paths** are checked with `normpath`, not `realpath`: a symlink in a parent folder under `/DATA` can redirect
-   the write. Planting one already needs host access, and `realpath` would break setups where `/DATA/AppData` is a
-   symlink to another disk, so this was left as is.
+4. ~~Restore paths~~ — **done:** folders above each mount are resolved with `realpath` before the `RESTORE_ROOTS` /
+   `BACKUP_ROOT` check (links inside the allowed folders still work), every refused mount is listed with a hint, and
+   restore stops if old data could not be removed (a leftover symlink could redirect the copy).
 5. **Archive encryption** is `openssl enc -aes-256-cbc -pbkdf2` (no MAC). Integrity comes from the signed sha256 in the
    manifest. The Go port can keep reading this format and write an authenticated one (AES-GCM) for new backups.
 6. **The admin account is root on the host** (docker.sock, `pre_cmd` in any container, rclone backends such as sftp

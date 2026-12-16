@@ -423,6 +423,7 @@
     [/^mật khẩu hiện tại không đúng$/i, 'Current password is wrong'],
     [/^chữ ký gói sao lưu không hợp lệ.*$/i, 'Snapshot signature is invalid — it may have been modified. Restore refused.'],
     [/^bản sao lưu này chưa có chữ ký xác thực.*$/i, 'This snapshot is not signed (older version). Confirm to restore it.'],
+    [/^đường dẫn khôi phục không được phép:\s*(.+?) — chỉ ghi được vào RESTORE_ROOTS \((.+?)\).*$/i, 'Restore path not allowed: $1 — a restore may only write to RESTORE_ROOTS ($2); add that folder to RESTORE_ROOTS and mount it into the Backup Manager container if it really belongs to this app'],
     [/^đường dẫn khôi phục không được phép:\s*(.+)$/i, 'Restore path not allowed: $1'],
     [/^khóa khôi phục không hợp lệ(.*)$/i, 'Invalid recovery key$1'], [/^cụm mật khẩu bảo vệ khoá.*$/i, 'The passphrase needs at least 8 characters'],
     [/^lỗi toàn vẹn dữ liệu.*$/i, 'Integrity error: SHA-256 mismatch'], [/^giải mã thất bại.*$/i, 'Decryption failed: wrong password'],

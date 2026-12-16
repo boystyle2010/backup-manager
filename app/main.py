@@ -26,7 +26,7 @@ from auth import AuthStore, SESSION_COOKIE, validate_new_credentials
 from safety import (
     ValidationError, is_safe_name, sanitize_settings, public_settings, valid_rclone_conf,
     safe_restore_target, check_manifest_shape, ManifestSigner, file_sha256,
-    encrypt_recovery_key, decrypt_recovery_key, sanitize_app_settings, cron_trigger,
+    encrypt_recovery_key, decrypt_recovery_key, sanitize_app_settings, cron_trigger, restore_roots,
 )
 from notify import send as notify_send, should_send as notify_should, t as nt, channels as notify_channels
 from retention import keep_set
@@ -1525,10 +1525,13 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             raise HTTPException(status_code=400, detail="Lỗi toàn vẹn dữ liệu: Mã SHA-256 không khớp!")
 
         # Chỉ ghi vào thư mục được phép (RESTORE_ROOTS, mặc định /DATA & Docker volumes)
-        for m_info in manifest.get("mounts_map", []):
-            src = m_info.get("source", "")
-            if should_backup_mount(src, app_name) and not safe_restore_target(src, BACKUP_ROOT):
-                raise HTTPException(status_code=400, detail=f"Đường dẫn khôi phục không được phép: {src}")
+        # Every mount is checked; all refused paths are listed at once (nothing is written when one is refused)
+        refused = [m.get("source", "") for m in manifest.get("mounts_map", [])
+                   if should_backup_mount(m.get("source", ""), app_name) and not safe_restore_target(m.get("source", ""), BACKUP_ROOT)]
+        if refused:
+            raise HTTPException(status_code=400, detail="Đường dẫn khôi phục không được phép: " + ", ".join(refused[:10])
+                                + f" — chỉ ghi được vào RESTORE_ROOTS ({', '.join(restore_roots())}); thêm thư mục đó"
+                                " vào RESTORE_ROOTS và gắn (mount) nó vào container Backup Manager nếu đúng là của app này")
 
         tar_to_extract = archive_file
 
@@ -1584,6 +1587,9 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
                             dest_src.unlink()
                         elif dest_src.exists():
                             shutil.rmtree(dest_src, ignore_errors=True)
+                        if os.path.lexists(dest_src):
+                            # never copy into leftovers: a symlink left inside could redirect the copy
+                            raise Exception(f"Không xoá hết được dữ liệu cũ ở {dest_src} (đang bị khoá?)")
                         shutil.copytree(arc_path, dest_src, symlinks=True, dirs_exist_ok=True)
                     else:
                         if dest_src.is_symlink():
