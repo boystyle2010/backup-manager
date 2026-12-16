@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark" data-page="settings">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090f1d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Backup Manager · Settings</title>
+  <link rel="icon" type="image/png" href="static/icon.png" />
+  <link rel="apple-touch-icon" href="static/icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <script src="static/js/boot.js"></script>
+  <link rel="stylesheet" href="static/css/app.css" />
+  <script src="static/js/strings.js"></script>
+  <script src="static/js/i18n.js"></script>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/icons.js"></script>
+  <script src="static/js/common.js"></script>
+  <script src="static/js/settings.js"></script>
+  <script src="static/js/settings/about.js"></script>
+  <script src="static/js/settings/appearance.js"></script>
+  <script src="static/js/settings/autoapps.js"></script>
+  <script src="static/js/settings/cloud.js"></script>
+  <script src="static/js/settings/history.js"></script>
+  <script src="static/js/settings/notify.js"></script>
+  <script src="static/js/settings/recovery.js"></script>
+  <script src="static/js/settings/schedule.js"></script>
+  <script src="static/js/settings/security.js"></script>
+  <script src="static/js/settings/verify.js"></script>
+  <script src="static/vendor/qrcode.js"></script>
+  <script defer src="static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="settingsPage()">
+  <div class="ambient-bg"></div>
+  <div id="icon-sprite"></div>
+
+  <div class="page-layer min-h-screen" x-cloak>
+    <div class="max-w-2xl mx-auto px-4 pb-40" style="padding-top: calc(12px + var(--sat))">
+      <!-- top bar: large title on the home page (like Home OS), small centered title on sub-pages -->
+      <div x-show="page === 'home'" data-settings-nav class="flex items-start justify-between gap-3 pt-5 pb-1">
+        <div class="min-w-0">
+          <h1 class="text-[40px] leading-[1.05] font-extrabold tracking-tight" x-text="t('settingsTitle')"></h1>
+          <p class="text-[15px] text-muted mt-1.5" x-text="t('settingsSub')"></p>
+        </div>
+        <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn !w-11 !h-11 shrink-0 mt-1" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
+      </div>
+      <div x-show="page !== 'home'" data-settings-nav class="flex items-center gap-2 h-[50px]">
+        <button type="button" @click="settingsBack()" class="icon-btn glass-btn"><svg><use href="#i-chevron-left"/></svg></button>
+        <h2 class="flex-1 min-w-0 truncate font-extrabold text-[17px] text-center" x-text="pageTitle()"></h2>
+        <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
+      </div>
+
+      <!-- @include settings/home.html -->
+
+      <!-- @include settings/policy.html -->
+
+      <!-- @include settings/schedule.html -->
+
+      <!-- @include settings/auto-apps.html -->
+
+      <!-- @include settings/encryption.html -->
+
+      <!-- @include settings/verify.html -->
+
+      <!-- @include settings/cloud.html -->
+
+      <!-- @include settings/recovery-key.html -->
+
+      <!-- @include settings/notifications.html -->
+
+      <!-- @include settings/history.html -->
+
+      <!-- @include settings/appearance.html -->
+
+      <!-- @include settings/security.html -->
+
+      <!-- @include settings/about.html -->
+    </div>
+
+    <!-- Unsaved changes capsule — same as Home OS SaveBar: count, "Tap to see details" (old -> new, undo one),
+         undo all, Save; then a green "Changes saved" capsule. Server settings + this device's appearance. -->
+    <div x-show="allChanged().length || cap.state" x-transition.opacity class="fixed z-[55] inset-x-3 max-w-xl mx-auto" style="bottom: calc(14px + var(--sab))">
+      <div class="savebar glass-panel mx-auto" :class="[cap.open && allChanged().length ? 'is-open' : '', !allChanged().length && cap.state === 'saved' ? 'is-saved' : '']" role="region" aria-live="polite">
+        <div x-show="cap.open && allChanged().length" class="px-3 pt-3">
+          <div class="px-1.5 pb-2 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-muted" x-text="t('capChanges')"></div>
+          <ul class="space-y-1.5 max-h-56 overflow-y-auto pb-2">
+            <template x-for="k in allChanged()" :key="k">
+              <li class="savebar-item">
+                <span class="flex-1 min-w-0 truncate text-[13.5px] text-muted" x-text="describeChange(k)[0]"></span>
+                <span class="flex items-center gap-1.5 min-w-0 max-w-[62%] text-[13px]">
+                  <span class="savebar-old truncate" x-text="describeChange(k)[1]"></span>
+                  <svg class="w-3 h-3 shrink-0 text-muted"><use href="#i-chevron-right"/></svg>
+                  <span class="savebar-new truncate" x-text="describeChange(k)[2]"></span>
+                </span>
+                <button type="button" @click="revertOne(k)" class="savebar-undo w-7 h-7" :aria-label="t('capRevertOne')"><svg class="w-3.5 h-3.5"><use href="#i-undo"/></svg></button>
+              </li>
+            </template>
+          </ul>
+          <div class="h-px mx-1 bg-glass-border"></div>
+        </div>
+        <div x-show="!allChanged().length && cap.state === 'saved'" class="flex items-center justify-center gap-2 h-12 px-5 text-[14.5px] font-semibold text-emerald-500">
+          <span class="w-6 h-6 rounded-full grid place-items-center bg-emerald-500/20"><svg class="w-4 h-4"><use href="#i-check"/></svg></span>
+          <span x-text="t('capSaved')"></span>
+        </div>
+        <div x-show="allChanged().length" class="flex items-center gap-2 p-1.5 pl-2">
+          <button type="button" @click="cap.open = !cap.open" class="flex-1 min-w-0 flex items-center gap-2.5 text-left rounded-full py-1 pl-1 pr-2" :aria-expanded="cap.open">
+            <span x-show="cap.state !== 'error'" class="savebar-count" x-text="allChanged().length"></span>
+            <span x-show="cap.state === 'error'" class="savebar-count is-error"><svg class="w-4 h-4"><use href="#i-warn"/></svg></span>
+            <span class="min-w-0">
+              <span class="block text-[14.5px] font-semibold truncate" x-text="cap.state === 'error' ? t('capFailed') : (allChanged().length === 1 ? t('capOne') : t('capMany').replace('{n}', allChanged().length))"></span>
+              <span class="flex items-center gap-1 text-[12.5px] text-muted">
+                <span x-text="cap.open ? t('capHide') : t('capView')"></span>
+                <svg class="w-3 h-3 transition-transform" :class="cap.open ? 'rotate-90' : '-rotate-90'"><use href="#i-chevron-right"/></svg>
+              </span>
+            </span>
+          </button>
+          <button type="button" @click="discardAll()" class="savebar-undo w-11 h-11 shrink-0" :aria-label="t('discard')" :title="t('discard')"><svg class="w-[18px] h-[18px]"><use href="#i-undo"/></svg></button>
+          <button type="button" @click="saveAll()" :disabled="saving" class="savebar-save h-11 pl-4 pr-5 text-[14.5px] font-semibold shrink-0">
+            <svg x-show="!saving" class="w-4 h-4"><use href="#i-check"/></svg><svg x-show="saving" class="w-4 h-4 spin"><use href="#i-spinner"/></svg>
+            <span x-text="saving ? t('capSaving') : t('save')"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div x-show="toast.msg" x-transition.opacity class="fixed z-[80] inset-x-3 max-w-md mx-auto" style="top: calc(10px + var(--sat))" x-cloak>
+    <div class="glass-panel toast px-4 py-3 flex items-center gap-3 text-[13px]">
+      <span class="ios-ic !w-7 !h-7" :class="toast.type === 'error' ? 'bg-rose-500' : 'bg-emerald-500'"><svg><use :href="toast.type === 'error' ? '#i-warn' : '#i-check'"/></svg></span>
+      <span class="flex-1 font-semibold leading-snug break-words" x-text="toast.msg"></span>
+      <button type="button" @click="toast.msg = ''" class="text-subtle"><svg class="w-4 h-4"><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+</body>
+</html>

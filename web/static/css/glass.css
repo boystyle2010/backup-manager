@@ -270,8 +270,6 @@ html.light .pro-badge { background: rgba(37, 99, 235, .12); border-color: rgba(3
 /* Toast */
 .toast { border-radius: 20px; }
 
-.text-muted { color: var(--text-secondary); }
-.text-subtle { color: var(--text-tertiary); }
 .hairline { border-color: var(--glass-border); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -324,19 +322,19 @@ html[data-text="xl"] body { zoom: 1.12; }
  *   soft:            cards 14, sheets 20, controls 12, inner 9
  *   crisp:           cards 4,  sheets 6,  controls 4,  inner 3
  * boot.js always sets html[data-radius]. */
-html[data-radius="round"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="round"] .ios-group { border-radius: 32px; }
-html[data-radius="round"] :is(.rounded-\[26px\], .rounded-\[28px\]) { border-radius: 34px; }
+html[data-radius="round"] { --radius-card: 32px; --radius-sheet: 34px; --radius-field: 9999px; }
+html[data-radius="round"] .ios-group { border-radius: 32px; }
 html[data-radius="round"] div.rounded-2xl:not(.glass-btn) { border-radius: 24px; }
 html[data-radius="round"] :is(button, a, label, span, div):is(.glass-btn, .glass-btn-primary, .glass-btn-success, .glass-btn-danger, .glass-btn-warn):is(.rounded-lg, .rounded-xl, .rounded-2xl),
-html[data-radius="round"] :is(input, select).glass-input, html[data-radius="round"] .rounded-\[14px\],
+html[data-radius="round"] :is(input, select).glass-input,
 html[data-radius="round"] .segmented, html[data-radius="round"] .segmented > button { border-radius: 9999px; }
 html[data-radius="round"] textarea.glass-input { border-radius: 22px; }
 html[data-radius="round"] .toast { border-radius: 9999px; }
 
-html[data-radius="soft"] { --radius-lg: .375rem; --radius-xl: .5rem; --radius-2xl: .75rem; --radius-3xl: .875rem; }
-html[data-radius="soft"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="soft"] .ios-group { border-radius: 14px; }
-html[data-radius="soft"] :is(.rounded-\[26px\], .rounded-\[28px\]), html[data-radius="soft"] .sheet { border-radius: 20px; }
-html[data-radius="soft"] :is(.glass-input, .code-input, .rounded-\[14px\]) { border-radius: 12px; }
+html[data-radius="soft"] { --radius-lg: .375rem; --radius-xl: .5rem; --radius-2xl: .75rem; --radius-3xl: .875rem; --radius-card: 14px; --radius-sheet: 20px; --radius-field: 12px; }
+html[data-radius="soft"] .ios-group { border-radius: 14px; }
+html[data-radius="soft"] .sheet { border-radius: 20px; }
+html[data-radius="soft"] :is(.glass-input, .code-input) { border-radius: 12px; }
 html[data-radius="soft"] .segmented { border-radius: 12px; }
 html[data-radius="soft"] .segmented > button { border-radius: 9px; }
 html[data-radius="soft"] :is(.capsule, .toast) { border-radius: 18px; }
@@ -344,10 +342,10 @@ html[data-radius="soft"] :is(.pill-group, .icon-btn, .action-pill) { border-radi
 html[data-radius="soft"] :is(.ios-ic, .set-ic, .app-tile) { border-radius: 9px; }
 html[data-radius="soft"] .chip { border-radius: 6px; }
 
-html[data-radius="crisp"] { --radius-lg: .1875rem; --radius-xl: .25rem; --radius-2xl: .25rem; --radius-3xl: .375rem; }
-html[data-radius="crisp"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="crisp"] .ios-group { border-radius: 4px; }
-html[data-radius="crisp"] :is(.rounded-\[26px\], .rounded-\[28px\]), html[data-radius="crisp"] :is(.sheet, .toast) { border-radius: 6px; }
-html[data-radius="crisp"] :is(.segmented, .glass-input, .code-input, .rounded-\[14px\]) { border-radius: 4px; }
+html[data-radius="crisp"] { --radius-lg: .1875rem; --radius-xl: .25rem; --radius-2xl: .25rem; --radius-3xl: .375rem; --radius-card: 4px; --radius-sheet: 6px; --radius-field: 4px; }
+html[data-radius="crisp"] .ios-group { border-radius: 4px; }
+html[data-radius="crisp"] :is(.sheet, .toast) { border-radius: 6px; }
+html[data-radius="crisp"] :is(.segmented, .glass-input, .code-input) { border-radius: 4px; }
 html[data-radius="crisp"] .segmented > button { border-radius: 3px; }
 html[data-radius="crisp"] :is(.capsule, .pill-group, .icon-btn, .action-pill) { border-radius: 6px; }
 html[data-radius="crisp"] :is(.ios-ic, .set-ic, .app-tile, .tile-badge) { border-radius: 4px; }

@@ -11,6 +11,7 @@
   <link rel="manifest" href="manifest.json" />
   <script src="static/js/boot.js"></script>
   <link rel="stylesheet" href="static/css/app.css" />
+  <script src="static/js/strings.js"></script>
   <script src="static/js/i18n.js"></script>
   <script src="static/js/api.js"></script>
   <script src="static/js/icons.js"></script>
@@ -34,7 +35,7 @@
       </div>
 
       <!-- this IP is blocked (repeated failed sign-ins): no form, only the notice -->
-      <div x-show="blocked" class="glass-panel rounded-[28px] p-6 text-center space-y-3" role="alert">
+      <div x-show="blocked" class="glass-panel rounded-sheet p-6 text-center space-y-3" role="alert">
         <span class="ios-ic mx-auto !w-12 !h-12 bg-gradient-to-br from-rose-400 to-rose-600"><svg class="!w-6 !h-6"><use href="#i-lock"/></svg></span>
         <h1 class="text-[18px] font-extrabold" x-text="t('blockedPageTitle')"></h1>
         <p class="text-[14px] leading-relaxed" x-text="t('blockedPageBody')"></p>
@@ -44,7 +45,7 @@
         </button>
       </div>
 
-      <form x-show="!blocked" @submit.prevent="submit()" class="glass-panel rounded-[28px] p-5 sm:p-6 space-y-4">
+      <form x-show="!blocked" @submit.prevent="submit()" class="glass-panel rounded-sheet p-5 sm:p-6 space-y-4">
         <div class="flex items-center justify-between">
           <h1 class="text-[18px] font-extrabold" x-text="setup ? t('setupTitle') : (tfa ? t('tfa') : t('loginTitle'))"></h1>
           <button type="button" @click="toggleLang()" class="glass-btn h-8 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1">

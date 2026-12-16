@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "description": "Static web UI for Backup Manager (served as-is by the Python server today, by Go embed.FS later)",
   "scripts": {
-    "build": "node scripts/vendor.mjs && tailwindcss -i static/css/tailwind.input.css -o static/css/app.css --minify",
-    "watch": "node scripts/vendor.mjs && tailwindcss -i static/css/tailwind.input.css -o static/css/app.css --watch"
+    "build": "node scripts/vendor.mjs && node scripts/i18n.mjs && node scripts/pages.mjs && tailwindcss -i static/css/tailwind.input.css -o static/css/app.css --minify",
+    "watch": "node scripts/vendor.mjs && node scripts/i18n.mjs && node scripts/pages.mjs && tailwindcss -i static/css/tailwind.input.css -o static/css/app.css --watch",
+    "pages": "node scripts/pages.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",

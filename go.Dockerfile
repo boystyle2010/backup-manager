@@ -10,7 +10,7 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-RUN npm run build && rm -rf node_modules package.json package-lock.json scripts static/css/tailwind.input.css
+RUN npm run build && rm -rf node_modules package.json package-lock.json scripts pages i18n static/css/tailwind.input.css
 
 # ---- Stage 2: build the server (the UI is embedded in the binary) ----
 FROM --platform=$BUILDPLATFORM golang:1.24-bookworm AS build

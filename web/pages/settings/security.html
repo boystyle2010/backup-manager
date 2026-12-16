@@ -1,0 +1,198 @@
+<!-- SECURITY -->
+<div x-show="page === 'security'" class="space-y-6 pt-3">
+  <div class="glass-card rounded-card p-4 flex items-center gap-3">
+    <span class="ios-ic !w-11 !h-11 !rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600"><svg><use href="#i-shield"/></svg></span>
+    <div class="min-w-0">
+      <div class="text-[15px] font-bold" x-text="data.auth.user || 'admin'"></div>
+      <div class="text-[12px] text-muted" x-text="t('authMode_' + data.auth.mode)"></div>
+    </div>
+  </div>
+  <div x-show="data.auth.can_change_password">
+    <div class="ios-label" x-text="t('changePassword')"></div>
+    <div class="ios-group">
+      <div class="ios-row"><input type="password" x-model="pw.current" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+      <div class="ios-row"><input type="password" x-model="pw.next" autocomplete="new-password" :placeholder="t('pwNew')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+      <div class="ios-row"><input type="password" x-model="pw.confirm" autocomplete="new-password" :placeholder="t('pwConfirm')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+      <button type="button" class="ios-row justify-center text-sky-400 font-bold text-[14.5px]" :disabled="!pw.current || pw.next.length < 8 || pw.next !== pw.confirm || pw.busy" @click="changePassword()" x-text="t('pwSave')"></button>
+    </div>
+    <div class="ios-foot" x-text="t('pwFoot')"></div>
+  </div>
+  <div x-show="data.auth.mode === 'env'" class="ios-foot !text-[13px]" x-text="t('pwEnvFoot')"></div>
+
+  <!-- Two-factor -->
+  <div x-show="sec.data?.can_manage">
+    <div class="ios-label" x-text="t('tfa')"></div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="flex items-center gap-3 min-w-0"><span class="ios-ic" :class="sec.data?.totp.enabled ? 'bg-gradient-to-br from-emerald-400 to-emerald-600' : 'bg-gradient-to-br from-slate-400 to-slate-600'"><svg><use href="#i-phone"/></svg></span>
+          <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('tfaApp')"></span>
+            <span class="block text-[12px] text-muted" x-text="sec.data?.totp.enabled ? t('on') + ' · ' + sec.data.totp.recovery_left + ' ' + t('recLeft') : t('off')"></span></span></span>
+      </div>
+      <!-- enable: step 1 password -->
+      <template x-if="!sec.data?.totp.enabled && !sec.setup">
+        <div class="ios-row gap-2">
+          <input type="password" x-model="sec.pw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[14px]" @keydown.enter="sec.pw && begin2fa()" />
+          <button type="button" @click="begin2fa()" :disabled="!sec.pw || sec.busy" class="glass-btn-primary capsule h-10 px-4 text-[13px] font-bold shrink-0" x-text="t('tfaEnable')"></button>
+        </div>
+      </template>
+      <!-- enable: step 2 scan + confirm -->
+      <template x-if="sec.setup">
+        <div class="ios-row !block space-y-3">
+          <p class="text-[12.5px] text-muted leading-relaxed" x-text="t('tfaScan')"></p>
+          <div class="flex flex-col items-center gap-2">
+            <div id="qr-box" class="w-44 h-44 rounded-2xl overflow-hidden bg-white p-1.5"></div>
+            <a :href="sec.setup.uri" class="text-[13px] font-bold text-sky-400" x-text="t('tfaOpenApp')"></a>
+          </div>
+          <div class="glass-inset rounded-xl px-3 py-2 flex items-center gap-2">
+            <span class="flex-1 font-mono-code text-[12.5px] break-all select-all" x-text="secretGroups(sec.setup.secret)"></span>
+            <button type="button" @click="copyText(sec.setup.secret).then(() => showToast(t('copied')))" class="text-sky-400 shrink-0"><svg class="w-4 h-4"><use href="#i-copy"/></svg></button>
+          </div>
+          <div class="flex gap-2">
+            <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" x-model="sec.code" placeholder="123456" class="glass-input flex-1 min-w-0 h-11 px-3 text-center tracking-[0.3em] font-bold text-[16px]" @keydown.enter="confirm2fa()" />
+            <button type="button" @click="confirm2fa()" :disabled="sec.code.replace(/\s/g, '').length < 6 || sec.busy" class="glass-btn-success capsule h-11 px-4 text-[13px] font-bold shrink-0" x-text="t('tfaConfirm')"></button>
+          </div>
+          <button type="button" @click="sec.setup = null" class="text-[12.5px] font-semibold text-muted w-full text-center" x-text="t('cancel')"></button>
+        </div>
+      </template>
+      <!-- recovery codes (shown once) -->
+      <template x-if="sec.codes">
+        <div class="ios-row !block space-y-2">
+          <p class="text-[12.5px] font-semibold text-amber-400" x-text="t('recCodesOnce')"></p>
+          <div class="grid grid-cols-2 gap-1.5 font-mono-code text-[13px]">
+            <template x-for="c in sec.codes" :key="c"><span class="glass-inset rounded-lg py-1.5 text-center" x-text="c"></span></template>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" @click="copyCodes()" class="glass-btn capsule h-9 px-4 text-[13px] font-bold flex-1" x-text="t('copyAll')"></button>
+            <button type="button" @click="sec.codes = null" class="glass-btn-primary capsule h-9 px-4 text-[13px] font-bold flex-1" x-text="t('savedThem')"></button>
+          </div>
+        </div>
+      </template>
+      <!-- disable -->
+      <template x-if="sec.data?.totp.enabled && !sec.codes">
+        <div class="ios-row !block space-y-2">
+          <div class="flex gap-2">
+            <input type="password" x-model="sec.disablePw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[14px]" />
+            <input type="text" inputmode="numeric" x-model="sec.disableCode" :placeholder="t('tfaCode')" class="glass-input w-28 h-10 px-3 text-center text-[14px] font-bold" />
+          </div>
+          <button type="button" @click="disable2fa()" :disabled="!sec.disablePw || !sec.disableCode || sec.busy" class="w-full text-center text-rose-400 font-bold text-[14px] py-1" x-text="t('tfaDisable')"></button>
+        </div>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('tfaFoot')"></div>
+  </div>
+
+  <!-- Sign-in from Home OS -->
+  <div x-show="sec.data?.can_manage">
+    <div class="ios-label" x-text="t('hosTitle')"></div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="flex items-center gap-3 min-w-0"><span class="ios-ic" :class="sec.data?.homeos?.enabled ? 'bg-gradient-to-br from-indigo-400 to-violet-600' : 'bg-gradient-to-br from-slate-400 to-slate-600'"><svg><use href="#i-home"/></svg></span>
+          <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('hosRow')"></span>
+            <span class="block text-[12px] text-muted truncate" x-text="sec.data?.homeos?.enabled ? t('on') + (sec.data.homeos.last_used ? ' · ' + t('usedAgo') + ' ' + epochRel(sec.data.homeos.last_used).toLowerCase() : ' · ' + t('neverUsed')) : t('off')"></span></span></span>
+        <button type="button" x-show="sec.data?.homeos?.enabled && !sec.hosCode" @click="removeHomeos()" class="text-[12.5px] font-bold text-rose-400 shrink-0" x-text="t('remove')"></button>
+      </div>
+      <template x-if="!sec.hosCode">
+        <div class="ios-row gap-2">
+          <input type="password" x-model="sec.hosPw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[14px]" @keydown.enter="sec.hosPw && createHomeos()" />
+          <button type="button" @click="createHomeos()" :disabled="!sec.hosPw || sec.busy" class="glass-btn-primary capsule h-10 px-4 text-[13px] font-bold shrink-0" x-text="sec.data?.homeos?.enabled ? t('hosNew') : t('hosCreate')"></button>
+        </div>
+      </template>
+      <template x-if="sec.hosCode">
+        <div class="ios-row !block space-y-2">
+          <p class="text-[12.5px] font-semibold text-amber-400" x-text="t('hosOnce')"></p>
+          <div class="glass-inset rounded-xl px-3 py-2 flex items-center gap-2">
+            <span class="flex-1 font-mono-code text-[12px] break-all select-all" x-text="sec.hosCode"></span>
+            <button type="button" @click="copyText(sec.hosCode).then(() => showToast(t('copied')), () => showToast(t('copyFailed'), 'error'))" class="text-sky-400 shrink-0"><svg class="w-4 h-4"><use href="#i-copy"/></svg></button>
+          </div>
+          <p class="text-[12px] text-muted leading-relaxed" x-text="t('hosPaste')"></p>
+          <button type="button" @click="sec.hosCode = ''" class="glass-btn-primary capsule h-9 w-full text-[13px] font-bold" x-text="t('done')"></button>
+        </div>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('hosFoot')"></div>
+  </div>
+
+  <!-- Blocked / locked IPs -->
+  <div x-show="sec.data && data.auth.mode !== 'disabled'">
+    <div class="ios-label" x-text="t('blockedTitle')"></div>
+    <div class="ios-group">
+      <template x-for="b in (sec.data?.blocked_ips || [])" :key="b.ip">
+        <div class="ios-row">
+          <span class="flex items-center gap-3 min-w-0">
+            <span class="ios-ic" :class="b.until ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-rose-400 to-rose-600'"><svg><use href="#i-lock"/></svg></span>
+            <span class="min-w-0">
+              <span class="block text-[14px] font-semibold font-mono-code truncate" x-text="b.ip"></span>
+              <span class="block text-[12px] text-muted truncate" x-text="(b.until ? t('lockedUntil') + ' ' + epochTime(b.until) : t('blockedForever') + ' · ' + epochRel(b.since)) + (b.reason ? ' · ' + t('why_' + b.reason) : '')"></span>
+            </span>
+          </span>
+          <span class="flex items-center gap-3 shrink-0">
+            <button type="button" @click="unblockIp(b, true)" class="text-[12.5px] font-bold text-sky-400" x-text="t('trust')"></button>
+            <button type="button" @click="unblockIp(b, false)" class="text-[12.5px] font-bold text-rose-400" x-text="t('unblock')"></button>
+          </span>
+        </div>
+      </template>
+      <div x-show="!(sec.data?.blocked_ips || []).length" class="ios-row text-[13px] text-muted" x-text="t('none')"></div>
+    </div>
+    <div class="ios-foot"><span x-text="t('blockedFoot')"></span> <span x-show="sec.data?.this_ip" x-text="t('thisIp') + ': ' + (sec.data?.this_ip || '')"></span></div>
+  </div>
+
+  <!-- Devices -->
+  <div x-show="sec.data && data.auth.mode !== 'disabled'">
+    <div class="ios-label" x-text="t('devices')"></div>
+    <div class="ios-group">
+      <template x-for="s in (sec.data?.sessions || [])" :key="s.id">
+        <div class="ios-row">
+          <span class="flex items-center gap-3 min-w-0">
+            <span class="ios-ic" :class="s.current ? 'bg-gradient-to-br from-sky-400 to-blue-600' : 'bg-gradient-to-br from-slate-400 to-slate-600'"><svg><use :href="'#' + deviceIcon(s.ua)"/></svg></span>
+            <span class="min-w-0">
+              <span class="flex items-center gap-1.5"><span class="text-[14px] font-semibold truncate" x-text="device(s.ua)"></span><span x-show="s.current" class="text-[10.5px] font-bold uppercase px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-400 shrink-0" x-text="t('thisDevice')"></span></span>
+              <span class="block text-[12px] text-muted truncate" x-text="(s.ip || '?') + ' · ' + (s.current ? t('activeNow') : epochRel(s.last_seen))"></span>
+            </span>
+          </span>
+          <button type="button" @click="revokeSession(s)" class="text-[12.5px] font-bold text-rose-400 shrink-0" x-text="t('signOut')"></button>
+        </div>
+      </template>
+      <button type="button" x-show="(sec.data?.sessions || []).length > 1" @click="revokeOthers()" class="ios-row justify-center text-rose-400 font-bold text-[14px]" x-text="t('signOutOthers')"></button>
+    </div>
+    <div class="ios-foot" x-text="t('devicesFoot')"></div>
+  </div>
+
+  <!-- API tokens -->
+  <div x-show="sec.data && data.auth.mode !== 'disabled'">
+    <div class="ios-label" x-text="t('tokens')"></div>
+    <div class="ios-group">
+      <template x-for="tk in (sec.data?.tokens || [])" :key="tk.id">
+        <div class="ios-row">
+          <span class="flex items-center gap-3 min-w-0">
+            <span class="ios-ic bg-gradient-to-br from-amber-400 to-orange-500"><svg><use href="#i-key"/></svg></span>
+            <span class="min-w-0">
+              <span class="flex items-center gap-1.5"><span class="text-[14px] font-semibold truncate" x-text="tk.name"></span><span class="text-[10.5px] font-bold uppercase px-1.5 py-0.5 rounded-md bg-slate-500/15 text-muted shrink-0" x-text="t('scope_' + tk.scope)"></span></span>
+              <span class="block text-[12px] text-muted truncate"><span class="font-mono-code" x-text="tk.prefix + '…'"></span><span x-text="' · ' + (tk.last_used ? t('usedAgo') + ' ' + epochRel(tk.last_used).toLowerCase() : t('neverUsed'))"></span></span>
+            </span>
+          </span>
+          <button type="button" @click="revokeToken(tk)" class="text-[12.5px] font-bold text-rose-400 shrink-0" x-text="t('revoke')"></button>
+        </div>
+      </template>
+      <div class="ios-row gap-2">
+        <input type="text" x-model="sec.tokName" maxlength="40" :placeholder="t('tokName')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[14px]" />
+        <select x-model="sec.tokScope" class="glass-input h-10 pl-3 text-[12.5px] font-semibold">
+          <option value="backup" x-text="t('scope_backup')"></option>
+          <option value="read" x-text="t('scope_read')"></option>
+        </select>
+        <button type="button" @click="createToken()" :disabled="!sec.tokName.trim()" class="glass-btn-primary icon-btn shrink-0" :aria-label="t('tokCreate')"><svg><use href="#i-plus"/></svg></button>
+      </div>
+      <template x-if="sec.newToken">
+        <div class="ios-row !block space-y-2">
+          <p class="text-[12.5px] font-semibold text-amber-400" x-text="t('tokOnce')"></p>
+          <div class="glass-inset rounded-xl px-3 py-2 flex items-center gap-2">
+            <span class="flex-1 font-mono-code text-[12px] break-all select-all" x-text="sec.newToken"></span>
+            <button type="button" @click="copyToken()" class="text-sky-400 shrink-0"><svg class="w-4 h-4"><use href="#i-copy"/></svg></button>
+          </div>
+          <div class="font-mono-code text-[11px] text-muted break-all" x-text="curlExample()"></div>
+          <button type="button" @click="sec.newToken = ''" class="glass-btn-primary capsule h-9 w-full text-[13px] font-bold" x-text="t('done')"></button>
+        </div>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('tokFoot')"></div>
+  </div>
+</div>

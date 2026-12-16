@@ -1,0 +1,80 @@
+<!-- SCHEDULE -->
+<div x-show="page === 'schedule'" class="space-y-6 pt-3">
+  <div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="text-[14.5px] font-semibold" x-text="t('autoSchedule')"></span>
+        <button type="button" class="ios-switch" :class="form.schedule_enabled ? 'is-on' : ''" @click="form.schedule_enabled = !form.schedule_enabled" role="switch"></button>
+      </div>
+      <!-- schedule builder (schedule): one row per setting, all hidden while the switch is off -->
+      <div class="ios-row sb-row" x-show="form.schedule_enabled">
+        <div class="segmented sb-seg w-full">
+          <template x-for="k in ['daily', 'weekly', 'hours', 'custom']" :key="k">
+            <button type="button" @click="sbSet('schedule', { kind: k })" :class="sb.schedule?.kind === k ? 'is-active' : ''"><span x-text="t('sb_' + k)"></span></button>
+          </template>
+        </div>
+      </div>
+      <div class="ios-row sb-row" x-show="form.schedule_enabled && sb.schedule?.kind === 'weekly'">
+        <div class="flex justify-between w-full">
+          <template x-for="d in [1, 2, 3, 4, 5, 6, 0]" :key="d">
+            <button type="button" @click="sbDay('schedule', d)" class="sb-day" :class="sb.schedule?.days.includes(d) ? 'is-on' : ''" x-text="t('dowS_' + d)"></button>
+          </template>
+        </div>
+      </div>
+      <div class="ios-row" x-show="form.schedule_enabled && ['daily', 'weekly'].includes(sb.schedule?.kind)">
+        <span class="text-[14.5px] font-semibold" x-text="t('sbAt')"></span>
+        <input type="time" :value="sb.schedule?.time" @change="sbSet('schedule', { time: $event.target.value || '03:00' })" class="glass-input sb-pill" />
+      </div>
+      <div class="ios-row" x-show="form.schedule_enabled && sb.schedule?.kind === 'hours'">
+        <span class="text-[14.5px] font-semibold" x-text="t('sbEvery')"></span>
+        <select :value="sb.schedule?.n" @change="sbSet('schedule', { n: +$event.target.value })" class="glass-input sb-pill">
+          <template x-for="n in [1, 2, 3, 4, 6, 8, 12]" :key="n"><option :value="n" :selected="sb.schedule?.n === n" x-text="n + ' ' + t('hours')"></option></template>
+        </select>
+      </div>
+      <div class="ios-row" x-show="form.schedule_enabled && sb.schedule?.kind === 'custom'">
+        <input type="text" x-model.trim="form.schedule" placeholder="0 3 * * *" autocapitalize="off" spellcheck="false" class="glass-input w-full h-9 px-3 font-mono-code text-[13.5px]" />
+      </div>
+      <div class="ios-row" x-show="form.schedule_enabled">
+        <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.schedule"></span></span>
+        <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('auto_backup_all', 'schedule') || '—'"></span>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('cronHint2')"></div>
+  </div>
+  <div x-show="form.schedule_enabled">
+    <div class="ios-group">
+      <button type="button" class="ios-row" @click="goPage('autoapps')">
+        <span class="flex items-center gap-3 min-w-0"><span class="ios-ic bg-gradient-to-br from-sky-400 to-blue-600"><svg><use href="#i-grid"/></svg></span>
+          <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('autoAppsRow')"></span><span class="block text-[12px] text-muted truncate" x-text="autoSummary()"></span></span></span>
+        <span class="flex items-center gap-1.5 shrink-0"><span class="text-[13px] text-muted tabular-nums" x-text="autoCount() + '/' + data.containers.length"></span><span x-show="changedKeys().includes('excluded_auto_apps')" class="w-2 h-2 rounded-full bg-sky-400"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></span>
+      </button>
+    </div>
+    <div class="ios-foot" x-text="t('autoAppsFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('haSchedule')"></div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="flex items-center gap-3"><span class="ios-ic bg-gradient-to-br from-sky-400 to-cyan-600"><svg><use href="#i-home"/></svg></span><span class="text-[14.5px] font-semibold" x-text="t('haScheduleOn')"></span></span>
+        <button type="button" class="ios-switch" :class="form.ha_schedule_enabled ? 'is-on' : ''" @click="form.ha_schedule_enabled = !form.ha_schedule_enabled" role="switch"></button>
+      </div>
+      <div class="ios-row" x-show="form.ha_schedule_enabled">
+        <span class="text-[14.5px] font-semibold" x-text="t('haRepeat')"></span>
+        <select x-model="form.ha_schedule" class="glass-input sb-pill !text-left max-w-[62%] truncate">
+          <option value="30 3 * * 0" x-text="t('haWeekly')"></option>
+          <option value="30 3 1,15 * *" x-text="t('haBiweekly')"></option>
+          <option value="30 3 1 * *" x-text="t('haMonthly')"></option>
+          <template x-if="!['30 3 * * 0', '30 3 1,15 * *', '30 3 1 * *'].includes(form.ha_schedule)"><option :value="form.ha_schedule" x-text="form.ha_schedule"></option></template>
+        </select>
+      </div>
+      <div class="ios-row" x-show="form.ha_schedule_enabled">
+        <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.ha_schedule"></span></span>
+        <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('auto_backup_ha', 'ha_schedule') || '—'"></span>
+      </div>
+      <div class="ios-row">
+        <span class="text-[14px] font-semibold" x-text="t('haClean')"></span>
+        <button type="button" class="ios-switch" :class="form.ha_auto_clean ? 'is-on' : ''" @click="form.ha_auto_clean = !form.ha_auto_clean" role="switch"></button>
+      </div>
+    </div>
+  </div>
+</div>

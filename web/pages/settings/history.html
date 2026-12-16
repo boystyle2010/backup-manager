@@ -1,0 +1,43 @@
+<!-- HISTORY -->
+<div x-show="page === 'history'" class="space-y-4 pt-3">
+  <div class="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1">
+    <template x-for="k in ['', 'backup', 'restore', 'verify', 'cloud_sync', 'cloud_pull', 'security']" :key="k">
+      <button type="button" @click="setHistKind(k)" class="h-8 px-3.5 rounded-full text-[12.5px] font-bold whitespace-nowrap border transition"
+              :class="hist.kind === k ? 'bg-sky-500 border-sky-500 text-white' : 'glass-btn border-transparent'" x-text="k ? t('hk_' + k) : t('allAvailable')"></button>
+    </template>
+  </div>
+  <div x-show="!hist.items.length && !hist.busy" class="glass-inset rounded-2xl p-6 text-center text-[13px] text-muted" x-text="t('histEmpty')"></div>
+  <div class="ios-group" x-show="hist.items.length">
+    <template x-for="e in hist.items" :key="e.id">
+      <div>
+        <button type="button" class="ios-row w-full !items-start text-left" @click="hist.open = hist.open === e.id ? '' : e.id">
+          <span class="flex items-start gap-3 min-w-0">
+            <span class="ios-ic bg-gradient-to-br mt-0.5" :class="histIcon(e.kind)[1]"><svg><use :href="'#' + histIcon(e.kind)[0]"/></svg></span>
+            <span class="min-w-0">
+              <span class="flex items-center gap-1.5"><span class="text-[14px] font-semibold truncate" x-text="histTitle(e)"></span>
+                <span class="text-[10.5px] font-bold uppercase px-1.5 py-0.5 rounded-md" :class="{ 'bg-emerald-500/15 text-emerald-400': e.status === 'success', 'bg-amber-500/15 text-amber-400': e.status === 'partial' || e.status === 'needs_confirm', 'bg-rose-500/15 text-rose-400': e.status === 'error', 'bg-slate-500/15 text-muted': e.status === 'cancelled' }" x-text="t('st_' + e.status)"></span>
+                <span x-show="e.trigger === 'schedule'" class="text-subtle"><svg class="w-3.5 h-3.5"><use href="#i-clock"/></svg></span>
+              </span>
+              <span class="block text-[12px] text-muted truncate" x-text="histSub(e)"></span>
+            </span>
+          </span>
+          <span class="text-right shrink-0">
+            <span class="block text-[12px] text-muted" x-text="epochRel(e.started)"></span>
+            <span class="block text-[11.5px] text-subtle tabular-nums" x-text="dur(e.duration_s) + (e.size_mb ? ' · ' + formatSize(e.size_mb) : '')"></span>
+          </span>
+        </button>
+        <div x-show="hist.open === e.id" class="px-4 pb-3 -mt-1 space-y-1.5 text-[12px]">
+          <div x-show="e.detail && e.kind !== 'security'" class="text-muted whitespace-pre-line break-words" x-text="tr(e.detail)"></div>
+          <template x-for="(it, i) in (e.kind === 'security' ? [] : (e.items || []).slice(0, 40))" :key="i">
+            <div class="flex items-start gap-2">
+              <svg class="w-3.5 h-3.5 mt-0.5 shrink-0" :class="it.ok ? 'text-emerald-400' : 'text-rose-400'"><use :href="it.ok ? '#i-check' : '#i-warn'"/></svg>
+              <span class="min-w-0"><span class="font-semibold" x-text="it.app === '*' ? t('allApps') : it.app"></span><span x-show="it.size_mb" class="text-subtle" x-text="' · ' + formatSize(it.size_mb)"></span>
+                <span x-show="it.reason || (it.issues || []).length" class="block text-muted break-words" x-text="it.reason ? tr(it.reason) : (it.issues || []).map(x => vIssue(x)).join(', ')"></span></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+  </div>
+  <button x-show="hist.items.length" type="button" @click="clearHistory()" class="ios-group w-full ios-row justify-center text-[14px] font-bold text-rose-400" x-text="t('histClear')"></button>
+</div>

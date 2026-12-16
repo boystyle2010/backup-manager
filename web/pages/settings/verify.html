@@ -1,0 +1,79 @@
+<!-- VERIFY -->
+<div x-show="page === 'verify'" class="space-y-6 pt-3">
+  <div class="glass-card rounded-card p-4 flex items-center gap-3">
+    <span class="ios-ic !w-11 !h-11 !rounded-xl" :class="!vr.report?.at ? 'bg-gradient-to-br from-slate-400 to-slate-600' : vr.report.problems ? 'bg-gradient-to-br from-rose-400 to-rose-600' : 'bg-gradient-to-br from-emerald-400 to-emerald-600'">
+      <svg :class="vr.busy ? 'spin' : ''"><use :href="vr.busy ? '#i-spinner' : (vr.report?.problems ? '#i-warn' : '#i-check-circle')"/></svg>
+    </span>
+    <div class="min-w-0 flex-1">
+      <div class="text-[15px] font-bold" x-text="vr.busy ? t('vRunning') : !vr.report?.at ? t('vNever') : vr.report.problems ? vr.report.problems + ' ' + t('vProblems') : t('vAllOk')"></div>
+      <div class="text-[12px] text-muted" x-show="vr.report?.at" x-text="t('vLast') + ' ' + epochRel(vr.report?.at).toLowerCase() + ' · ' + (vr.report?.checked || 0) + ' ' + t('vChecks')"></div>
+    </div>
+    <button type="button" @click="runVerify()" :disabled="vr.busy" class="glass-btn-primary capsule h-9 px-4 text-[13px] font-bold shrink-0" x-text="t('vRunNow')"></button>
+  </div>
+  <div x-show="(vr.report?.items || []).some(i => !i.ok)">
+    <div class="ios-label" x-text="t('vIssues')"></div>
+    <div class="ios-group">
+      <template x-for="(it, i) in (vr.report?.items || []).filter(i => !i.ok).slice(0, 50)" :key="i">
+        <div class="ios-row !items-start">
+          <span class="min-w-0">
+            <span class="block text-[14px] font-semibold"><span x-text="it.app === '*' ? t('allApps') : it.app"></span> <span class="text-[11.5px] text-muted font-mono-code" x-text="it.version"></span></span>
+            <template x-for="(iss, j) in it.issues" :key="j"><span class="block text-[12px] text-rose-400" x-text="vIssue(iss)"></span></template>
+          </span>
+          <span class="text-[11px] font-bold uppercase text-subtle shrink-0" x-text="it.where === 'ssd' ? 'SSD' : it.where"></span>
+        </div>
+      </template>
+    </div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('vAuto')"></div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="text-[14.5px] font-semibold" x-text="t('vScheduled')"></span>
+        <button type="button" class="ios-switch" :class="form.verify_enabled ? 'is-on' : ''" @click="form.verify_enabled = !form.verify_enabled" role="switch"></button>
+      </div>
+      <!-- schedule builder (verify_schedule): one row per setting, all hidden while the switch is off -->
+      <div class="ios-row sb-row" x-show="form.verify_enabled">
+        <div class="segmented sb-seg w-full">
+          <template x-for="k in ['daily', 'weekly', 'hours', 'custom']" :key="k">
+            <button type="button" @click="sbSet('verify_schedule', { kind: k })" :class="sb.verify_schedule?.kind === k ? 'is-active' : ''"><span x-text="t('sb_' + k)"></span></button>
+          </template>
+        </div>
+      </div>
+      <div class="ios-row sb-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'weekly'">
+        <div class="flex justify-between w-full">
+          <template x-for="d in [1, 2, 3, 4, 5, 6, 0]" :key="d">
+            <button type="button" @click="sbDay('verify_schedule', d)" class="sb-day" :class="sb.verify_schedule?.days.includes(d) ? 'is-on' : ''" x-text="t('dowS_' + d)"></button>
+          </template>
+        </div>
+      </div>
+      <div class="ios-row" x-show="form.verify_enabled && ['daily', 'weekly'].includes(sb.verify_schedule?.kind)">
+        <span class="text-[14.5px] font-semibold" x-text="t('sbAt')"></span>
+        <input type="time" :value="sb.verify_schedule?.time" @change="sbSet('verify_schedule', { time: $event.target.value || '03:00' })" class="glass-input sb-pill" />
+      </div>
+      <div class="ios-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'hours'">
+        <span class="text-[14.5px] font-semibold" x-text="t('sbEvery')"></span>
+        <select :value="sb.verify_schedule?.n" @change="sbSet('verify_schedule', { n: +$event.target.value })" class="glass-input sb-pill">
+          <template x-for="n in [1, 2, 3, 4, 6, 8, 12]" :key="n"><option :value="n" :selected="sb.verify_schedule?.n === n" x-text="n + ' ' + t('hours')"></option></template>
+        </select>
+      </div>
+      <div class="ios-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'custom'">
+        <input type="text" x-model.trim="form.verify_schedule" placeholder="0 3 * * *" autocapitalize="off" spellcheck="false" class="glass-input w-full h-9 px-3 font-mono-code text-[13.5px]" />
+      </div>
+      <div class="ios-row" x-show="form.verify_enabled">
+        <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.verify_schedule"></span></span>
+        <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('verify', 'verify_schedule') || '—'"></span>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('vWhat')"></div>
+    <div class="ios-group">
+      <div class="ios-row"><span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('vHash')"></span><span class="block text-[12px] text-muted" x-text="t('vHashSub')"></span></span><span class="text-[12px] text-muted shrink-0" x-text="t('always')"></span></div>
+      <div class="ios-row"><span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('vExtract')"></span><span class="block text-[12px] text-muted" x-text="t('vExtractSub')"></span></span>
+        <button type="button" class="ios-switch shrink-0" :class="form.verify_extract ? 'is-on' : ''" @click="form.verify_extract = !form.verify_extract" role="switch"></button></div>
+      <div class="ios-row"><span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('vCloud')"></span><span class="block text-[12px] text-muted" x-text="t('vCloudSub')"></span></span>
+        <button type="button" class="ios-switch shrink-0" :class="form.verify_cloud ? 'is-on' : ''" @click="form.verify_cloud = !form.verify_cloud" role="switch"></button></div>
+    </div>
+    <div class="ios-foot" x-text="t('vFoot')"></div>
+  </div>
+</div>

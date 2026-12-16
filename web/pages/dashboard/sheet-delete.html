@@ -1,0 +1,36 @@
+<!-- ================= SHEET: DELETE ================= -->
+<div x-show="del.open" class="sheet-backdrop" @click.self="!del.busy && (del.open = false)" x-cloak>
+  <div x-show="del.open" class="sheet glass-panel sheet-enter space-y-4">
+    <div class="sheet-handle"></div>
+    <div class="flex items-center gap-3">
+      <span class="ios-ic !w-10 !h-10 !rounded-xl bg-gradient-to-br from-rose-500 to-red-600"><svg><use href="#i-trash"/></svg></span>
+      <div class="min-w-0 flex-1">
+        <h3 class="text-[17px] font-extrabold" x-text="t('deleteTitle')"></h3>
+        <p class="text-[12.5px] text-muted font-semibold truncate" x-text="del.group?.app_name"></p>
+      </div>
+    </div>
+    <label class="block space-y-1.5">
+      <span class="ios-label !p-0" x-text="t('deleteScope')"></span>
+      <select x-model="del.versionId" :disabled="del.busy" class="glass-input w-full h-11 pl-3 text-[13.5px] font-semibold" :class="del.versionId === 'ALL' ? 'text-rose-400' : ''">
+        <template x-if="(del.group?.versions?.length || 0) > 1">
+          <option value="ALL" x-text="t('deleteAllOpt') + ' (' + del.group.versions.length + ' ' + t('versions') + ' · ' + formatSize(delTotal()) + ')'"></option>
+        </template>
+        <template x-for="(v, i) in (del.group?.versions || [])" :key="v.version_id">
+          <option :value="v.version_id" x-text="v.timestamp_str + ' · ' + formatSize(v.size_mb) + (i === 0 ? ' · ' + t('latest') : '')"></option>
+        </template>
+      </select>
+    </label>
+    <div x-show="del.versionId === 'ALL'" class="rounded-2xl border chip-rose p-3 text-[12.5px] leading-snug flex gap-2">
+      <svg class="w-4 h-4 shrink-0 mt-0.5"><use href="#i-warn"/></svg><span x-text="t('deleteAllWarn')"></span>
+    </div>
+    <div x-show="del.busy" class="py-3 flex items-center justify-center gap-2 text-[13px] text-rose-400 font-semibold">
+      <svg class="w-4 h-4 spin"><use href="#i-spinner"/></svg><span x-text="t('deleting')"></span>
+    </div>
+    <div x-show="!del.busy" class="space-y-2">
+      <button type="button" x-show="delSnap().on_ssd && delSnap().on_cloud" @click="confirmDelete('both')" class="glass-btn-danger w-full h-11 rounded-2xl text-[13.5px] font-bold" x-text="t('delBoth')"></button>
+      <button type="button" x-show="delSnap().on_ssd" @click="confirmDelete('ssd')" class="glass-btn w-full h-11 rounded-2xl text-[13.5px] font-bold text-rose-400" x-text="t('delSsd')"></button>
+      <button type="button" x-show="delSnap().on_cloud" @click="confirmDelete('cloud')" class="glass-btn w-full h-11 rounded-2xl text-[13.5px] font-bold text-rose-400" x-text="t('delCloud')"></button>
+      <button type="button" @click="del.open = false" class="w-full h-10 text-[13.5px] font-bold text-muted" x-text="t('cancel')"></button>
+    </div>
+  </div>
+</div>

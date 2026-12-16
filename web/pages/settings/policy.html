@@ -1,0 +1,50 @@
+<!-- POLICY -->
+<div x-show="page === 'policy'" class="space-y-6 pt-3">
+  <div>
+    <div class="ios-label" x-text="t('backupMode')"></div>
+    <div class="ios-group">
+      <template x-for="m in ['local', 'cloud', 'local_cloud']" :key="m">
+        <button type="button" class="ios-row" @click="form.backup_mode = m">
+          <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('mode_' + m)"></span><span class="block text-[12px] text-muted" x-text="t('mode_' + m + '_desc')"></span></span>
+          <svg x-show="form.backup_mode === m" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
+        </button>
+      </template>
+    </div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('retentionTitle')"></div>
+    <div class="segmented mb-2">
+      <template x-for="m in ['count', 'gfs']" :key="m">
+        <button type="button" @click="form.retention_mode = m" :class="form.retention_mode === m ? 'is-active' : ''"><span x-text="t('ret_' + m)"></span></button>
+      </template>
+    </div>
+    <div class="ios-group">
+      <label x-show="form.retention_mode !== 'gfs'" class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('retention')"></span><input type="number" min="1" max="100" x-model.number="form.retention_count" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /></label>
+      <template x-for="g in ['daily', 'weekly', 'monthly']" :key="g">
+        <label x-show="form.retention_mode === 'gfs'" class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('gfs_' + g)"></span><input type="number" min="0" max="120" x-model.number="form['gfs_' + g]" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /></label>
+      </template>
+      <label class="ios-row"><span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('cloudRetention')"></span><span class="block text-[12px] text-muted" x-text="t('cloudRetentionSub')"></span></span><input type="number" min="0" max="500" x-model.number="form.cloud_retention_count" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold shrink-0" /></label>
+    </div>
+    <div class="ios-foot" x-text="form.retention_mode === 'gfs' ? t('gfsFoot') : t('countFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('compression')"></div>
+    <div class="ios-group">
+      <template x-for="c in ['gzip', 'zstd']" :key="c">
+        <button type="button" class="ios-row" @click="if (c === 'gzip' || data.zstd_available) form.compression = c" :disabled="c === 'zstd' && !data.zstd_available">
+          <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="c === 'gzip' ? 'gzip' : 'zstd'"></span><span class="block text-[12px] text-muted" x-text="c === 'zstd' && !data.zstd_available ? t('zstdMissing') : t('comp_' + c)"></span></span>
+          <svg x-show="form.compression === c" class="w-5 h-5 text-sky-400 shrink-0"><use href="#i-check"/></svg>
+        </button>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('compFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('limits')"></div>
+    <div class="ios-group">
+      <label class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('maxAppSize')"></span><span class="flex items-center gap-1.5"><input type="number" min="0.1" step="1" x-model.number="form.max_app_size_gb" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /><span class="text-[12px] text-muted">GB</span></span></label>
+      <label class="ios-row"><span class="text-[14.5px] font-semibold" x-text="t('minFree')"></span><span class="flex items-center gap-1.5"><input type="number" min="0" step="1" x-model.number="form.min_free_ssd_gb" class="glass-input w-24 h-9 px-3 text-right text-[14px] font-bold" /><span class="text-[12px] text-muted">GB</span></span></label>
+    </div>
+    <div class="ios-foot" x-text="t('limitsFoot2')"></div>
+  </div>
+</div>

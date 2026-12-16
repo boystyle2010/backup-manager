@@ -307,29 +307,35 @@ Pushing to `main` (changes under `app/`, `web/`, `Dockerfile`, …) runs the wor
 backup-manager/
 ├── .github/workflows/
 │   └── auto-update-base.yml  # Daily CI/CD bot: updates bases, CHANGELOG.md & GHCR image
-├── app/                      # FastAPI backend (JSON API only)
-│   ├── main.py               # Docker SDK, Rclone engine, SHA-256, Cron, API routes
+├── app/                      # Python / FastAPI server (the current image)
+│   ├── main.py               # Docker API, Rclone engine, SHA-256, Cron, API routes
 │   ├── auth.py               # Login, setup, sessions & devices, TOTP 2FA, API tokens
 │   ├── safety.py             # Input validation, restore path checks, manifest signing, recovery key
 │   ├── notify.py             # Telegram / ntfy / Discord / webhook notifications
 │   ├── retention.py          # Count & GFS retention rules
 │   └── history.py            # Activity history
-├── web/                      # Static UI (no server templates) — reusable as-is by a Go backend
-│   ├── index.html            # Dashboard (apps, backups, restore/delete sheets)
-│   ├── settings.html         # Settings (iOS-style sub-pages)
-│   ├── login.html            # Sign-in / first-run setup
-│   ├── package.json          # Tailwind v4 build + vendored Alpine.js, QR code & Plus Jakarta Sans
-│   ├── scripts/vendor.mjs    # Copies the vendored libraries into static/vendor
+├── cmd/backup-manager/       # Go server (same API and on-disk format; go.Dockerfile)
+├── internal/                 # Go packages: auth, engine, docker, rclone, settings, safety, httpapi, …
+├── tests/
+│   ├── parity/               # Black-box HTTP suite run against both servers
+│   └── docker-e2e.sh         # Backup / restore against a real Docker daemon (CI)
+├── web/                      # Static UI (no server templates), shared by both servers
+│   ├── pages/                # Page sources: index / settings / login + one partial per page or sheet
+│   ├── i18n/                 # UI strings: en.json, vi.json (same keys, checked at build)
+│   ├── package.json          # npm run build: vendor libs, i18n, pages, Tailwind v4
+│   ├── scripts/              # vendor.mjs, i18n.mjs (→ static/js/strings.js), pages.mjs (→ *.html)
 │   └── static/
-│       ├── css/              # glass.css tokens + Tailwind input (app.css is built)
-│       ├── js/               # api, boot, app, settings, login, i18n (EN/VI), icon sprite
+│       ├── css/              # Tailwind input (@theme tokens) + glass.css components (app.css is built)
+│       ├── js/               # api, boot, app, settings (+ settings/<page>.js), login, i18n, icon sprite
 │       └── icons/            # Icon variants (sky, violet, sunset, graphite)
 ├── docs/
-│   ├── API.md                # HTTP API contract shared by the UI and any backend
+│   ├── API.md                # HTTP API contract shared by the UI and both servers
+│   ├── SECURITY-REVIEW.md    # Code & security review notes
 │   └── PLAN-GO-TAILWIND.md   # Plan for the Go backend + Tailwind 4 clean-up
 ├── LICENSE                   # MIT
 ├── icon.svg / icon.png       # App icon (512x512, Home OS style)
-├── Dockerfile                # Container build instructions
+├── Dockerfile                # Image (Python server)
+├── go.Dockerfile             # Image (Go server, distroless)
 ├── requirements.txt          # Pinned Python dependencies
 ├── docker-compose.yml        # Ready-to-use deployment stack
 ├── CHANGELOG.md              # Release & dependency history (written by CI, do not edit)
