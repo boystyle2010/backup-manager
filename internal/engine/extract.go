@@ -78,7 +78,7 @@ func extract(r io.Reader, dest string, check func() error) error {
 				_ = os.Lchown(target, h.Uid, h.Gid)
 			}
 			continue
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg: // archive/tar reports old "regular file" headers (TypeRegA) as TypeReg
 			removeLeaf(target)
 			f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
