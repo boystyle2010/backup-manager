@@ -1,0 +1,207 @@
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T, o Options) *Store {
+	t.Helper()
+	o.DataDir = t.TempDir()
+	s, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// Same value as hashlib.scrypt in app/auth.py.
+func TestScryptMatchesPython(t *testing.T) {
+	h, err := hashPassword("password1", "00112233445566778899aabbccddeeff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h != "9ed27133d5ca82e95cac017fcd398e1cbbb85c1d0586b0eacc696928c50205e1" {
+		t.Fatalf("scrypt mismatch: %s", h)
+	}
+}
+
+// RFC 6238 appendix B, SHA-1, T = 59 s -> 94287082 (last 6 digits).
+func TestTOTPRFCVector(t *testing.T) {
+	secret := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString([]byte("12345678901234567890"))
+	c, err := TOTPCode(secret, 59/30)
+	if err != nil || c != "287082" {
+		t.Fatalf("got %q %v", c, err)
+	}
+}
+
+func TestSetupLoginSessions(t *testing.T) {
+	s := newStore(t, Options{})
+	if s.Mode() != "setup" {
+		t.Fatal(s.Mode())
+	}
+	if !s.CreateFirstAccount(" admin ", "password1") || s.CreateFirstAccount("x", "password2") {
+		t.Fatal("first account")
+	}
+	if s.Mode() != "stored" || s.Username() != "admin" {
+		t.Fatal(s.Mode(), s.Username())
+	}
+	if !s.CheckPassword("ADMIN ", "password1") || s.CheckPassword("admin", "nope") {
+		t.Fatal("password check")
+	}
+	tok := s.CreateSession(time.Hour, "1.2.3.4", "ua")
+	sid := s.VerifySession(tok, "")
+	if len(sid) != 24 {
+		t.Fatalf("sid %q", sid)
+	}
+	if s.VerifySession(tok+"0", "") != "" || s.VerifySession(strings.Replace(tok, "a", "b", 1), "") != "" {
+		t.Fatal("tampered cookie accepted")
+	}
+	// another process (fresh Store over the same dir) sees the session
+	s2, _ := New(Options{DataDir: s.dir})
+	if s2.VerifySession(tok, "") != sid {
+		t.Fatal("session not persisted")
+	}
+	s.RevokeSession(sid)
+	if s.VerifySession(tok, "") != "" {
+		t.Fatal("revoked session accepted")
+	}
+	tok = s.CreateSession(time.Hour, "", "")
+	if err := s.ChangePassword("password2"); err != nil {
+		t.Fatal(err)
+	}
+	if s.VerifySession(tok, "") != "" {
+		t.Fatal("session survived a password change")
+	}
+}
+
+// A cookie made the Python way (base64 with padding, rsplit on "|") is accepted.
+func TestPythonCookieFormat(t *testing.T) {
+	s := newStore(t, Options{AdminPass: "secretpass", AdminUser: "admin"})
+	sid := "0123456789abcdef01234567"
+	exp := time.Now().Unix() + 3600
+	s.sessions = map[string]*Session{sid: {Exp: exp}}
+	payload := base64.URLEncoding.EncodeToString([]byte(fmt.Sprintf("admin|%d|%s", exp, sid)))
+	fp := sha256.Sum256([]byte("env:admin:secretpass"))
+	key := sha256.Sum256([]byte(s.secret + ":" + fmt.Sprintf("%x", fp)))
+	m := hmac.New(sha256.New, key[:])
+	m.Write([]byte(payload))
+	if got := s.VerifySession(payload+"."+fmt.Sprintf("%x", m.Sum(nil)), ""); got != sid {
+		t.Fatalf("python cookie rejected: %q", got)
+	}
+}
+
+func TestTOTPFlow(t *testing.T) {
+	s := newStore(t, Options{AdminPass: "secretpass"})
+	secret := s.TOTPBegin()
+	now := time.Now().Unix() / 30
+	code, _ := TOTPCode(secret, now)
+	codes := s.TOTPConfirm(code)
+	if len(codes) != 8 || !s.TOTPEnabled() {
+		t.Fatal("confirm failed")
+	}
+	if s.TOTPVerify(code) {
+		t.Fatal("code reused")
+	}
+	next, _ := TOTPCode(secret, now+1)
+	if !s.TOTPVerify(next) {
+		t.Fatal("next step rejected")
+	}
+	if !s.TOTPVerify(strings.ToUpper(codes[0])) || s.TOTPVerify(codes[0]) {
+		t.Fatal("recovery code not one-time")
+	}
+	if s.TOTPStatus()["recovery_left"] != 7 {
+		t.Fatal(s.TOTPStatus())
+	}
+}
+
+func ticket(code string, claims map[string]any) string {
+	b, _ := json.Marshal(claims)
+	p := base64.RawURLEncoding.EncodeToString(b)
+	m := hmac.New(sha256.New, []byte(code))
+	m.Write([]byte("v1." + p))
+	return "v1." + p + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func TestHomeOSTicket(t *testing.T) {
+	s := newStore(t, Options{AdminPass: "secretpass"})
+	code := s.HomeOSCreate()
+	now := time.Now().Unix()
+	ok := map[string]any{"iss": "homeos", "user": "a", "iat": now, "exp": now + 60, "nonce": "0123456789abcdef"}
+	tk := ticket(code, ok)
+	if !s.HomeOSVerify(tk) || s.HomeOSVerify(tk) {
+		t.Fatal("ticket must work exactly once")
+	}
+	for name, c := range map[string]map[string]any{
+		"long":    {"iss": "homeos", "iat": now, "exp": now + 121, "nonce": "0123456789abcdeX"},
+		"expired": {"iss": "homeos", "iat": now - 200, "exp": now - 100, "nonce": "0123456789abcdeY"},
+		"iss":     {"iss": "x", "iat": now, "exp": now + 60, "nonce": "0123456789abcdeZ"},
+		"float":   {"iss": "homeos", "iat": float64(now) + 0.5, "exp": now + 60, "nonce": "0123456789abcdeW"},
+		"nonce":   {"iss": "homeos", "iat": now, "exp": now + 60, "nonce": "short"},
+	} {
+		if s.HomeOSVerify(ticket(code, c)) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if s.HomeOSVerify(ticket("hos_wrong", map[string]any{"iss": "homeos", "iat": now, "exp": now + 60, "nonce": "0123456789abcdeV"})) {
+		t.Fatal("wrong key accepted")
+	}
+}
+
+func TestTokens(t *testing.T) {
+	s := newStore(t, Options{AdminPass: "secretpass"})
+	raw, err := s.CreateToken("ha", "read")
+	if err != nil || !strings.HasPrefix(raw, "cbm_") {
+		t.Fatal(raw, err)
+	}
+	tk := s.VerifyToken(raw)
+	if tk == nil || tk.Scope != "read" || tk.LastUsed == nil {
+		t.Fatal("verify")
+	}
+	if s.VerifyToken(raw+"x") != nil {
+		t.Fatal("bad token accepted")
+	}
+	s.RevokeToken(tk.ID)
+	if s.VerifyToken(raw) != nil {
+		t.Fatal("revoked token accepted")
+	}
+}
+
+func TestRateLimitAndClientIP(t *testing.T) {
+	s := newStore(t, Options{TrustedProxies: "10.0.0.0/8, 192.168.1.1"})
+	for i := 0; i < 10; i++ {
+		if s.IsLocked("1.1.1.1") {
+			t.Fatal("locked too early")
+		}
+		s.RecordFail("1.1.1.1")
+	}
+	if !s.IsLocked("1.1.1.1") || s.IsLocked("2.2.2.2") {
+		t.Fatal("per-IP limit")
+	}
+	h := map[string][]string{"X-Forwarded-For": {"9.9.9.9, 10.0.0.2"}}
+	if s.ClientIP("10.1.2.3", h) != "9.9.9.9" || s.ClientIP("8.8.8.8", h) != "8.8.8.8" || s.ClientIP("192.168.1.1", h) != "9.9.9.9" {
+		t.Fatal("client ip")
+	}
+}
+
+func TestValidateNewCredentials(t *testing.T) {
+	cases := map[[2]string]string{
+		{"admin", "password1"}:  "",
+		{"", "password1"}:       "bad_username",
+		{"ad min", "password1"}: "bad_username",
+		{"a@b.c-d_e", "short"}:  "weak_password",
+		{"người", "password12"}: "",
+	}
+	for in, want := range cases {
+		if got := ValidateNewCredentials(in[0], in[1]); got != want {
+			t.Errorf("%v: %q want %q", in, got, want)
+		}
+	}
+}

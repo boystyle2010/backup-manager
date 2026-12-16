@@ -1,0 +1,263 @@
+// Package auth ports app/auth.py: account, sessions, two-step verification, API tokens,
+// Home OS tickets and the login rate limit. Files in BACKUP_ROOT keep the Python format, so an
+// update from the Python image keeps the account, the signed-in devices, 2FA and tokens.
+package auth
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/scrypt"
+
+	"github.com/boystyle2010/backup-manager/internal/store"
+)
+
+const SessionCookie = "cbm_sess"
+
+// Options are the parts of the configuration auth needs.
+type Options struct {
+	DataDir        string
+	AdminUser      string
+	AdminPass      string
+	Disabled       bool
+	TrustedProxies string
+}
+
+type Store struct {
+	dir      string
+	envUser  string
+	envPass  string
+	disabled bool
+	secret   string
+	trusted  []netMatcher
+
+	mu       sync.Mutex
+	sessions map[string]*Session // lazily loaded from .sessions.json
+	flushed  time.Time
+	nonces   map[string]int64 // Home OS ticket nonces -> exp
+	fails    map[string][]time.Time
+	gfails   []time.Time
+}
+
+func New(o Options) (*Store, error) {
+	if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
+		return nil, err
+	}
+	s := &Store{
+		dir: o.DataDir, envUser: o.AdminUser, envPass: o.AdminPass, disabled: o.Disabled,
+		nonces: map[string]int64{}, fails: map[string][]time.Time{},
+		trusted: parseNetworks(o.TrustedProxies),
+	}
+	if s.envUser == "" {
+		s.envUser = "admin"
+	}
+	sec, err := s.loadSecret()
+	if err != nil {
+		return nil, err
+	}
+	s.secret = sec
+	if s.disabled {
+		log.Print("[SECURITY WARNING] AUTH_DISABLED=true: the web UI and API are open to anyone who can reach this port.")
+	}
+	return s, nil
+}
+
+func (s *Store) path(name string) string { return filepath.Join(s.dir, name) }
+
+func (s *Store) loadSecret() (string, error) {
+	f := s.path(".session_secret")
+	if _, err := os.Stat(f); os.IsNotExist(err) {
+		if err := store.WritePrivate(f, []byte(randHex(32))); err != nil {
+			return "", err
+		}
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// ---------- mode / account ----------
+
+type account struct {
+	User    string      `json:"user"`
+	Salt    string      `json:"salt"`
+	Hash    string      `json:"hash"`
+	Ver     json.Number `json:"ver,omitempty"`
+	Created int64       `json:"created,omitempty"`
+}
+
+// Mode is "disabled", "env", "stored" or "setup".
+func (s *Store) Mode() string {
+	switch {
+	case s.disabled:
+		return "disabled"
+	case s.envPass != "":
+		return "env"
+	case s.stored() != nil:
+		return "stored"
+	}
+	return "setup"
+}
+
+func (s *Store) stored() *account {
+	var a account
+	if store.ReadJSON(s.path(".auth.json"), &a) != nil || a.User == "" || a.Hash == "" || a.Salt == "" {
+		return nil
+	}
+	return &a
+}
+
+func (s *Store) Username() string {
+	if s.Mode() == "stored" {
+		if a := s.stored(); a != nil {
+			return a.User
+		}
+	}
+	return s.envUser
+}
+
+// fingerprint changes whenever the credentials change, which ends every old session.
+func (s *Store) fingerprint() string {
+	switch s.Mode() {
+	case "env":
+		return sha256Hex(fmt.Sprintf("env:%s:%s", s.envUser, s.envPass))
+	case "stored":
+		a := s.stored()
+		ver := a.Ver.String()
+		if ver == "" {
+			ver = "0"
+		}
+		return sha256Hex(fmt.Sprintf("stored:%s:%s:%s", a.User, a.Hash, ver))
+	}
+	return "none"
+}
+
+func (s *Store) CheckPassword(username, password string) bool {
+	u := []byte(strings.ToLower(strings.TrimSpace(username)))
+	switch s.Mode() {
+	case "env":
+		uok := subtle.ConstantTimeCompare(u, []byte(strings.ToLower(s.envUser))) == 1
+		pok := subtle.ConstantTimeCompare([]byte(password), []byte(s.envPass)) == 1
+		return uok && pok
+	case "stored":
+		a := s.stored()
+		uok := subtle.ConstantTimeCompare(u, []byte(strings.ToLower(a.User))) == 1
+		h, err := hashPassword(password, a.Salt)
+		pok := err == nil && subtle.ConstantTimeCompare([]byte(h), []byte(a.Hash)) == 1
+		return uok && pok
+	}
+	return false
+}
+
+// CreateFirstAccount only succeeds while no account exists.
+func (s *Store) CreateFirstAccount(username, password string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Mode() != "setup" {
+		return false
+	}
+	return s.saveAccount(username, password, 1) == nil
+}
+
+func (s *Store) ChangePassword(newPassword string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a := s.stored()
+	if a == nil {
+		return fmt.Errorf("Password is managed by ADMIN_PASS in docker-compose")
+	}
+	ver, _ := a.Ver.Int64()
+	if a.Ver == "" {
+		ver = 1
+	}
+	if err := s.saveAccount(a.User, newPassword, ver+1); err != nil {
+		return err
+	}
+	s.sessions = map[string]*Session{}
+	return s.saveSessions()
+}
+
+func (s *Store) saveAccount(username, password string, ver int64) error {
+	salt := randHex(16)
+	h, err := hashPassword(password, salt)
+	if err != nil {
+		return err
+	}
+	return store.WriteJSON(s.path(".auth.json"), account{
+		User: strings.TrimSpace(username), Salt: salt, Hash: h,
+		Ver: json.Number(fmt.Sprint(ver)), Created: time.Now().Unix(),
+	})
+}
+
+// ValidateNewCredentials returns an error code for the UI ("bad_username", "weak_password") or "".
+func ValidateNewCredentials(username, password string) string {
+	n := utf8.RuneCountInString(username)
+	if n == 0 || n > 64 {
+		return "bad_username"
+	}
+	for _, c := range username {
+		if !(unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune("._-@", c)) {
+			return "bad_username"
+		}
+	}
+	if p := utf8.RuneCountInString(password); p < 8 || p > 256 {
+		return "weak_password"
+	}
+	return ""
+}
+
+// hashPassword = hashlib.scrypt(pw, salt=bytes.fromhex(salt), n=2**14, r=8, p=1, dklen=32).hex()
+func hashPassword(password, saltHex string) (string, error) {
+	salt, err := hex.DecodeString(saltHex)
+	if err != nil {
+		return "", err
+	}
+	k, err := scrypt.Key([]byte(password), salt, 1<<14, 8, 1, 32)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(k), nil
+}
+
+// ---------- small helpers ----------
+
+func randBytes(n int) []byte {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func randHex(n int) string { return hex.EncodeToString(randBytes(n)) }
+
+func sha256Hex(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+// truncRunes cuts s to at most n characters (Python s[:n]).
+func truncRunes(s string, n int) string {
+	i := 0
+	for pos := range s {
+		if i == n {
+			return s[:pos]
+		}
+		i++
+	}
+	return s
+}

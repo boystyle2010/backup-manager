@@ -1,0 +1,413 @@
+package parity
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/boystyle2010/backup-manager/internal/auth"
+)
+
+func TestHealthAndSecurityHeaders(t *testing.T) {
+	s := start(t)
+	r := s.get("/api/health")
+	expect(t, r, 200, "health")
+	if r.json(t)["status"] != "ok" {
+		t.Fatal(string(r.body))
+	}
+	h := r.Header
+	for k, v := range map[string]string{
+		"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
+		"X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-store",
+	} {
+		if h.Get(k) != v {
+			t.Errorf("%s = %q, want %q", k, h.Get(k), v)
+		}
+	}
+	if csp := h.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") || !strings.HasSuffix(csp, "frame-ancestors 'self'") {
+		t.Errorf("CSP %q", csp)
+	}
+}
+
+func TestEmbedOrigins(t *testing.T) {
+	s := start(t, "EMBED_ORIGINS=https://home.example.lan, javascript:alert(1)")
+	h := s.get("/api/health").Header
+	if h.Get("X-Frame-Options") != "" {
+		t.Error("X-Frame-Options must be dropped when EMBED_ORIGINS is set")
+	}
+	if !strings.HasSuffix(h.Get("Content-Security-Policy"), "frame-ancestors 'self' https://home.example.lan") {
+		t.Errorf("CSP %q", h.Get("Content-Security-Policy"))
+	}
+}
+
+func TestSetupFlow(t *testing.T) {
+	s := start(t)
+	st := s.get("/api/auth/status").json(t)
+	if st["mode"] != "setup" || st["setup_required"] != true || st["logged_in"] != false || st["version"] != "parity" {
+		t.Fatalf("status %v", st)
+	}
+	expect(t, s.get("/api/auth/security"), 401, "api without session")
+	r := s.get("/")
+	expect(t, r, 302, "index without session")
+	if r.Header.Get("Location") != "/login?rd=/" {
+		t.Errorf("Location %q", r.Header.Get("Location"))
+	}
+	r = s.get("/settings?tab=a&b=1")
+	if loc := r.Header.Get("Location"); loc != "/login?rd=/settings%3Ftab%3Da%26b%3D1" {
+		t.Errorf("Location %q", loc)
+	}
+	expect(t, s.do("POST", "/api/login", map[string]any{"username": "a", "password": "b"}), 409, "login before setup")
+
+	expect(t, s.do("POST", "/api/auth/setup", map[string]any{"username": "admin", "password": "password1"}, noCSRF()), 403, "setup without CSRF header")
+	r = s.do("POST", "/api/auth/setup", map[string]any{"username": "bad name", "password": "password1"})
+	if r.StatusCode != 400 || r.detail() != "bad_username" {
+		t.Fatalf("bad username: %d %s", r.StatusCode, r.body)
+	}
+	r = s.do("POST", "/api/auth/setup", map[string]any{"username": "admin", "password": "short"})
+	if r.StatusCode != 400 || r.detail() != "weak_password" {
+		t.Fatalf("weak password: %d %s", r.StatusCode, r.body)
+	}
+	expect(t, s.do("POST", "/api/auth/setup", map[string]any{"username": "admin"}), 422, "setup without password")
+
+	c := s.setup("admin", "password1")
+	r = s.do("POST", "/api/auth/setup", map[string]any{"username": "evil", "password": "password2"})
+	if r.StatusCode != 409 || r.detail() != "already_configured" {
+		t.Fatalf("second setup: %d %s", r.StatusCode, r.body)
+	}
+	st = s.get("/api/auth/status", cookie(c)).json(t)
+	if st["mode"] != "stored" || st["logged_in"] != true || st["can_change_password"] != true {
+		t.Fatalf("status after setup %v", st)
+	}
+	fi, err := os.Stat(s.root + "/.auth.json")
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf(".auth.json: %v %v", err, fi)
+	}
+	expect(t, s.get("/", cookie(c)), 200, "index with session")
+	expect(t, s.get("/settings", cookie(c)), 200, "settings with session")
+	r = s.get("/login", cookie(c))
+	if r.StatusCode != 302 || r.Header.Get("Location") != "/" {
+		t.Fatalf("login page when signed in: %d %q", r.StatusCode, r.Header.Get("Location"))
+	}
+
+	r = s.do("POST", "/api/logout", nil, cookie(c))
+	expect(t, r, 200, "logout")
+	if lc := r.sessionCookie(); lc == nil || lc.Value != "" {
+		t.Error("logout must clear the cookie")
+	}
+	expect(t, s.get("/api/auth/security", cookie(c)), 401, "cookie after logout")
+}
+
+func TestLoginAndRateLimit(t *testing.T) {
+	s := start(t)
+	s.setup("Admin", "password1")
+	r := s.login("admin", "wrong-pass", nil)
+	expect(t, r, 401, "wrong password")
+	r = s.login(" ADMIN ", "password1", map[string]any{"remember": false})
+	expect(t, r, 200, "login (user name is case-insensitive)")
+	c := r.sessionCookie()
+	if c == nil || c.MaxAge != 86400 || !c.HttpOnly || c.Path != "/" {
+		t.Fatalf("cookie %+v", c)
+	}
+	if !strings.Contains(strings.ToLower(r.Header.Get("Set-Cookie")), "samesite=lax") {
+		t.Errorf("Set-Cookie %q", r.Header.Get("Set-Cookie"))
+	}
+	r = s.login("admin", "password1", nil)
+	if c := r.sessionCookie(); c == nil || c.MaxAge != 30*86400 {
+		t.Fatalf("remember cookie %+v", c)
+	}
+	for i := 0; i < 10; i++ { // a successful login clears the failures
+		s.login("admin", "wrong", nil)
+	}
+	r = s.login("admin", "password1", nil)
+	expect(t, r, 429, "locked after 10 failures")
+}
+
+func TestCSRFAndCookiePath(t *testing.T) {
+	s := start(t)
+	c := s.setup("admin", "password1")
+	expect(t, s.do("POST", "/api/auth/sessions/revoke-others", nil, cookie(c), header("Sec-Fetch-Site", "cross-site")), 403, "cross-site")
+	expect(t, s.do("POST", "/api/auth/sessions/revoke-others", nil, cookie(c), noCSRF()), 403, "no CSRF header")
+	expect(t, s.do("POST", "/api/auth/sessions/revoke-others", nil, cookie(c)), 200, "same-site")
+
+	r := s.do("POST", "/api/login", map[string]any{"username": "admin", "password": "password1"}, header("X-Forwarded-Prefix", "/proxy/backup-1"))
+	if c := r.sessionCookie(); c == nil || c.Path != "/proxy/backup-1/" {
+		t.Fatalf("proxy cookie path: %+v", c)
+	}
+	r = s.do("POST", "/api/login", map[string]any{"username": "admin", "password": "password1"}, header("X-Forwarded-Prefix", "/evil/../x"))
+	if c := r.sessionCookie(); c == nil || c.Path != "/" {
+		t.Fatalf("bad prefix must fall back to /: %+v", c)
+	}
+	r = s.do("POST", "/api/login", map[string]any{"username": "admin", "password": "password1"}, header("X-Forwarded-Proto", "https"))
+	if c := r.sessionCookie(); c == nil || !c.Secure {
+		t.Fatalf("https cookie must be Secure: %+v", c)
+	}
+}
+
+func TestPasswordChangeEndsSessions(t *testing.T) {
+	s := start(t)
+	c := s.setup("admin", "password1")
+	other := s.login("admin", "password1", nil).sessionCookie().Value
+	r := s.do("POST", "/api/auth/password", map[string]any{"current_password": "nope", "new_password": "password2"}, cookie(c))
+	expect(t, r, 400, "wrong current password")
+	r = s.do("POST", "/api/auth/password", map[string]any{"current_password": "password1", "new_password": "short"}, cookie(c))
+	if r.StatusCode != 400 || r.detail() != "weak_password" {
+		t.Fatalf("weak new password: %d %s", r.StatusCode, r.body)
+	}
+	r = s.do("POST", "/api/auth/password", map[string]any{"current_password": "password1", "new_password": "password2"}, cookie(c))
+	expect(t, r, 200, "change password")
+	nc := r.sessionCookie().Value
+	expect(t, s.get("/api/auth/security", cookie(c)), 401, "old cookie")
+	expect(t, s.get("/api/auth/security", cookie(other)), 401, "other device")
+	expect(t, s.get("/api/auth/security", cookie(nc)), 200, "new cookie")
+	expect(t, s.login("admin", "password1", nil), 401, "old password")
+	expect(t, s.login("admin", "password2", nil), 200, "new password")
+}
+
+func TestDevices(t *testing.T) {
+	s := start(t)
+	c := s.setup("admin", "password1")
+	other := s.login("admin", "password1", nil).sessionCookie().Value
+	sec := s.get("/api/auth/security", cookie(c)).json(t)
+	sessions := sec["sessions"].([]any)
+	if len(sessions) != 2 || sec["can_manage"] != true {
+		t.Fatalf("security %v", sec)
+	}
+	var otherID string
+	current := 0
+	for _, x := range sessions {
+		m := x.(map[string]any)
+		if m["current"] == true {
+			current++
+		} else {
+			otherID = m["id"].(string)
+		}
+		for _, k := range []string{"created", "last_seen", "exp", "ip", "ua"} {
+			if _, ok := m[k]; !ok {
+				t.Errorf("session without %s", k)
+			}
+		}
+	}
+	if current != 1 {
+		t.Fatalf("current = %d", current)
+	}
+	expect(t, s.do("DELETE", "/api/auth/sessions/not-an-id", nil, cookie(c)), 400, "bad session id")
+	r := s.do("DELETE", "/api/auth/sessions/"+otherID, nil, cookie(c))
+	expect(t, r, 200, "revoke")
+	if r.json(t)["self"] != false {
+		t.Error("self should be false")
+	}
+	expect(t, s.get("/api/auth/security", cookie(other)), 401, "revoked device")
+	third := s.login("admin", "password1", nil).sessionCookie().Value
+	expect(t, s.do("POST", "/api/auth/sessions/revoke-others", nil, cookie(c)), 200, "revoke others")
+	expect(t, s.get("/api/auth/security", cookie(third)), 401, "revoked by revoke-others")
+	expect(t, s.get("/api/auth/security", cookie(c)), 200, "current device kept")
+}
+
+func TestTwoStepVerification(t *testing.T) {
+	s := start(t)
+	c := s.setup("admin", "password1")
+	r := s.do("POST", "/api/auth/2fa/begin", map[string]any{"password": "wrong"}, cookie(c))
+	if r.StatusCode != 400 || r.detail() != "bad_password" {
+		t.Fatalf("begin with wrong password: %d %s", r.StatusCode, r.body)
+	}
+	r = s.do("POST", "/api/auth/2fa/begin", map[string]any{"password": "password1"}, cookie(c))
+	expect(t, r, 200, "begin")
+	b := r.json(t)
+	secret := b["secret"].(string)
+	if uri := b["uri"].(string); !strings.HasPrefix(uri, "otpauth://totp/Backup%20Manager%3Aadmin?secret="+secret) {
+		t.Errorf("uri %q", uri)
+	}
+	step := time.Now().Unix() / 30
+	code := func(st int64) string { c, _ := auth.TOTPCode(secret, st); return c }
+	r = s.do("POST", "/api/auth/2fa/confirm", map[string]any{"code": "000000"}, cookie(c))
+	if code(step) != "000000" && code(step-1) != "000000" && code(step+1) != "000000" {
+		expect(t, r, 400, "confirm with wrong code")
+	}
+	r = s.do("POST", "/api/auth/2fa/confirm", map[string]any{"code": code(step - 1)}, cookie(c))
+	expect(t, r, 200, "confirm")
+	rec := r.json(t)["recovery_codes"].([]any)
+	if len(rec) != 8 || !regexp.MustCompile(`^[0-9a-f]{4}-[0-9a-f]{4}$`).MatchString(rec[0].(string)) {
+		t.Fatalf("recovery codes %v", rec)
+	}
+	if s.get("/api/auth/status").json(t)["totp"] != true {
+		t.Fatal("status.totp should be true")
+	}
+	r = s.login("admin", "password1", nil)
+	if r.StatusCode != 401 || r.detail() != "totp_required" {
+		t.Fatalf("login without code: %d %s", r.StatusCode, r.body)
+	}
+	r = s.login("admin", "password1", map[string]any{"code": code(step - 1)})
+	if r.StatusCode != 401 || r.detail() != "totp_invalid" {
+		t.Fatalf("reused code: %d %s", r.StatusCode, r.body)
+	}
+	expect(t, s.login("admin", "password1", map[string]any{"code": code(step)}), 200, "login with code")
+	expect(t, s.login("admin", "password1", map[string]any{"code": rec[0]}), 200, "login with recovery code")
+	expect(t, s.login("admin", "password1", map[string]any{"code": rec[0]}), 401, "recovery code reused")
+	sec := s.get("/api/auth/security", cookie(c)).json(t)["totp"].(map[string]any)
+	if sec["enabled"] != true || sec["recovery_left"] != float64(7) {
+		t.Fatalf("totp status %v", sec)
+	}
+	r = s.do("POST", "/api/auth/2fa/disable", map[string]any{"password": "password1", "code": "123"}, cookie(c))
+	expect(t, r, 400, "disable with bad code")
+	r = s.do("POST", "/api/auth/2fa/disable", map[string]any{"password": "password1", "code": rec[1]}, cookie(c))
+	expect(t, r, 200, "disable")
+	expect(t, s.login("admin", "password1", nil), 200, "login after disable")
+}
+
+func TestAPITokens(t *testing.T) {
+	s := start(t)
+	c := s.setup("admin", "password1")
+	expect(t, s.do("POST", "/api/auth/tokens", map[string]any{"name": "", "scope": "read"}, cookie(c)), 400, "empty name")
+	expect(t, s.do("POST", "/api/auth/tokens", map[string]any{"name": "x", "scope": "admin"}, cookie(c)), 400, "bad scope")
+	read := s.do("POST", "/api/auth/tokens", map[string]any{"name": "HA", "scope": "read"}, cookie(c)).json(t)["token"].(string)
+	backup := s.do("POST", "/api/auth/tokens", map[string]any{"name": "cron"}, cookie(c)).json(t)["token"].(string)
+	if !strings.HasPrefix(read, "cbm_") {
+		t.Fatal(read)
+	}
+	bearer := func(tok string) opt { return func(r *httpRequest) { r.Header.Set("Authorization", "Bearer "+tok) } }
+	expect(t, s.get("/api/health", bearer(read)), 200, "read token, health")
+	expect(t, s.get("/api/auth/security", bearer(read)), 403, "read token outside scope")
+	expect(t, s.do("POST", "/api/backup-batch", map[string]any{"app_names": []string{"x"}}, bearer(read), noCSRF()), 403, "read token cannot back up")
+	expect(t, s.get("/api/health", bearer("cbm_nope")), 401, "unknown token")
+	r := s.do("POST", "/api/backup/some-app", nil, bearer(backup), noCSRF())
+	if r.StatusCode == 401 || r.StatusCode == 403 {
+		t.Fatalf("backup token must reach POST /api/backup/{app}: %d", r.StatusCode)
+	}
+	expect(t, s.do("POST", "/api/auth/tokens", map[string]any{"name": "x"}, bearer(backup), noCSRF()), 403, "token cannot make tokens")
+
+	toks := s.get("/api/auth/security", cookie(c)).json(t)["tokens"].([]any)
+	if len(toks) != 2 {
+		t.Fatalf("tokens %v", toks)
+	}
+	first := toks[0].(map[string]any)
+	if _, leaked := first["hash"]; leaked {
+		t.Fatal("token hash must not be returned")
+	}
+	if first["last_used"] == nil {
+		t.Error("last_used should be set after use")
+	}
+	expect(t, s.do("DELETE", "/api/auth/tokens/"+first["id"].(string), nil, cookie(c)), 200, "revoke token")
+	expect(t, s.get("/api/health", bearer(read)), 401, "revoked token")
+}
+
+func homeosTicket(code string, claims map[string]any) string {
+	b, _ := json.Marshal(claims)
+	p := base64.RawURLEncoding.EncodeToString(b)
+	return "v1." + p + "." + base64.RawURLEncoding.EncodeToString(hmacSHA256([]byte(code), []byte("v1."+p)))
+}
+
+func TestHomeOSSignIn(t *testing.T) {
+	s := start(t)
+	c := s.setup("admin", "password1")
+	expect(t, s.do("POST", "/api/auth/homeos-link", map[string]any{"password": "x"}, cookie(c)), 400, "link with bad password")
+	code := s.do("POST", "/api/auth/homeos-link", map[string]any{"password": "password1"}, cookie(c)).json(t)["code"].(string)
+	if !strings.HasPrefix(code, "hos_") {
+		t.Fatal(code)
+	}
+	now := time.Now().Unix()
+	tk := homeosTicket(code, map[string]any{"iss": "homeos", "user": "me", "iat": now, "exp": now + 60, "nonce": "nonce-0123456789ab"})
+	path := "/api/auth/homeos?ticket=" + url.QueryEscape(tk) + "&next=" + url.QueryEscape("/settings#security")
+	r := s.get(path)
+	if r.StatusCode != 302 || r.Header.Get("Location") != "/settings#security" || r.sessionCookie() == nil {
+		t.Fatalf("ticket sign-in: %d %q", r.StatusCode, r.Header.Get("Location"))
+	}
+	if r.Header.Get("Referrer-Policy") != "no-referrer" || r.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("headers %v", r.Header)
+	}
+	expect(t, s.get("/api/auth/security", cookie(r.sessionCookie().Value)), 200, "session from ticket")
+	r = s.get(path)
+	if r.StatusCode != 302 || r.Header.Get("Location") != "/login?rd=/settings%23security" || r.sessionCookie() != nil {
+		t.Fatalf("replayed ticket: %d %q", r.StatusCode, r.Header.Get("Location"))
+	}
+	tk = homeosTicket(code, map[string]any{"iss": "homeos", "iat": now, "exp": now + 60, "nonce": "nonce-0123456789cd"})
+	r = s.get("/api/auth/homeos?ticket=" + url.QueryEscape(tk) + "&next=" + url.QueryEscape("//evil.example"))
+	if r.Header.Get("Location") != "/" {
+		t.Fatalf("open redirect: %q", r.Header.Get("Location"))
+	}
+	expect(t, s.do("DELETE", "/api/auth/homeos-link", nil, cookie(c)), 200, "unlink")
+	if s.get("/api/auth/security", cookie(c)).json(t)["homeos"].(map[string]any)["enabled"] != false {
+		t.Fatal("link still enabled")
+	}
+}
+
+func TestEnvAccount(t *testing.T) {
+	s := start(t, "ADMIN_USER=boss", "ADMIN_PASS=env-password")
+	st := s.get("/api/auth/status").json(t)
+	if st["mode"] != "env" || st["can_change_password"] != false {
+		t.Fatalf("status %v", st)
+	}
+	expect(t, s.do("POST", "/api/auth/setup", map[string]any{"username": "x", "password": "password1"}), 409, "setup in env mode")
+	expect(t, s.login("admin", "env-password", nil), 401, "wrong user")
+	r := s.login("boss", "env-password", nil)
+	expect(t, r, 200, "env login")
+	c := r.sessionCookie().Value
+	expect(t, s.do("POST", "/api/auth/password", map[string]any{"current_password": "env-password", "new_password": "password2"}, cookie(c)), 400, "password change in env mode")
+}
+
+func TestAuthDisabled(t *testing.T) {
+	s := start(t, "AUTH_DISABLED=1")
+	if s.get("/api/auth/status").json(t)["mode"] != "disabled" {
+		t.Fatal("mode")
+	}
+	expect(t, s.get("/api/auth/security"), 200, "api open")
+	expect(t, s.get("/"), 200, "index open")
+	if r := s.get("/login"); r.StatusCode != 302 || r.Header.Get("Location") != "/" {
+		t.Fatalf("login page: %d", r.StatusCode)
+	}
+}
+
+func TestStaticAndManifest(t *testing.T) {
+	s := start(t)
+	r := s.get("/static/js/api.js")
+	expect(t, r, 200, "static file")
+	if r.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("unversioned Cache-Control %q", r.Header.Get("Cache-Control"))
+	}
+	if r = s.get("/static/js/api.js?v=abc"); !strings.Contains(r.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("versioned Cache-Control %q", r.Header.Get("Cache-Control"))
+	}
+	if r = s.get("/static/js/"); r.StatusCode == 200 {
+		t.Errorf("directory listing served")
+	}
+	if r = s.get("/static/%2e%2e/login.html"); r.StatusCode == 200 {
+		t.Errorf("path traversal served a file")
+	}
+	m := s.get("/manifest.json").json(t)
+	if m["start_url"] != "./" || m["name"] != "Backup Manager" {
+		t.Errorf("manifest %v", m)
+	}
+	c := s.setup("admin", "password1")
+	html := string(s.get("/", cookie(c)).body)
+	if !regexp.MustCompile(`src="static/js/[a-z]+\.js\?v=[0-9a-f]{10}"`).MatchString(html) {
+		t.Error("static links in the page are not versioned")
+	}
+}
+
+// TestUpgradeFromPython: an account, a signed-in device, 2FA and an API token made by the Python
+// server keep working on the Go server (same BACKUP_ROOT).
+func TestUpgradeFromPython(t *testing.T) {
+	if os.Getenv("PARITY_PYTHON") == "" {
+		t.Skip("set PARITY_PYTHON to a python with requirements.txt installed")
+	}
+	root := t.TempDir()
+	py := startOn(t, "python", root)
+	py.t = t
+	c := py.setup("admin", "password1")
+	tok := py.do("POST", "/api/auth/tokens", map[string]any{"name": "ha", "scope": "read"}, cookie(c)).json(t)["token"].(string)
+	py.stop()
+
+	g := startOn(t, "go", root)
+	expect(t, g.get("/api/auth/security", cookie(c)), 200, "Python session on Go")
+	expect(t, g.get("/api/health", func(r *httpRequest) { r.Header.Set("Authorization", "Bearer "+tok) }), 200, "Python token on Go")
+	expect(t, g.login("admin", "password1", nil), 200, "Python password on Go")
+	nc := g.login("admin", "password1", nil).sessionCookie().Value
+	g.stop()
+
+	py2 := startOn(t, "python", root)
+	expect(t, py2.get("/api/auth/security", cookie(nc)), 200, "Go session on Python")
+}

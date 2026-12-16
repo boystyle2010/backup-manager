@@ -1,0 +1,42 @@
+name: Tests (parity suite, Python + Go)
+
+on:
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - "app/**"
+      - "web/**"
+      - "cmd/**"
+      - "internal/**"
+      - "tests/**"
+      - "go.mod"
+      - "go.sum"
+      - "requirements.txt"
+      - ".github/workflows/tests.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Python requirements
+        run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+      - name: Go vet
+        run: go vet ./...
+      - name: Unit tests + parity suite on the Go server (with the upgrade test)
+        run: PARITY_PYTHON=.venv/bin/python go test -count=1 ./...
+      - name: Parity suite on the Python server
+        run: PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test -count=1 ./tests/parity

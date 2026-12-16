@@ -1,8 +1,29 @@
 # Plan: Go backend + Tailwind 4
 
 Notes for moving Backup Manager Pro from Python/FastAPI to Go, and for finishing the Tailwind 4 move in the UI.
-Nothing here is started yet. The UI (`web/`) and the API contract (`docs/API.md`) stay the same, so users
+The UI (`web/`) and the API contract (`docs/API.md`) stay the same, so users
 see no change except a smaller, faster image.
+
+## Status
+
+| Step | State |
+|---|---|
+| 1. Parity tests | **Done (auth part):** `tests/parity` (Go, black-box HTTP). Same suite passes on both servers, plus an upgrade test (Python writes `BACKUP_ROOT`, Go reads it, and back). Data / task routes still to add. |
+| 2. Skeleton | **Done:** `cmd/backup-manager`, `internal/{config,store,auth,httpapi}`, `web/embed.go`. Auth, sessions, 2FA, tokens, Home OS tickets, CSRF, headers, pages and static files. Routes not ported yet answer `501 not_implemented`. |
+| 3–8 | Not started. Next: step 3 (overview needs a `docker` package first, see layout). |
+
+Also done: a full code & security review of the Python server, with fixes (`docs/SECURITY-REVIEW.md`).
+
+Run the tests:
+
+```sh
+go test ./...                                              # unit tests + parity suite on the Go server
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test -count=1 ./tests/parity   # same suite on Python
+```
+
+`PARITY_PYTHON` also turns on `TestUpgradeFromPython`. The Go server reads `LISTEN_ADDR` (default `0.0.0.0:8095`) and
+serves the embedded UI, or `WEB_ROOT` from disk when set.
 
 ## Ground rules
 
