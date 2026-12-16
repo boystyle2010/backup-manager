@@ -811,7 +811,7 @@
             <template x-for="b in (sec.data?.blocked_ips || [])" :key="b.ip">
               <div class="ios-row">
                 <span class="flex items-center gap-3 min-w-0">
-                  <span class="ios-ic" :class="b.until ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-rose-400 to-rose-600'"><svg><use href="#i-shield"/></svg></span>
+                  <span class="ios-ic" :class="b.until ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-rose-400 to-rose-600'"><svg><use href="#i-lock"/></svg></span>
                   <span class="min-w-0">
                     <span class="block text-[14px] font-semibold font-mono-code truncate" x-text="b.ip"></span>
                     <span class="block text-[12px] text-muted truncate" x-text="(b.until ? t('lockedUntil') + ' ' + epochTime(b.until) : t('blockedForever') + ' · ' + epochRel(b.since)) + (b.reason ? ' · ' + t('why_' + b.reason) : '')"></span>

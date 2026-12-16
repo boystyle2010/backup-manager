@@ -155,7 +155,12 @@ func TestAccessGuard(t *testing.T) {
 	if r.StatusCode != 403 || r.detail() != "ip_blocked" {
 		t.Fatalf("blocked: %d %s", r.StatusCode, r.body)
 	}
-	expect(t, s.get("/api/auth/status", from(stranger)), 200, "status stays open for a blocked IP")
+	if st := s.get("/api/auth/status", from(stranger)).json(t); st["blocked"] != true {
+		t.Fatalf("status must tell a blocked IP: %v", st)
+	}
+	if st := s.get("/api/auth/status").json(t); st["blocked"] != false {
+		t.Fatalf("status of another IP: %v", st)
+	}
 	expect(t, s.get("/api/auth/security", cookie(c), from(stranger)), 403, "a blocked IP gets nothing, even with a cookie")
 	items := s.get("/api/history?kind=security", cookie(c)).json(t)["items"].([]any)
 	if len(items) != 2 || items[0].(map[string]any)["title"] != "ip_blocked "+stranger || items[1].(map[string]any)["title"] != "ip_locked "+stranger {

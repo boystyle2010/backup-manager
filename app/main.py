@@ -31,6 +31,7 @@ from safety import (
 from notify import send as notify_send, should_send as notify_should, t as nt, channels as notify_channels
 from retention import keep_set
 from history import History
+import archive_crypto
 
 APP_VERSION = os.getenv("APP_VERSION", "dev")
 # Kiểm tra bản mới: chỉ đọc GitHub Release công khai của repo này (UPDATE_CHECK=0 để tắt)
@@ -1103,18 +1104,15 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
 
         if settings.get("encryption_enabled") and settings.get("encryption_password"):
             if manage_task_state:
-                update_task(True, "backup", f"Đang mã hóa {app_name}...", "Mã hóa chuẩn AES-256-CBC", 65, "running")
+                update_task(True, "backup", f"Đang mã hóa {app_name}...", "Mã hóa AES-256-GCM", 65, "running")
             enc_path = target_dir / (archive_path.name + ".enc")
-            pwd = settings["encryption_password"]
-            cmd = [
-                "openssl", "enc", "-aes-256-cbc", "-salt", "-pbkdf2",
-                "-in", str(archive_path), "-out", str(enc_path),
-                "-pass", "env:CBM_ENC_PASS"
-            ]
-            rc, _, err = run_cancellable_cmd(cmd, timeout=3600, extra_env={"CBM_ENC_PASS": pwd})
-            if rc != 0 or not enc_path.exists():
+            try:
+                archive_crypto.encrypt_file(archive_path, enc_path, settings["encryption_password"], _check_cancel)
+            except TaskCancelledError:
+                raise
+            except Exception as ee:
                 # Never fall back to an unencrypted archive when encryption is on (it would go to the Cloud)
-                raise Exception(f"Mã hóa thất bại, đã hủy bản sao lưu: {(err or '').strip()[-200:]}")
+                raise Exception(f"Mã hóa thất bại, đã hủy bản sao lưu: {str(ee)[:200]}")
             archive_path.unlink()
             final_file = enc_path
             encrypted = True
@@ -1130,6 +1128,7 @@ def backup_single_app(app_name: str, manage_task_state: bool = True) -> dict:
             "image": attrs.get("Config", {}).get("Image", ""),
             "archive_file": final_file.name,
             "encrypted": encrypted,
+            "encryption": "aes-256-gcm" if encrypted else "",
             "compression": "zstd" if use_zstd else "gzip",
             "sha256": checksum,
             "spec_sha256": file_sha256(spec_file),
@@ -1273,6 +1272,21 @@ def restore_tar_filter(member, dest_path):
         checked = tarfile.data_filter(member.replace(linkname="placeholder", deep=False), dest_path)
         return checked.replace(linkname=member.linkname, deep=False) if checked is not None else None
     return tarfile.data_filter(member, dest_path)
+
+def _check_cancel():
+    if CANCEL_EVENT.is_set():
+        raise TaskCancelledError("Đã hủy tiến trình theo yêu cầu người dùng")
+
+def decrypt_archive(src: Path, dst: Path, pwd: str):
+    """AES-256-GCM (CBMENC1, new backups) or the openssl AES-256-CBC format of older backups.
+    Raises archive_crypto.DecryptError ("wrong password" / "file damaged or modified")."""
+    if archive_crypto.is_gcm_file(src):
+        archive_crypto.decrypt_file(src, dst, pwd, _check_cancel)
+        return
+    rc, _, _ = run_cancellable_cmd(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-in", str(src), "-out", str(dst),
+                                    "-pass", "env:CBM_ENC_PASS"], timeout=3600, extra_env={"CBM_ENC_PASS": pwd})
+    if rc != 0:
+        raise archive_crypto.DecryptError("wrong password")
 
 def run_app_hook(container, cmd: str, label: str):
     """Runs a user command inside the app's own container (sh -c), max 15 min, fails the backup on exit != 0."""
@@ -1539,18 +1553,16 @@ def restore_single_app(app_name: str, version_id: str, source: str = "ssd", recr
             pwd = settings.get("encryption_password", "")
             if not pwd:
                 raise HTTPException(status_code=400, detail="Bản sao lưu này được mã hóa. Hãy nhập mật khẩu ở tab Cài đặt!")
-            update_task(True, "restore", f"Đang giải mã [{app_name}]...", "Giải mã AES-256-CBC", 65, "running")
+            gcm = archive_crypto.is_gcm_file(archive_file)
+            update_task(True, "restore", f"Đang giải mã [{app_name}]...", "Giải mã AES-256-GCM" if gcm else "Giải mã AES-256-CBC", 65, "running")
             dec_path = ver_dir / ("decrypted_temp.tar.zst" if ".tar.zst" in archive_file.name else "decrypted_temp.tar.gz")
-            cmd = [
-                "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
-                "-in", str(archive_file), "-out", str(dec_path),
-                "-pass", "env:CBM_ENC_PASS"
-            ]
-            rc, _, _ = run_cancellable_cmd(cmd, timeout=300, extra_env={"CBM_ENC_PASS": pwd})
-            if rc != 0:
-                raise HTTPException(status_code=400, detail="Giải mã thất bại: Sai mật khẩu!")
-            tar_to_extract = dec_path
             restore_state["plain"] = dec_path
+            try:
+                decrypt_archive(archive_file, dec_path, pwd)
+            except archive_crypto.DecryptError as de:
+                raise HTTPException(status_code=400, detail="Giải mã thất bại: Sai mật khẩu!" if str(de) == "wrong password"
+                                    else "Giải mã thất bại: gói sao lưu bị hỏng hoặc bị sửa đổi")
+            tar_to_extract = dec_path
 
         update_task(True, "restore", f"Đang bung dữ liệu [{app_name}]...", "Tạm dừng container và khôi phục AppData", 80, "running")
         client = get_docker_client()
@@ -1692,11 +1704,10 @@ def _test_read_archive(archive: Path, manifest: dict, settings: dict, workdir: P
                 return "encrypted, no password set"
             dec = workdir / (".verify_dec" + (".tar.zst" if ".tar.zst" in archive.name else ".tar.gz"))
             tmp_files.append(dec)
-            rc, _, _ = run_cancellable_cmd(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-in", str(archive),
-                                            "-out", str(dec), "-pass", "env:CBM_ENC_PASS"], timeout=3600,
-                                           extra_env={"CBM_ENC_PASS": pwd})
-            if rc != 0:
-                return "decrypt failed (wrong password?)"
+            try:
+                decrypt_archive(archive, dec, pwd)
+            except archive_crypto.DecryptError as de:
+                return "decrypt failed (wrong password?)" if str(de) == "wrong password" else "decrypt failed (damaged or modified)"
             path = dec
         if ".tar.zst" in path.name:
             if not shutil.which("zstd"):
@@ -1973,6 +1984,7 @@ def api_auth_status(request: Request):
         "mode": mode,                       # disabled | env | stored | setup
         "setup_required": mode == "setup",
         "logged_in": bool(getattr(request.state, "sid", "")),
+        "blocked": AUTH.lock_state(_client_ip(request)) == "blocked",
         "totp": AUTH.totp_enabled(),
         "can_change_password": mode == "stored",
         "version": APP_VERSION,

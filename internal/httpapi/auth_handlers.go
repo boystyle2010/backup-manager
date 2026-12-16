@@ -126,7 +126,8 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 	mode := s.auth.Mode()
 	writeJSON(w, 200, map[string]any{
 		"mode": mode, "setup_required": mode == "setup", "logged_in": sid(r) != "",
-		"totp": s.auth.TOTPEnabled(), "can_change_password": mode == "stored", "version": s.cfg.Version,
+		"blocked": s.auth.LockState(s.clientIP(r)) == "blocked",
+		"totp":    s.auth.TOTPEnabled(), "can_change_password": mode == "stored", "version": s.cfg.Version,
 	})
 }
 

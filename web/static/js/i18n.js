@@ -344,7 +344,7 @@
     [/^sha256 mismatch$/, 'Sai mã băm SHA-256 (gói hỏng)'], [/^signature mismatch$/, 'Sai chữ ký (gói bị sửa?)'],
     [/^archive missing$/, 'Thiếu gói dữ liệu'], [/^manifest missing$/, 'Thiếu manifest'],
     [/^size differs from SSD \((.+)\)$/, 'Dung lượng khác bản trên SSD ($1)'], [/^cannot list (.+)$/, 'Không đọc được $1'],
-    [/^encrypted, no password set$/, 'Gói đã mã hoá nhưng chưa đặt mật khẩu'], [/^decrypt failed \(wrong password\?\)$/, 'Giải mã thất bại (sai mật khẩu?)'],
+    [/^encrypted, no password set$/, 'Gói đã mã hoá nhưng chưa đặt mật khẩu'], [/^decrypt failed \(wrong password\?\)$/, 'Giải mã thất bại (sai mật khẩu?)'], [/^decrypt failed \(damaged or modified\)$/, 'Giải mã thất bại (gói bị hỏng hoặc bị sửa)'],
     [/^zstd not installed$/, 'Chưa cài zstd'], [/^zstd stream error$/, 'Lỗi giải nén zstd'],
     [/^missing in archive: (.+)$/, 'Thiếu trong gói: $1'], [/^archive unreadable: (.+)$/, 'Không đọc được gói: $1'],
     [/^unsigned \(older version\)$/, 'Chưa ký (bản cũ)'], [/^test read OK$/, 'Đọc thử OK']
@@ -354,7 +354,10 @@
   // ---- access guard: locked / blocked IPs ----
   Object.assign(S.vi, {
     err_too_many_attempts: 'Sai quá nhiều lần — địa chỉ IP này bị khoá 5 phút.',
-    err_ip_blocked: 'Địa chỉ IP này đã bị chặn vì đăng nhập sai nhiều lần. Quản trị viên có thể mở khoá trong Cài đặt → Bảo mật.',
+    err_ip_blocked: 'Đây là trang web nội bộ. Bạn không có quyền truy cập trang web này. Vì lý do bảo mật, vui lòng liên hệ quản trị viên.',
+    blockedPageTitle: 'Không có quyền truy cập',
+    blockedPageBody: 'Đây là trang web nội bộ. Bạn không có quyền truy cập trang web này. Vì lý do bảo mật, vui lòng liên hệ quản trị viên.',
+    blockedPageContact: 'Địa chỉ IP của bạn đã bị chặn do đăng nhập sai nhiều lần. Chỉ quản trị viên mới mở khoá được.',
     err_bad_ip: 'Địa chỉ IP không hợp lệ',
     hk_security: 'Bảo mật', sec_ip_blocked: 'Đã chặn IP lạ', sec_ip_locked: 'Tạm khoá IP 5 phút', sec_ip_unblocked: 'Đã mở khoá IP',
     why_login: 'sai mật khẩu', why_totp: 'sai mã xác thực', why_password: 'sai mật khẩu xác nhận', why_homeos: 'vé Home OS không hợp lệ', why_trusted: 'đánh dấu tin cậy',
@@ -366,7 +369,10 @@
   });
   Object.assign(S.en, {
     err_too_many_attempts: 'Too many failed attempts — this IP is locked for 5 minutes.',
-    err_ip_blocked: 'This IP address is blocked after repeated failed sign-ins. The admin can unblock it in Settings → Security.',
+    err_ip_blocked: 'This is an internal website. You do not have permission to access it. For security reasons, please contact the administrator.',
+    blockedPageTitle: 'Access denied',
+    blockedPageBody: 'This is an internal website. You do not have permission to access it. For security reasons, please contact the administrator.',
+    blockedPageContact: 'Your IP address was blocked after repeated failed sign-ins. Only the administrator can unblock it.',
     err_bad_ip: 'Invalid IP address',
     hk_security: 'Security', sec_ip_blocked: 'Unknown IP blocked', sec_ip_locked: 'IP locked for 5 minutes', sec_ip_unblocked: 'IP unblocked',
     why_login: 'wrong password', why_totp: 'wrong verification code', why_password: 'wrong confirmation password', why_homeos: 'invalid Home OS ticket', why_trusted: 'marked as trusted',
@@ -394,8 +400,8 @@
     [/^đang cập nhật danh mục\.\.\.$/i, 'Updating catalog…'], [/^quét các gói vừa tải về\.\.\.$/i, 'Scanning downloaded archives…'],
     [/^kiểm tra dung lượng & đóng gói\.\.\.$/i, 'Checking size & archiving…'], [/^đo kích thước appdata & kiểm tra giới hạn ssd$/i, 'Measuring AppData & SSD guard'],
     [/^trích xuất cấu hình container_spec\.json$/i, 'Exporting container_spec.json'], [/^đang đóng gói các thư mục appdata$/i, 'Archiving AppData folders'],
-    [/^mã hóa chuẩn aes-256-cbc$/i, 'Encrypting (AES-256)'], [/^áp dụng chính sách retention trên ssd & cloud$/i, 'Applying retention on SSD & Cloud'],
-    [/^xác thực mã băm sha-256$/i, 'Verifying SHA-256'], [/^giải mã aes-256-cbc$/i, 'Decrypting (AES-256)'],
+    [/^mã hóa (chuẩn )?aes-256-(cbc|gcm)$/i, 'Encrypting (AES-256)'], [/^áp dụng chính sách retention trên ssd & cloud$/i, 'Applying retention on SSD & Cloud'],
+    [/^xác thực mã băm sha-256$/i, 'Verifying SHA-256'], [/^giải mã aes-256-(cbc|gcm)$/i, 'Decrypting (AES-256)'],
     [/^tạm dừng container và khôi phục appdata$/i, 'Stopping container & restoring AppData'],
     [/^đang chuẩn bị\.\.\.$/i, 'Preparing…'], [/^chuẩn bị đẩy dữ liệu\.\.\.$/i, 'Preparing upload…'], [/^đang kết nối\.\.\.$/i, 'Connecting…'],
     [/^hệ thống đang chạy một tiến trình khác!?$/i, 'Another task is already running'], [/^hệ thống đang bận!?$/i, 'Another task is already running'],
@@ -426,7 +432,7 @@
     [/^đường dẫn khôi phục không được phép:\s*(.+?) — chỉ ghi được vào RESTORE_ROOTS \((.+?)\).*$/i, 'Restore path not allowed: $1 — a restore may only write to RESTORE_ROOTS ($2); add that folder to RESTORE_ROOTS and mount it into the Backup Manager container if it really belongs to this app'],
     [/^đường dẫn khôi phục không được phép:\s*(.+)$/i, 'Restore path not allowed: $1'],
     [/^khóa khôi phục không hợp lệ(.*)$/i, 'Invalid recovery key$1'], [/^cụm mật khẩu bảo vệ khoá.*$/i, 'The passphrase needs at least 8 characters'],
-    [/^lỗi toàn vẹn dữ liệu.*$/i, 'Integrity error: SHA-256 mismatch'], [/^giải mã thất bại.*$/i, 'Decryption failed: wrong password'],
+    [/^lỗi toàn vẹn dữ liệu.*$/i, 'Integrity error: SHA-256 mismatch'], [/^giải mã thất bại: gói sao lưu bị hỏng.*$/i, 'Decryption failed: the snapshot is damaged or was modified'], [/^giải mã thất bại.*$/i, 'Decryption failed: wrong password'],
     [/^tất cả ứng dụng$/i, 'All apps'],
     [/^kiểm tra bản sao lưu$/i, 'Backup verification'], [/^đang kiểm tra bản sao lưu\.\.\.$/i, 'Verifying backups…'],
     [/^kiểm tra\s*\((\d+\/\d+)\):\s*(.+)$/i, 'Verifying ($1): $2'], [/^kiểm tra cloud:?\s*(.*)$/i, 'Checking Cloud $1'],

@@ -9,6 +9,7 @@ window.loginPage = function () {
     showPass: false,
     busy: false,
     error: '',
+    blocked: false,      // this IP is blocked after repeated failed sign-ins: show the notice instead of the form
     tfa: false,          // second step: password accepted, 6-digit code (or recovery code) needed
     useRecovery: false,
     code: '',
@@ -16,6 +17,7 @@ window.loginPage = function () {
     async init() {
       try {
         const st = await CBM_API('api/auth/status', { noRedirect: true });
+        if (st.blocked) { this.blocked = true; return; }
         if (st.logged_in || st.mode === 'disabled') { this.go(); return; }
         this.setup = !!st.setup_required;
       } catch (e) {}
@@ -53,6 +55,7 @@ window.loginPage = function () {
           this.$nextTick(() => { const el = document.getElementById('tfa-code'); if (el) el.focus(); });
           return;
         }
+        if (e.code === 'ip_blocked') { this.blocked = true; this.password = ''; this.password2 = ''; this.code = ''; return; }
         if (e.code === 'totp_invalid') { this.error = this.errText(e); this.code = ''; return; }
         if (e.code === 'setup_required') this.setup = true;
         if (e.code === 'already_configured') this.setup = false;

@@ -38,8 +38,9 @@ All of the above is covered by the parity suite (`tests/parity`), which runs aga
 4. ~~Restore paths~~ — **done:** folders above each mount are resolved with `realpath` before the `RESTORE_ROOTS` /
    `BACKUP_ROOT` check (links inside the allowed folders still work), every refused mount is listed with a hint, and
    restore stops if old data could not be removed (a leftover symlink could redirect the copy).
-5. **Archive encryption** is `openssl enc -aes-256-cbc -pbkdf2` (no MAC). Integrity comes from the signed sha256 in the
-   manifest. The Go port can keep reading this format and write an authenticated one (AES-GCM) for new backups.
+5. ~~Archive encryption~~ — **done:** new backups use AES-256-GCM (`CBMENC1`, see `docs/API.md`), so a wrong
+   password and a changed or cut file are told apart and caught before anything is extracted. Older
+   `openssl enc -aes-256-cbc -pbkdf2` archives are still read. Both servers write and read the same format (tested).
 6. **The admin account is root on the host** (docker.sock, `pre_cmd` in any container, rclone backends such as sftp
    that run an `ssh` command). That is by design; turning on 2FA is the main protection.
 

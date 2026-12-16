@@ -22,7 +22,7 @@
 
 **Backup Manager Pro** is a lightweight, self-contained container backup and disaster recovery solution purpose-built for **CasaOS**, **Portainer**, and **Linux Docker Homelabs**. Its **Liquid Glass UI** matches the rest of the ecosystem (**Home OS**, **AppManager Pro**, **OmniDrive Pro**): same tokens, iOS-style Settings, bottom sheets on the phone, and it follows the Home OS theme, accent and language when opened inside Home OS.
 
-It automatically discovers running and stopped containers, extracts full container specifications (`container_spec.json` including networks, environment variables, port bindings, and volumes), compresses persistent `AppData` directories safely while containers are live, verifies integrity via `SHA-256`, optionally encrypts archives with `AES-256-CBC`, and syncs snapshots to your cloud storage via **Rclone**.
+It automatically discovers running and stopped containers, extracts full container specifications (`container_spec.json` including networks, environment variables, port bindings, and volumes), compresses persistent `AppData` directories safely while containers are live, verifies integrity via `SHA-256`, optionally encrypts archives with `AES-256-GCM`, and syncs snapshots to your cloud storage via **Rclone**.
 
 ---
 
@@ -32,7 +32,7 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Smart SSD Disk Guard**: Configurable per-container size limits (e.g., skip containers exceeding `10 GB`) and minimum free SSD space guards (e.g., abort and clean up temporary files if free space drops below `5 GB`).
 - **Full Container Recreation**: Restores not only persistent volume data but can also recreate missing Docker networks and redeploy containers from scratch on a fresh OS installation.
 - **Dedicated Home Assistant Schedule**: Separate cron scheduling for Home Assistant with automatic pre-backup cleanup of `.sync-conflict` files, `.corrupt` databases, and old logs.
-- **End-to-End AES-256 Encryption**: Password-protected encryption (`PBKDF2` + `AES-256-CBC`) before uploading snapshots to Google Drive, OneDrive, S3, or WebDAV.
+- **End-to-End AES-256 Encryption**: Password-protected, authenticated encryption (`scrypt` + `AES-256-GCM`; older `AES-256-CBC` backups still restore) before uploading snapshots to Google Drive, OneDrive, S3, or WebDAV.
 - **Encrypted Recovery Key (`CBMKEY2`)**: Export your Rclone configuration, settings and backup-signing keys as one string protected by your own passphrase (scrypt + AES-256-GCM) for instant setup on new servers.
 - **Secure by default**: first-run admin account (scrypt), sessions that end on password change, CSRF protection, login rate limiting, signed backup manifests (tampered Cloud backups are refused), restore paths limited to `RESTORE_ROOTS`, strict security headers, no third-party scripts.
 - **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for newer Python base images, Rclone releases, and PyPI dependencies, automatically testing, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.

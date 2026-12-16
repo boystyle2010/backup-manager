@@ -29,11 +29,22 @@
         <span class="brand-squircle block w-[76px] h-[76px]"><img src="static/icon.png" alt="" data-brand-icon /></span>
         <div>
           <div class="text-[24px] font-extrabold tracking-tight flex items-center justify-center gap-2">Backup Manager <span class="pro-badge">Pro</span></div>
-          <div class="text-[13px] text-muted mt-1" x-text="setup ? t('setupSub') : (tfa ? t('tfaLoginSub') : t('loginSub'))"></div>
+          <div x-show="!blocked" class="text-[13px] text-muted mt-1" x-text="setup ? t('setupSub') : (tfa ? t('tfaLoginSub') : t('loginSub'))"></div>
         </div>
       </div>
 
-      <form @submit.prevent="submit()" class="glass-panel rounded-[28px] p-5 sm:p-6 space-y-4">
+      <!-- this IP is blocked (repeated failed sign-ins): no form, only the notice -->
+      <div x-show="blocked" class="glass-panel rounded-[28px] p-6 text-center space-y-3" role="alert">
+        <span class="ios-ic mx-auto !w-12 !h-12 bg-gradient-to-br from-rose-400 to-rose-600"><svg class="!w-6 !h-6"><use href="#i-lock"/></svg></span>
+        <h1 class="text-[18px] font-extrabold" x-text="t('blockedPageTitle')"></h1>
+        <p class="text-[14px] leading-relaxed" x-text="t('blockedPageBody')"></p>
+        <p class="text-[12.5px] text-muted" x-text="t('blockedPageContact')"></p>
+        <button type="button" @click="toggleLang()" class="glass-btn h-8 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1">
+          <svg class="w-3.5 h-3.5"><use href="#i-globe"/></svg><span x-text="lang.toUpperCase()"></span>
+        </button>
+      </div>
+
+      <form x-show="!blocked" @submit.prevent="submit()" class="glass-panel rounded-[28px] p-5 sm:p-6 space-y-4">
         <div class="flex items-center justify-between">
           <h1 class="text-[18px] font-extrabold" x-text="setup ? t('setupTitle') : (tfa ? t('tfa') : t('loginTitle'))"></h1>
           <button type="button" @click="toggleLang()" class="glass-btn h-8 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1">
@@ -96,7 +107,7 @@
         </button>
       </form>
 
-      <div class="flex items-center justify-center gap-1.5 flex-wrap mt-5">
+      <div x-show="!blocked" class="flex items-center justify-center gap-1.5 flex-wrap mt-5">
         <span class="chip chip-sky"><svg><use href="#i-drive"/></svg>SSD</span>
         <span class="chip chip-violet"><svg><use href="#i-cloud"/></svg>Rclone</span>
         <span class="chip chip-amber"><svg><use href="#i-lock"/></svg>AES-256</span>
