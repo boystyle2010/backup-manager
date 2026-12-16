@@ -1,0 +1,30 @@
+<!-- ================= SHEET: CLOUD PUSH / PULL ================= -->
+<div x-show="cloud.open" class="sheet-backdrop" @click.self="cloud.open = false" x-cloak>
+  <div x-show="cloud.open" class="sheet glass-panel sheet-enter space-y-4">
+    <div class="sheet-handle"></div>
+    <div class="flex items-center gap-3">
+      <span class="ios-ic !w-10 !h-10 !rounded-xl" :class="cloud.mode === 'push' ? 'bg-gradient-to-br from-sky-400 to-indigo-500' : 'bg-gradient-to-br from-violet-400 to-fuchsia-500'">
+        <svg><use :href="cloud.mode === 'push' ? '#i-cloud-up' : '#i-cloud-down'"/></svg>
+      </span>
+      <div class="min-w-0">
+        <h3 class="text-[17px] font-extrabold" x-text="cloud.mode === 'push' ? t('pushTitle') : t('pullTitle')"></h3>
+        <p class="text-[12px] text-muted" x-text="cloud.mode === 'push' ? t('pushDesc') : t('pullDesc')"></p>
+      </div>
+    </div>
+    <div x-show="cloud.loading" class="py-4 flex items-center justify-center gap-2 text-[13px] text-muted">
+      <svg class="w-4 h-4 animate-spin"><use href="#i-spinner"/></svg><span x-text="t('checkingCloud')"></span>
+    </div>
+    <div x-show="!cloud.loading && !cloud.apps.length" class="rounded-2xl border chip-amber p-3.5 text-[13px] text-center" x-text="cloud.mode === 'push' ? t('nothingToPush') : t('nothingToPull')"></div>
+    <label x-show="!cloud.loading && cloud.apps.length" class="block space-y-1.5">
+      <span class="ios-label !p-0" x-text="t('chooseApp')"></span>
+      <select x-model="cloud.target" class="glass-input w-full h-11 pl-3 text-[14px] font-semibold">
+        <option value="ALL" x-text="t('allAvailable') + ' (' + cloud.apps.length + ')'"></option>
+        <template x-for="n in cloud.apps" :key="n"><option :value="n" x-text="n"></option></template>
+      </select>
+    </label>
+    <div class="grid grid-cols-2 gap-2.5">
+      <button type="button" @click="cloud.open = false" class="glass-btn h-11 rounded-2xl text-[14px] font-bold" x-text="t('cancel')"></button>
+      <button type="button" @click="confirmCloud()" :disabled="cloud.loading || !cloud.apps.length" class="glass-btn-primary h-11 rounded-2xl text-[14px] font-bold" x-text="cloud.mode === 'push' ? t('push') : t('pull')"></button>
+    </div>
+  </div>
+</div>

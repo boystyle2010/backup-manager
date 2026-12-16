@@ -1,0 +1,282 @@
+package auth
+
+import (
+	"log"
+	"net"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/boystyle2010/backup-manager/internal/store"
+)
+
+type netMatcher = *net.IPNet
+
+func parseNetworks(raw string) []netMatcher {
+	var out []netMatcher
+	for _, part := range strings.Split(strings.ReplaceAll(raw, ";", ","), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if !strings.Contains(part, "/") {
+			if ip := net.ParseIP(part); ip != nil {
+				bits := 32
+				if ip.To4() == nil {
+					bits = 128
+				}
+				out = append(out, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+				continue
+			}
+		}
+		_, n, err := net.ParseCIDR(part)
+		if err != nil {
+			log.Printf("[auth] ignoring invalid TRUSTED_PROXIES entry: %s", part)
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func ipIn(ip string, nets []netMatcher) bool {
+	a := net.ParseIP(ip)
+	if a == nil {
+		return false
+	}
+	for _, n := range nets {
+		if n.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIP trusts CF-Connecting-IP / X-Real-IP / X-Forwarded-For only from TRUSTED_PROXIES.
+func (s *Store) ClientIP(peer string, h http.Header) string {
+	if peer != "" && ipIn(peer, s.trusted) {
+		fwd := h.Get("Cf-Connecting-Ip")
+		if fwd == "" {
+			fwd = h.Get("X-Real-Ip")
+		}
+		if fwd == "" {
+			fwd = strings.Split(h.Get("X-Forwarded-For"), ",")[0]
+		}
+		if fwd = strings.TrimSpace(fwd); fwd != "" {
+			return truncRunes(fwd, 64)
+		}
+	}
+	if peer == "" {
+		return "unknown"
+	}
+	return peer
+}
+
+// ---------- access guard (failed sign-ins), same rules and file as app/auth.py ----------
+// 3 failures lock the IP for LockSeconds. 3 more within 24 h after that lock block an unknown IP for
+// good (until unblocked in Settings -> Security). An IP that has signed in before ("known") or that the
+// admin trusts is only ever locked, never blocked. The overall brake (100 failures from all IPs in
+// 5 min) only applies to unknown IPs. State: .access_guard.json.
+
+const (
+	lockFails    = 3
+	strikeMemory = 24 * time.Hour
+	globalFails  = 100
+	maxKnown     = 200
+)
+
+type strike struct {
+	Count int   `json:"count"`
+	At    int64 `json:"at"`
+	Until int64 `json:"until"`
+}
+
+type blockInfo struct {
+	Since  int64  `json:"since"`
+	Reason string `json:"reason"`
+}
+
+type guardFile struct {
+	Blocked map[string]blockInfo `json:"blocked"`
+	Known   map[string]int64     `json:"known"`
+	Strikes map[string]strike    `json:"strikes"`
+}
+
+// BlockedIP is one entry of Settings -> Security -> Blocked IPs (Until set = locked for a while).
+type BlockedIP struct {
+	IP     string `json:"ip"`
+	Since  int64  `json:"since"`
+	Reason string `json:"reason"`
+	Until  *int64 `json:"until"`
+}
+
+func (s *Store) g() *guardFile {
+	if s.guard == nil {
+		var g guardFile
+		_ = store.ReadJSON(s.path(".access_guard.json"), &g)
+		if g.Blocked == nil {
+			g.Blocked = map[string]blockInfo{}
+		}
+		if g.Known == nil {
+			g.Known = map[string]int64{}
+		}
+		if g.Strikes == nil {
+			g.Strikes = map[string]strike{}
+		}
+		s.guard = &g
+	}
+	return s.guard
+}
+
+func (s *Store) saveGuard() { _ = store.WriteJSON(s.path(".access_guard.json"), s.g()) }
+
+// LockState is "blocked" (for good), "locked" (for a while) or "".
+func (s *Store) LockState(ip string) string {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := s.g()
+	if _, ok := g.Blocked[ip]; ok {
+		return "blocked"
+	}
+	if st, ok := g.Strikes[ip]; ok && st.Until > now.Unix() {
+		return "locked"
+	}
+	s.gfails = recent(s.gfails, now, 5*time.Minute)
+	if _, known := g.Known[ip]; !known && len(s.gfails) >= globalFails {
+		return "locked"
+	}
+	return ""
+}
+
+func (s *Store) IsLocked(ip string) bool { return s.LockState(ip) != "" }
+
+func recent(ts []time.Time, now time.Time, window time.Duration) []time.Time {
+	out := ts[:0:0]
+	for _, t := range ts {
+		if now.Sub(t) < window {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// RecordFail counts a failure; what is "login", "totp", "password" or "homeos".
+func (s *Store) RecordFail(ip, what string) {
+	now := time.Now()
+	var kind string
+	var info map[string]any
+	s.mu.Lock()
+	g := s.g()
+	s.gfails = append(s.gfails, now)
+	fails := append(recent(s.fails[ip], now, 15*time.Minute), now)
+	if len(s.fails) > 5000 { // bounded memory
+		s.fails = map[string][]time.Time{}
+	}
+	if len(fails) < lockFails {
+		s.fails[ip] = fails
+		s.mu.Unlock()
+		return
+	}
+	delete(s.fails, ip)
+	st := g.Strikes[ip]
+	count := 1
+	if now.Sub(time.Unix(st.At, 0)) < strikeMemory {
+		count = st.Count + 1
+	}
+	_, known := g.Known[ip]
+	if count >= 2 && !known && ip != "unknown" {
+		g.Blocked[ip] = blockInfo{Since: now.Unix(), Reason: what}
+		delete(g.Strikes, ip)
+		kind, info = "ip_blocked", map[string]any{"reason": what}
+	} else {
+		g.Strikes[ip] = strike{Count: count, At: now.Unix(), Until: now.Add(s.lockFor).Unix()}
+		kind, info = "ip_locked", map[string]any{"reason": what, "seconds": int(s.lockFor / time.Second), "known": known}
+	}
+	if len(g.Strikes) > 1000 { // bounded: drop the oldest
+		keys := make([]string, 0, len(g.Strikes))
+		for k := range g.Strikes {
+			keys = append(keys, k)
+		}
+		sort.Slice(keys, func(i, j int) bool { return g.Strikes[keys[i]].At < g.Strikes[keys[j]].At })
+		for _, k := range keys[:len(keys)-1000] {
+			delete(g.Strikes, k)
+		}
+	}
+	s.saveGuard()
+	hook := s.OnEvent
+	s.mu.Unlock()
+	log.Printf("[auth] %s: %s (%s)", kind, ip, what)
+	if hook != nil {
+		hook(kind, ip, info)
+	}
+}
+
+// ClearFails: a successful sign-in forgets the failures and remembers the IP as known.
+func (s *Store) ClearFails(ip string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := s.g()
+	delete(s.fails, ip)
+	delete(g.Strikes, ip)
+	if ip != "" && ip != "unknown" {
+		g.Known[ip] = time.Now().Unix()
+		trimKnown(g)
+	}
+	s.saveGuard()
+}
+
+func trimKnown(g *guardFile) {
+	if len(g.Known) <= maxKnown {
+		return
+	}
+	keys := make([]string, 0, len(g.Known))
+	for k := range g.Known {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return g.Known[keys[i]] < g.Known[keys[j]] })
+	for _, k := range keys[:len(keys)-maxKnown] {
+		delete(g.Known, k)
+	}
+}
+
+// BlockedList: blocked IPs and IPs locked right now, newest first.
+func (s *Store) BlockedList() []BlockedIP {
+	now := time.Now().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := s.g()
+	out := []BlockedIP{}
+	for ip, b := range g.Blocked {
+		out = append(out, BlockedIP{IP: ip, Since: b.Since, Reason: b.Reason})
+	}
+	for ip, st := range g.Strikes {
+		if st.Until > now {
+			u := st.Until
+			out = append(out, BlockedIP{IP: ip, Since: st.At, Until: &u})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Since > out[j].Since })
+	return out
+}
+
+// Unblock lifts a block / lock; trust also marks the IP as known (someone the admin recognises).
+func (s *Store) Unblock(ip string, trust bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := s.g()
+	_, b := g.Blocked[ip]
+	_, l := g.Strikes[ip]
+	delete(g.Blocked, ip)
+	delete(g.Strikes, ip)
+	delete(s.fails, ip)
+	if trust {
+		g.Known[ip] = time.Now().Unix()
+		trimKnown(g)
+	}
+	if b || l || trust {
+		s.saveGuard()
+	}
+	return b || l
+}

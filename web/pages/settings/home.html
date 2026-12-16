@@ -1,0 +1,22 @@
+<!-- HOME -->
+<div x-show="page === 'home'" class="space-y-6 pt-5">
+  <template x-for="g in [['grpBackup', 'backup'], ['grpMonitor', 'monitor'], ['grpCloud', 'cloud'], ['grpGeneral', 'general']]" :key="g[1]">
+    <div>
+      <div class="set-label" x-text="t(g[0])"></div>
+      <div class="ios-group">
+        <template x-for="it in menu()[g[1]]" :key="it.id">
+          <button type="button" class="set-row" @click="goPage(it.id)">
+            <span class="set-ic" :class="it.cls"><svg><use :href="'#' + it.icon"/></svg></span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-[16.5px] font-semibold truncate" x-text="t(it.label)"></span>
+              <span class="block text-[14px] truncate mt-0.5" :class="it.warn ? 'text-rose-400 font-semibold' : 'text-muted'" x-text="it.desc || t(it.label + '_sub')"></span>
+            </span>
+            <span x-show="it.dot" class="w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0"></span>
+            <svg class="ios-chevron !w-[18px] !h-[18px]"><use href="#i-chevron-right"/></svg>
+          </button>
+        </template>
+      </div>
+    </div>
+  </template>
+  <button x-show="data.auth.mode !== 'disabled'" type="button" @click="logout()" class="ios-group set-row w-full justify-center text-[16px] font-bold text-rose-400" x-text="t('logout')"></button>
+</div>

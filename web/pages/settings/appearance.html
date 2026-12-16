@@ -1,0 +1,123 @@
+<!-- APPEARANCE -->
+<div x-show="page === 'appearance'" class="space-y-6 pt-3">
+  <div x-show="embedded" class="ios-foot !pt-0 !text-[13px]" x-text="t('followsHomeOS')"></div>
+  <!-- Theme -->
+  <div>
+    <div class="flex items-center gap-2"><div class="ios-label" x-text="t('theme')"></div><span x-show="uiChanged('theme')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div>
+    <div class="segmented">
+      <template x-for="m in ['dark', 'light', 'auto']" :key="m">
+        <button type="button" @click="setUi('theme', m)" :class="ui.theme === m ? 'is-active' : ''">
+          <svg class="w-4 h-4"><use :href="m === 'dark' ? '#i-moon' : m === 'light' ? '#i-sun' : '#i-auto'"/></svg><span x-text="t('theme_' + m)"></span>
+        </button>
+      </template>
+    </div>
+  </div>
+  <!-- Accent colour -->
+  <div>
+    <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('accent')"></div><span x-show="uiChanged('accent')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('acc_' + (ui.accent || 'sky'))"></span></div>
+    <div class="ios-group px-3 py-3.5 flex items-center justify-between">
+      <template x-for="a in accents" :key="a.id">
+        <button type="button" @click="setUi('accent', a.id)" :aria-label="t('acc_' + a.id)" :aria-pressed="(ui.accent || 'sky') === a.id"
+                class="w-11 h-11 rounded-full flex items-center justify-center transition"
+                :style="(ui.accent || 'sky') === a.id ? `box-shadow: 0 0 0 2.5px var(--bg-base), 0 0 0 4.5px ${a.hex}` : ''">
+          <span class="w-9 h-9 rounded-full flex items-center justify-center" :style="`background:${a.hex}`">
+            <svg x-show="(ui.accent || 'sky') === a.id" class="w-4 h-4 text-white"><use href="#i-check"/></svg>
+          </span>
+        </button>
+      </template>
+    </div>
+  </div>
+  <!-- Text size -->
+  <div>
+    <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('uiTextSize')"></div><span x-show="uiChanged('text')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('txt_' + ui.text)"></span></div>
+    <div class="ios-group p-2 grid grid-cols-4 gap-2">
+      <template x-for="o in textSizes" :key="o.id">
+        <button type="button" @click="setUi('text', o.id)" :aria-label="t('txt_' + o.id)" :aria-pressed="ui.text === o.id"
+                class="h-14 rounded-field font-semibold flex items-center justify-center border transition"
+                :class="ui.text === o.id ? 'bg-sky-500/15 border-sky-400/60 text-sky-400' : 'border-transparent text-muted'"
+                :style="`font-size:${o.px}px`">Aa</button>
+      </template>
+    </div>
+  </div>
+  <!-- Corner style -->
+  <div>
+    <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('uiCorners')"></div><span x-show="uiChanged('radius')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('rad_' + ui.radius)"></span></div>
+    <div class="grid grid-cols-3 gap-2.5">
+      <template x-for="r in radii" :key="r.id">
+        <button type="button" @click="setUi('radius', r.id)" :aria-pressed="ui.radius === r.id"
+                class="glass-card p-3 flex flex-col items-center gap-2 border-2 transition" :class="ui.radius === r.id ? '!border-sky-400' : ''" :style="`border-radius:${r.card}px`">
+          <span class="w-12 h-6 bg-sky-400" :style="`border-radius:${r.btn}px`"></span>
+          <span class="text-[13px] font-semibold" x-text="t('rad_' + r.id)"></span>
+        </button>
+      </template>
+    </div>
+  </div>
+  <!-- Glass material (same as Home OS / AppManager / OmniDrive) -->
+  <div>
+    <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('uiGlass')"></div><span x-show="uiChanged('blur') || uiChanged('opacity')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span x-show="glassFollowsHomeOS()" class="text-[12px] font-semibold text-sky-400">Home OS</span></div>
+    <div class="ios-group p-4">
+      <div class="glass-prev mb-4" aria-hidden="true"><i></i></div>
+      <template x-for="sl in glassSliders" :key="sl.k">
+        <label class="glass-slider">
+          <span class="flex items-baseline justify-between mb-2.5">
+            <span class="text-[14px] font-semibold" x-text="t('uiGlass_' + sl.k)"></span>
+            <span class="text-[13px] text-muted tabular-nums" x-text="ui[sl.k] + sl.unit"></span>
+          </span>
+          <input type="range" step="1" :min="sl.min" :max="sl.max" :value="ui[sl.k]" :disabled="glassFollowsHomeOS()" :aria-label="t('uiGlass_' + sl.k)"
+                 :style="{ '--p': sliderPct(ui[sl.k], sl.min, sl.max) }" @input="setUi(sl.k, +$event.target.value)">
+        </label>
+      </template>
+      <p class="text-[12px] text-muted leading-relaxed mt-3" x-text="glassFollowsHomeOS() ? t('uiGlassHomeOS') : t('uiGlassHelp')"></p>
+    </div>
+  </div>
+  <!-- App icon -->
+  <div>
+    <div class="flex items-center justify-between pr-1"><div class="flex items-center gap-2"><div class="ios-label" x-text="t('appIcon')"></div><span x-show="uiChanged('icon')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div><span class="text-[12px] font-semibold text-sky-400" x-text="t('ic_' + (ui.icon || 'emerald'))"></span></div>
+    <div class="ios-group px-3 py-3.5 grid grid-cols-5 gap-2">
+      <template x-for="ic in icons" :key="ic.id">
+        <button type="button" @click="setIcon(ic.id)" :aria-label="t('ic_' + ic.id)" :aria-pressed="(ui.icon || 'emerald') === ic.id" class="flex flex-col items-center gap-1.5">
+          <span class="brand-squircle block w-12 h-12 transition" :style="(ui.icon || 'emerald') === ic.id ? 'box-shadow: 0 0 0 2.5px var(--bg-base), 0 0 0 4.5px ' + ic.c[0] : ''"><img :src="iconSrc(ic.id)" alt="" /></span>
+        </button>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('appIconFoot')"></div>
+  </div>
+  <!-- App start: splash screen (same rows as OmniDrive / Home OS) -->
+  <div>
+    <div class="flex items-center gap-2 pr-1"><div class="ios-label" x-text="t('appStart')"></div><span x-show="uiChanged('splash')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div>
+    <div class="ios-group">
+      <div class="set-row">
+        <span class="set-ic bg-gradient-to-br from-sky-400 to-cyan-500"><svg><use href="#i-sparkles"/></svg></span>
+        <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('splash')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('splashSub')"></span></span>
+        <button type="button" class="ios-switch shrink-0" :class="ui.splash !== false ? 'is-on' : ''" @click="setUi('splash', ui.splash === false)" role="switch" :aria-checked="ui.splash !== false" :aria-label="t('splash')"></button>
+      </div>
+      <button type="button" class="set-row" @click="CBM_SPLASH(true)">
+        <span class="set-ic bg-gradient-to-br from-violet-400 to-indigo-500"><svg><use href="#i-play"/></svg></span>
+        <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('splashPreview')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('splashPreviewSub')"></span></span>
+        <svg class="ios-chevron !w-[18px] !h-[18px]"><use href="#i-chevron-right"/></svg>
+      </button>
+    </div>
+    <div class="ios-foot" x-text="t('splashFoot')"></div>
+  </div>
+  <!-- Language -->
+  <div>
+    <div class="ios-label" x-text="t('language')"></div>
+    <div class="ios-group">
+      <template x-for="l in [['vi', 'Tiếng Việt'], ['en', 'English']]" :key="l[0]">
+        <button type="button" class="ios-row" @click="setLang(l[0])">
+          <span class="text-[14.5px] font-semibold" x-text="l[1]"></span>
+          <svg x-show="lang === l[0]" class="w-5 h-5 text-sky-400"><use href="#i-check"/></svg>
+        </button>
+      </template>
+    </div>
+  </div>
+  <div>
+    <div class="ios-group">
+      <button type="button" class="set-row" @click="resetUi()">
+        <span class="set-ic bg-gradient-to-br from-slate-400 to-slate-600"><svg><use href="#i-undo"/></svg></span>
+        <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('uiReset')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('uiResetSub')"></span></span>
+      </button>
+    </div>
+    <div class="ios-foot" x-text="t('uiResetFoot')"></div>
+  </div>
+</div>

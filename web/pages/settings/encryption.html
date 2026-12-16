@@ -1,0 +1,19 @@
+<!-- ENCRYPTION -->
+<div x-show="page === 'encryption'" class="space-y-6 pt-3">
+  <div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="text-[14.5px] font-semibold" x-text="t('encryption')"></span>
+        <button type="button" class="ios-switch" :class="form.encryption_enabled ? 'is-on' : ''" @click="form.encryption_enabled = !form.encryption_enabled" role="switch"></button>
+      </div>
+      <div class="ios-row">
+        <label class="relative flex-1">
+          <input :type="showPw ? 'text' : 'password'" x-model="form.encryption_password" autocomplete="new-password"
+                 :placeholder="data.settings.encryption_password_set ? t('encPwKeep') : t('encPwNew')" class="glass-input w-full h-10 pl-3 pr-10 text-[14px]" />
+          <button type="button" @click="showPw = !showPw" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-subtle"><svg class="w-4 h-4"><use :href="showPw ? '#i-eye-off' : '#i-eye'"/></svg></button>
+        </label>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('encFoot')"></div>
+  </div>
+</div>

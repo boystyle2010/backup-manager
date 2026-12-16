@@ -1,0 +1,99 @@
+// Command backup-manager is the Go server of Backup Manager Pro. It serves the UI and the API in
+// docs/API.md (see docs/PLAN-GO-TAILWIND.md).
+package main
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+	_ "time/tzdata" // schedules follow TZ even in a minimal image
+
+	"github.com/boystyle2010/backup-manager/internal/auth"
+	"github.com/boystyle2010/backup-manager/internal/config"
+	"github.com/boystyle2010/backup-manager/internal/docker"
+	"github.com/boystyle2010/backup-manager/internal/engine"
+	"github.com/boystyle2010/backup-manager/internal/history"
+	"github.com/boystyle2010/backup-manager/internal/httpapi"
+	"github.com/boystyle2010/backup-manager/internal/schedule"
+	"github.com/boystyle2010/backup-manager/internal/settings"
+	"github.com/boystyle2010/backup-manager/web"
+)
+
+func main() {
+	cfg := config.FromEnv()
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" { // Docker HEALTHCHECK (the image has no curl)
+		os.Exit(healthcheck(cfg.Addr))
+	}
+	if err := os.MkdirAll(cfg.AppsDir(), 0o755); err != nil {
+		log.Fatalf("BACKUP_ROOT: %v", err)
+	}
+	_ = os.MkdirAll(filepath.Dir(cfg.RcloneConfig), 0o755)
+
+	a, err := auth.New(auth.Options{DataDir: cfg.BackupRoot, AdminUser: cfg.AdminUser, AdminPass: cfg.AdminPass,
+		Disabled: cfg.AuthDisabled, TrustedProxies: cfg.TrustedProxy, LockSeconds: cfg.LockSeconds})
+	if err != nil {
+		log.Fatalf("auth: %v", err)
+	}
+	st := settings.NewStore(cfg.BackupRoot)
+	hist := history.New(filepath.Join(cfg.BackupRoot, "history.json"))
+	eng, err := engine.New(cfg, st, hist, docker.New(cfg.DockerHost))
+	if err != nil {
+		log.Fatalf("engine: %v", err)
+	}
+	eng.Sched = schedule.New()
+	eng.ReloadScheduler()
+	go eng.EnforceAllRetentions()
+
+	var webFS fs.FS = web.FS
+	if cfg.WebRoot != "" {
+		webFS = os.DirFS(cfg.WebRoot)
+	}
+	srv := &http.Server{
+		Addr: cfg.Addr, Handler: httpapi.New(cfg, a, eng, webFS),
+		ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second,
+	}
+	go func() {
+		log.Printf("Backup Manager %s listening on %s", cfg.Version, cfg.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+	// docker stop / image update: no new tasks, cancel the running one and let it clean up (restart
+	// the app it stopped, remove temp files) before exiting. docker-compose.yml gives 30 s.
+	eng.Sched.Stop()
+	if !eng.Tasks.Shutdown(25 * time.Second) {
+		log.Print("shutdown: the running task did not finish its cleanup in time")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+}
+
+// healthcheck asks the running server for /api/health: 0 = healthy.
+func healthcheck(addr string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
+	c := &http.Client{Timeout: 5 * time.Second}
+	r, err := c.Get("http://127.0.0.1:" + port + "/api/health")
+	if err != nil {
+		return 1
+	}
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		return 1
+	}
+	return 0
+}

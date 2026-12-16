@@ -1,0 +1,54 @@
+<!-- ================= SHEET: RESTORE ================= -->
+<div x-show="rs.open" class="sheet-backdrop" @click.self="rs.open = false" x-cloak>
+  <div x-show="rs.open" class="sheet glass-panel sheet-enter space-y-4">
+    <div class="sheet-handle"></div>
+    <div class="flex items-center gap-3">
+      <span class="app-tile" :style="tileStyle(rs.snap?.app_name)"><svg><use :href="'#' + appIcon(rs.snap?.app_name)"/></svg></span>
+      <div class="min-w-0 flex-1">
+        <h3 class="text-[17px] font-extrabold" x-text="t('restoreTitle')"></h3>
+        <p class="text-[12.5px] text-emerald-400 font-bold truncate" x-text="rs.snap?.app_name"></p>
+      </div>
+    </div>
+    <label class="block space-y-1.5">
+      <span class="ios-label !p-0" x-text="t('chooseVersion')"></span>
+      <select x-model="rs.versionId" @change="onRestoreVersion()" class="glass-input w-full h-11 pl-3 text-[13.5px] font-semibold">
+        <template x-for="(v, i) in rs.versions" :key="v.version_id">
+          <option :value="v.version_id" x-text="v.timestamp_str + ' · ' + formatSize(v.size_mb) + (i === 0 ? ' · ' + t('latest') : '')"></option>
+        </template>
+      </select>
+    </label>
+    <div>
+      <div class="ios-label" x-text="t('chooseSource')"></div>
+      <div class="ios-group">
+        <button type="button" class="ios-row" :disabled="!rs.snap?.on_ssd" @click="rs.source = 'ssd'">
+          <span class="flex items-center gap-3 min-w-0">
+            <span class="ios-ic bg-gradient-to-br from-sky-400 to-blue-600"><svg><use href="#i-drive"/></svg></span>
+            <span class="min-w-0"><span class="block text-[14px] font-bold" x-text="t('srcSsd')"></span><span class="block text-[12px] text-muted" x-text="rs.snap?.on_ssd ? t('srcSsdDesc') : t('srcSsdNo')"></span></span>
+          </span>
+          <svg x-show="rs.source === 'ssd'" class="w-5 h-5 text-sky-400"><use href="#i-check"/></svg>
+        </button>
+        <button type="button" class="ios-row" :disabled="!rs.snap?.on_cloud" @click="rs.source = 'cloud'">
+          <span class="flex items-center gap-3 min-w-0">
+            <span class="ios-ic bg-gradient-to-br from-violet-400 to-fuchsia-500"><svg><use href="#i-cloud"/></svg></span>
+            <span class="min-w-0"><span class="block text-[14px] font-bold" x-text="t('srcCloud')"></span><span class="block text-[12px] text-muted" x-text="rs.snap?.on_cloud ? t('srcCloudDesc') : t('srcCloudNo')"></span></span>
+          </span>
+          <svg x-show="rs.source === 'cloud'" class="w-5 h-5 text-sky-400"><use href="#i-check"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <span class="min-w-0"><span class="block text-[14px] font-semibold" x-text="t('recreate')"></span><span class="block text-[12px] text-muted" x-text="t('recreateDesc')"></span></span>
+        <button type="button" class="ios-switch" :class="rs.recreate ? 'is-on' : ''" @click="rs.recreate = !rs.recreate" role="switch" :aria-checked="rs.recreate"></button>
+      </div>
+    </div>
+    <div x-show="rs.snap && !rs.snap.signed" class="rounded-2xl border chip-amber p-3 text-[12.5px] leading-snug space-y-2">
+      <div class="flex gap-2"><svg class="w-4 h-4 shrink-0 mt-0.5"><use href="#i-shield"/></svg><span x-text="t('unsignedWarn')"></span></div>
+      <label class="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" x-model="rs.allowUnverified" class="w-4 h-4 accent-amber-500" /><span x-text="t('unsignedConfirm')"></span></label>
+    </div>
+    <div class="grid grid-cols-2 gap-2.5">
+      <button type="button" @click="rs.open = false" class="glass-btn h-11 rounded-2xl text-[14px] font-bold" x-text="t('cancel')"></button>
+      <button type="button" @click="confirmRestore()" :disabled="rs.snap && !rs.snap.signed && !rs.allowUnverified" class="glass-btn-success h-11 rounded-2xl text-[14px] font-bold" x-text="t('startRestore')"></button>
+    </div>
+  </div>
+</div>

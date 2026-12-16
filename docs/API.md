@@ -1,8 +1,9 @@
 # Backup Manager — HTTP API contract
 
 The web UI in `web/` is plain static files that talk to the server only through this JSON API.
-Any backend (today FastAPI in `app/main.py`, later Go) that serves `web/` and implements the routes
-below works with the UI unchanged.
+The Go server (`cmd/backup-manager`) serves the built `web/` and implements the routes below; `tests/parity` checks
+them over HTTP. (Until 2.0 a Python / FastAPI server served the same contract; the files it wrote in `BACKUP_ROOT` are
+read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///var/run/docker.sock`).
 
 ## Conventions
 
@@ -29,14 +30,19 @@ below works with the UI unchanged.
 - Security headers on every response: `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin`, CSP `default-src 'self'` (+ `frame-ancestors 'self' $EMBED_ORIGINS`),
   `X-Frame-Options: SAMEORIGIN` (dropped when `EMBED_ORIGINS` is set), `Cache-Control: no-store` on `/api/*`.
-- Login rate limit: 10 failures / 5 min per client IP, 100 / 5 min overall → 429.
+- Failed sign-ins (password, 2FA code, password change, Home OS ticket) per client IP: 3 failures → locked for
+  `LOGIN_LOCK_SECONDS` (default 300) → 429 `too_many_attempts`. 3 more failures within 24 h from an IP that never
+  signed in → blocked until an admin unblocks it: every `/api/*` except `/api/health` and `/api/auth/status`
+  → 403 `ip_blocked`. Known IPs are only ever locked. 100 failures / 5 min from unknown IPs → all unknown IPs
+  locked. Lock, block and unblock are written to History (kind `security`) and blocks are notified.
+  State: `BACKUP_ROOT/.access_guard.json` (delete it to clear every block).
   `X-Forwarded-For` / `X-Real-IP` count only when the peer is in `TRUSTED_PROXIES`.
 
 ## Pages
 
 | Route | File |
 |---|---|
-| `GET /` | `web/index.html` |
+| `GET /` | `web/index.html` (built from `web/pages/`) |
 | `GET /settings` | `web/settings.html` (sub-pages by hash: `#policy`, `#schedule`, `#autoapps`, `#encryption`, `#verify`, `#cloud`, `#recovery`, `#notify`, `#history`, `#appearance`, `#security`, `#about`) |
 | `GET /login` | `web/login.html` (302 to `/` when already signed in or auth disabled) |
 | `GET /static/*` | `web/static/*` |
@@ -47,12 +53,13 @@ below works with the UI unchanged.
 | Method & path | Body | Response |
 |---|---|---|
 | `GET /api/health` | – | `{"status":"ok"}` |
-| `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, totp, can_change_password, version}` |
+| `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, blocked, totp, can_change_password, version}` (`blocked`: this IP is blocked → the login page shows only a notice) |
 | `POST /api/auth/setup` | `{username, password}` (password ≥ 8) | `{ok:true}` + session cookie. 409 `already_configured` once an account exists |
 | `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code `xxxx-xxxx` |
 | `POST /api/auth/password` | `{current_password, new_password}` | `{ok:true}` + new cookie (only in `stored` mode) |
 | `POST /api/logout` | – | `{ok:true}`, signs out this device, clears cookie |
-| `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage}` |
+| `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage, blocked_ips:[{ip, since, reason, until}], this_ip}` (`until` null = blocked, else locked until that epoch time) |
+| `DELETE /api/auth/blocked-ips/{ip}?trust=1` | – | `{ok, found}` (400 `bad_ip`); unblocks (and unlocks) the IP, `trust=1` also marks it known so it is never blocked again |
 | `DELETE /api/auth/sessions/{sid}` | – | `{ok, self}` |
 | `POST /api/auth/sessions/revoke-others` | – | `{ok}` |
 | `POST /api/auth/2fa/begin` | `{password}` | `{secret, uri}` (`otpauth://totp/…`, SHA-1, 6 digits, 30 s); 400 `bad_password` |
@@ -158,7 +165,7 @@ The server reads the public latest GitHub Release of this repository (`vX.Y.Z`),
 | `POST /api/cloud/test` | `{which: 1\|2}` (primary / mirror) | `{ok, ms, remote, about: {total, used, free} \| null}` or `{ok:false, error}` |
 | `POST /api/verify/run` | – | starts a `verify` task |
 | `GET /api/verify/report` | – | `{at, status, checked, problems, trigger, items:[{app, version, where: "ssd"\|"cloud"\|"mirror", ok, issues[], notes[]}]}` |
-| `GET /api/history?limit=&kind=` | – | `{items:[{id, kind: backup\|restore\|verify\|cloud_sync\|cloud_pull, status, title, detail, trigger, started, duration_s, size_mb, items[]}]}` (newest first, 300 kept) |
+| `GET /api/history?limit=&kind=` | – | `{items:[{id, kind: backup\|restore\|verify\|cloud_sync\|cloud_pull\|security, status, title, detail, trigger, started, duration_s, size_mb, items[]}]}` (newest first, 300 kept) |
 | `DELETE /api/history` | – | `{ok}` |
 
 Notification payloads: Telegram `sendMessage`, ntfy POST (Title as RFC 2047 / Priority / Tags headers), Discord webhook `content`,
@@ -201,6 +208,11 @@ BACKUP_ROOT/
 - `sig` = hex HMAC-SHA256 over the canonical JSON of
   `{app_name, version_id, archive_file, encrypted, sha256, spec_sha256, mounts_map}` (`json.dumps(sort_keys=True, separators=(",", ":"))`) with the first key in
   `.manifest_keys` (exported inside the recovery key so another machine can verify Cloud backups).
+- `.enc` archives (manifest `"encryption": "aes-256-gcm"`): header `"CBMENC1\n"`, log2 N, r, p (1 byte each),
+  16-byte salt, 7-byte nonce prefix, chunk size (4 bytes BE) = 38 bytes; key = scrypt(password, salt, N, r, p, 32).
+  Then 1 MiB chunks, each AES-256-GCM sealed with nonce = prefix ‖ index (4 BE) ‖ last-flag (1) and the header as
+  additional data, so reordered, cut or extended files fail. Older archives (no `encryption` field) are
+  `openssl enc -aes-256-cbc -salt -pbkdf2` (10000 iterations) and are still read.
 - Restore refuses: a bad signature, a spec whose sha256 differs, names outside
   `^[A-Za-z0-9_.-]{1,128}$`, `archive_file` other than `appdata.tar.{gz,zst}[.enc]`, `arcname` other than
   `mount_N`, and any mount `source` outside `RESTORE_ROOTS` (default `/DATA,/var/lib/docker/volumes`)

@@ -1,0 +1,92 @@
+<!-- CLOUD -->
+<div x-show="page === 'cloud'" class="space-y-6 pt-3">
+  <div class="glass-card rounded-card p-4 flex items-center gap-3">
+    <span class="ios-ic !w-11 !h-11 !rounded-xl" :class="data.rclone.configured ? 'bg-gradient-to-br from-emerald-400 to-emerald-600' : 'bg-gradient-to-br from-amber-400 to-orange-500'"><svg><use href="#i-cloud"/></svg></span>
+    <div class="min-w-0">
+      <div class="text-[15px] font-bold" x-text="data.rclone.configured ? t('cloudReady') : t('cloudNotSet')"></div>
+      <div class="text-[12px] text-muted truncate" x-text="data.rclone.configured ? data.rclone.remotes.join(', ') : t('cloudSetupHint')"></div>
+      <div class="text-[12px] text-muted truncate"><span x-text="t('lastSync') + ': '"></span><span x-text="tr(data.settings.last_cloud_sync)"></span></div>
+      <div x-show="data.settings.last_cloud_error" class="text-[12px] text-rose-400 truncate" x-text="data.settings.last_cloud_error"></div>
+      <div x-show="data.settings.last_cloud_error_2" class="text-[12px] text-rose-400 truncate" x-text="t('mirror') + ': ' + data.settings.last_cloud_error_2"></div>
+    </div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('remotePath')"></div>
+    <div class="ios-group">
+      <div class="ios-row"><input type="text" x-model.trim="form.rclone_remote" placeholder="gdrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
+      <button type="button" class="ios-row text-sky-400 font-bold text-[14px] justify-center gap-2" :disabled="ct.busy || !form.rclone_remote" @click="testCloud(1)">
+        <svg class="w-4 h-4" :class="ct.busy === 1 ? 'animate-spin' : ''"><use :href="ct.busy === 1 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
+      </button>
+      <div class="ios-row flex-col !items-stretch" x-show="ct[1]">
+        <div class="flex items-center gap-2 text-[13px] font-semibold" :class="ct[1]?.ok ? 'text-emerald-400' : 'text-rose-400'">
+          <svg class="w-4 h-4 shrink-0"><use :href="ct[1]?.ok ? '#i-check-circle' : '#i-warn'"/></svg>
+          <span class="min-w-0 break-words" x-text="ct[1]?.ok ? t('cloudOk') + ' · ' + ct[1].ms + ' ms' : ct[1]?.error"></span>
+        </div>
+        <template x-if="ct[1]?.about?.total">
+          <div class="mt-2.5">
+            <div class="h-2 rounded-full bg-glass-border overflow-hidden"><div class="h-full rounded-full" :class="quotaPct(ct[1].about) > 90 ? 'bg-rose-500' : 'bg-sky-500'" :style="`width:${quotaPct(ct[1].about)}%`"></div></div>
+            <div class="flex justify-between text-[12px] text-muted mt-1.5"><span x-text="fmtBytes(ct[1].about.used) + ' / ' + fmtBytes(ct[1].about.total)"></span><span x-text="t('free') + ' ' + fmtBytes(ct[1].about.free)"></span></div>
+          </div>
+        </template>
+        <div x-show="ct[1]?.ok && !ct[1]?.about?.total" class="text-[12px] text-muted mt-1" x-text="t('quotaNA')"></div>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('remoteFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('mirrorTitle')"></div>
+    <div class="ios-group">
+      <div class="ios-row"><input type="text" x-model.trim="form.rclone_remote_2" placeholder="onedrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
+      <button type="button" class="ios-row text-sky-400 font-bold text-[14px] justify-center gap-2" :disabled="ct.busy || !form.rclone_remote_2" @click="testCloud(2)">
+        <svg class="w-4 h-4" :class="ct.busy === 2 ? 'animate-spin' : ''"><use :href="ct.busy === 2 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
+      </button>
+      <div class="ios-row flex-col !items-stretch" x-show="ct[2]">
+        <div class="flex items-center gap-2 text-[13px] font-semibold" :class="ct[2]?.ok ? 'text-emerald-400' : 'text-rose-400'">
+          <svg class="w-4 h-4 shrink-0"><use :href="ct[2]?.ok ? '#i-check-circle' : '#i-warn'"/></svg>
+          <span class="min-w-0 break-words" x-text="ct[2]?.ok ? t('cloudOk') + ' · ' + ct[2].ms + ' ms' : ct[2]?.error"></span>
+        </div>
+        <template x-if="ct[2]?.about?.total">
+          <div class="mt-2.5">
+            <div class="h-2 rounded-full bg-glass-border overflow-hidden"><div class="h-full rounded-full" :class="quotaPct(ct[2].about) > 90 ? 'bg-rose-500' : 'bg-sky-500'" :style="`width:${quotaPct(ct[2].about)}%`"></div></div>
+            <div class="flex justify-between text-[12px] text-muted mt-1.5"><span x-text="fmtBytes(ct[2].about.used) + ' / ' + fmtBytes(ct[2].about.total)"></span><span x-text="t('free') + ' ' + fmtBytes(ct[2].about.free)"></span></div>
+          </div>
+        </template>
+        <div x-show="ct[2]?.ok && !ct[2]?.about?.total" class="text-[12px] text-muted mt-1" x-text="t('quotaNA')"></div>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('mirrorFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('bwTitle')"></div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <input type="text" x-model.trim="form.rclone_bwlimit" :placeholder="t('bwNone')" class="glass-input flex-1 h-10 px-3 font-mono text-[13.5px]" />
+        <select @change="form.rclone_bwlimit = $event.target.value === '-' ? '' : $event.target.value; $event.target.value = ''" class="glass-input h-10 pl-3 text-[12.5px] font-semibold">
+          <option value="" x-text="t('preset')"></option>
+          <option value="-" x-text="t('bwNone')"></option>
+          <option value="2M">2 MB/s</option>
+          <option value="5M">5 MB/s</option>
+          <option value="10M">10 MB/s</option>
+          <option value="08:00,2M 23:00,off" x-text="t('bwNight')"></option>
+        </select>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('bwFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label">rclone.conf</div>
+    <div class="ios-group">
+      <button type="button" class="ios-row" @click="toggleRcloneEditor()">
+        <span class="flex items-center gap-3"><span class="ios-ic bg-gradient-to-br from-slate-500 to-slate-700"><svg><use href="#i-terminal"/></svg></span><span class="text-[14.5px] font-semibold" x-text="t('editRclone')"></span></span>
+        <svg class="ios-chevron transition-transform" :class="rclone.open ? 'rotate-90' : ''"><use href="#i-chevron-right"/></svg>
+      </button>
+    </div>
+    <div x-show="rclone.open" class="mt-2 space-y-2">
+      <textarea x-model="rclone.text" rows="9" spellcheck="false" autocapitalize="off" class="code-input w-full p-3 font-mono"></textarea>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11.5px] text-subtle font-mono truncate" x-text="rclone.path"></span>
+        <button type="button" @click="saveRclone()" class="glass-btn-success h-9 px-4 rounded-xl text-[13px] font-bold" x-text="t('saveRclone')"></button>
+      </div>
+    </div>
+  </div>
+</div>

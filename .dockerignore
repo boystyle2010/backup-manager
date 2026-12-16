@@ -5,3 +5,7 @@
 web/static/css/app.css
 web/static/vendor
 *.md
+web/index.html
+web/login.html
+web/settings.html
+web/static/js/strings.js

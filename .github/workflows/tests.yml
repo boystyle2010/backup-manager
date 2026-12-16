@@ -1,0 +1,74 @@
+name: Tests (unit + parity suite, image end-to-end)
+
+on:
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - "web/**"
+      - "cmd/**"
+      - "internal/**"
+      - "tests/**"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile"
+      - ".github/workflows/tests.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Build the web UI (pages, vendor, Tailwind; the Go server embeds it)
+        run: cd web && npm ci --no-audit --no-fund && npm run build
+      - name: Install rclone and zstd (Cloud and zstd tests)
+        run: sudo apt-get update -q && sudo apt-get install -y -q rclone zstd
+      - name: Go vet
+        run: go vet ./...
+      - name: Known vulnerabilities (Go standard library and modules)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Unit tests + parity suite
+        run: go test -count=1 ./...
+      - name: Parity suite with the race detector
+        run: PARITY_RACE=1 go test -count=1 ./tests/parity
+
+  images:
+    # Builds the image and runs it against the real Docker daemon; nothing is pushed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: backup-manager:test
+          cache-from: type=gha,scope=go-image
+          cache-to: type=gha,scope=go-image,mode=max
+      - name: Smoke test (UI, health, healthcheck command, rclone)
+        run: |
+          set -e
+          docker run -d --name bm -p 18095:8095 -e BACKUP_ROOT=/data -v /var/run/docker.sock:/var/run/docker.sock backup-manager:test
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18095/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18095/login | grep -q '<html'
+          curl -fsS http://127.0.0.1:18095/api/auth/status | grep -q '"setup_required":true'
+          docker exec bm /usr/local/bin/backup-manager healthcheck
+          docker exec bm /usr/local/bin/rclone version
+          docker logs bm
+          docker rm -f bm
+      - name: End-to-end with the real Docker daemon
+        run: tests/docker-e2e.sh backup-manager:test

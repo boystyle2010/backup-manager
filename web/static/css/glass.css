@@ -1,94 +1,10 @@
 /*
- * Liquid Glass design tokens + components shared with AppManager Pro (app/static/css/glass.css),
- * Home OS (frontend/src/index.css) and OmniDrive Pro (fancyindex/odp-ui.css).
- * Change a token here -> keep the other apps in sync.
+ * Liquid Glass components shared with AppManager Pro, Home OS and OmniDrive Pro (tokens: tokens.css).
+ * Only what Tailwind utilities cannot say well lives here: glass surfaces, sheets, pill / capsule buttons,
+ * iOS lists and switches, the savebar and sliders. Theme and corner style use @variant light / radius-*.
  */
 
-@font-face {
-  font-family: "Plus Jakarta Sans"; font-style: normal; font-display: swap; font-weight: 200 800;
-  src: url(../vendor/fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2) format("woff2-variations");
-  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
-}
-@font-face {
-  font-family: "Plus Jakarta Sans"; font-style: normal; font-display: swap; font-weight: 200 800;
-  src: url(../vendor/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format("woff2-variations");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Plus Jakarta Sans"; font-style: normal; font-display: swap; font-weight: 200 800;
-  src: url(../vendor/fonts/plus-jakarta-sans-latin-wght-normal.woff2) format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
 @layer components {
-:root {
-  --bg-base: #090f1d;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-tertiary: #64748b;
-
-  /* Liquid Glass (Home OS .liquid-glass): window.CBM_GLASS in boot.js sets --glass-blur-px / --glass-a,
-     inside Home OS they follow Home OS' own --glass-blur / --glass-opacity. */
-  --glass-blur-px: 40px; --glass-a: 0.08; --glass-a-light: 0.3;
-  --glass-blur: blur(var(--glass-blur-px)) saturate(150%);
-  --glass-bg: var(--glass-tint, rgba(51, 57, 74, 0.54));
-  --glass-bg-elevated: rgba(14, 21, 38, 0.9);
-  --glass-bg-hover: var(--glass-tint-hover, rgba(71, 76, 91, 0.565));
-  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 55%), radial-gradient(140% 90% at 0% 0%, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 60%);
-  --glass-edge: inset 1px 1.5px 0 -0.5px rgba(255, 255, 255, 0.32), inset -1px -1px 0 -0.5px rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 -12px 24px -16px rgba(0, 0, 0, 0.25);
-  --glass-inset: rgba(6, 10, 22, 0.44);
-  --glass-subcard: rgba(255, 255, 255, 0.035);
-  --glass-icon-bg: rgba(255, 255, 255, 0.11);
-  --glass-surface: rgba(255, 255, 255, 0.055);
-  --glass-surface-hover: rgba(255, 255, 255, 0.11);
-  --glass-border: rgba(255, 255, 255, 0.12);
-  --glass-border-strong: rgba(255, 255, 255, 0.22);
-  --glass-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.7), var(--glass-edge);
-  --header-bg: rgba(9, 15, 29, 0.82);
-  --orb-1: rgba(56, 189, 248, 0.20);
-  --orb-2: rgba(99, 102, 241, 0.20);
-  --orb-3: rgba(168, 85, 247, 0.14);
-  --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
-}
-
-html.light {
-  --bg-base: #e5eef9;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-tertiary: #64748b;
-  --glass-bg: rgba(255, 255, 255, var(--glass-a-light));
-  --glass-bg-elevated: rgba(255, 255, 255, 0.94);
-  --glass-bg-hover: rgba(255, 255, 255, calc(var(--glass-a-light) + 0.12));
-  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 45%), linear-gradient(0deg, rgba(148, 163, 184, 0.12), rgba(148, 163, 184, 0) 40%);
-  --glass-edge: inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 -10px 22px -14px rgba(15, 23, 42, 0.14), 0 0 0 0.5px rgba(15, 23, 42, 0.1);
-  --glass-inset: rgba(15, 23, 42, 0.04);
-  --glass-subcard: rgba(255, 255, 255, 0.65);
-  --glass-icon-bg: rgba(255, 255, 255, 0.85);
-  --glass-surface: rgba(15, 23, 42, 0.045);
-  --glass-surface-hover: rgba(15, 23, 42, 0.09);
-  --glass-border: rgba(255, 255, 255, 0.7);
-  --glass-border-strong: rgba(148, 163, 184, 0.42);
-  --glass-shadow: 0 18px 36px -20px rgba(15, 23, 42, 0.3), var(--glass-edge);
-  --header-bg: rgba(229, 238, 249, 0.84);
-  --orb-1: rgba(56, 189, 248, 0.28);
-  --orb-2: rgba(99, 102, 241, 0.20);
-  --orb-3: rgba(236, 72, 153, 0.14);
-}
-
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { background-color: var(--bg-base); min-height: 100%; }
-body {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
-  background-color: var(--bg-base);
-  color: var(--text-primary);
-  min-height: 100vh; min-height: 100lvh;
-  margin: 0; overflow-x: hidden;
-  -webkit-font-smoothing: antialiased;
-  font-variant-numeric: tabular-nums;
-}
-.font-mono-code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-
 .ambient-bg {
   position: fixed; top: 0; left: 0; right: 0; height: 100lvh; z-index: 0; pointer-events: none; transform: translateZ(0);
   background:
@@ -130,8 +46,6 @@ body {
 .glass-card.is-selected { border-color: color-mix(in srgb, var(--color-sky-400) 70%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-sky-400) 30%, transparent), var(--glass-shadow); }
 .glass-card-warn { border-color: rgba(245, 158, 11, 0.34); box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(251, 191, 36, 0.26), var(--glass-edge); }
 .glass-inset { background: var(--glass-inset); border: 1px solid var(--glass-border); }
-.glass-subcard { background: var(--glass-subcard); border: 1px solid var(--glass-border); }
-.glass-icon-box { background: var(--glass-icon-bg); border: 1px solid rgba(255, 255, 255, 0.16); }
 
 /* iOS grouped list (settings, action sheets) */
 .ios-group { background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 18px; overflow: hidden; }
@@ -173,24 +87,23 @@ textarea.glass-input { line-height: 1.55; }
   background-color: var(--glass-bg); background-image: var(--glass-sheen);
   border: 1px solid var(--glass-border); box-shadow: var(--glass-edge), 0 8px 20px -12px rgba(0, 0, 0, 0.5);
   color: var(--text-primary); transition: background-color .16s ease, border-color .16s ease, transform .14s ease;
+  @variant light { box-shadow: var(--glass-edge), 0 8px 20px -12px rgba(15, 23, 42, 0.25); }
 }
-html.light .glass-btn { box-shadow: var(--glass-edge), 0 8px 20px -12px rgba(15, 23, 42, 0.25); }
 .glass-btn:hover:not(:disabled) { background-color: var(--glass-bg-hover); border-color: var(--glass-border-strong); }
 .glass-btn:active:not(:disabled), .glass-btn-primary:active:not(:disabled), .glass-btn-danger:active:not(:disabled), .glass-btn-success:active:not(:disabled) { transform: scale(.97); }
-.glass-btn-primary, .glass-btn-danger, .glass-btn-success, .glass-btn-warn {
+.glass-btn-primary, .glass-btn-danger, .glass-btn-success {
   color: #fff; border: 1px solid rgba(255, 255, 255, 0.22); position: relative; isolation: isolate;
   transition: filter .16s ease, transform .14s ease;
 }
 .glass-btn-primary { background: linear-gradient(135deg, rgb(var(--acc-a) / .9) 0%, rgb(var(--acc-b) / .9) 100%); box-shadow: 0 6px 18px -6px rgb(var(--acc-a) / .4), inset 0 1px 0 rgba(255, 255, 255, .32); }
 .glass-btn-success { background: linear-gradient(135deg, rgba(16, 185, 129, .92) 0%, rgba(5, 150, 105, .92) 100%); box-shadow: 0 6px 18px -6px rgba(16, 185, 129, .38), inset 0 1px 0 rgba(255, 255, 255, .3); }
 .glass-btn-danger { background: linear-gradient(135deg, rgba(225, 29, 72, .9) 0%, rgba(190, 18, 60, .9) 100%); box-shadow: 0 6px 18px -6px rgba(225, 29, 72, .4), inset 0 1px 0 rgba(255, 255, 255, .28); }
-.glass-btn-warn { background: linear-gradient(135deg, rgba(245, 158, 11, .92) 0%, rgba(234, 88, 12, .9) 100%); box-shadow: 0 6px 18px -6px rgba(245, 158, 11, .38), inset 0 1px 0 rgba(255, 255, 255, .34); }
-.glass-btn-primary::after, .glass-btn-danger::after, .glass-btn-success::after, .glass-btn-warn::after {
+.glass-btn-primary::after, .glass-btn-danger::after, .glass-btn-success::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
   background: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, 0) 55%);
   box-shadow: inset 1px 1.5px 0 -0.5px rgba(255, 255, 255, .45), inset 0 -10px 20px -14px rgba(0, 0, 0, .3);
 }
-.glass-btn-primary:hover:not(:disabled), .glass-btn-danger:hover:not(:disabled), .glass-btn-success:hover:not(:disabled), .glass-btn-warn:hover:not(:disabled) { filter: brightness(1.08); }
+.glass-btn-primary:hover:not(:disabled), .glass-btn-danger:hover:not(:disabled), .glass-btn-success:hover:not(:disabled) { filter: brightness(1.08); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Round icon button in the header (Home OS back button too) */
@@ -209,33 +122,28 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* Segmented control (iOS) */
 .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 16px; background: var(--glass-surface); border: 1px solid var(--glass-border); }
 .segmented > button { height: 36px; border-radius: 12px; font-size: 13px; font-weight: 700; color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color .18s ease, color .18s ease; }
-.segmented > button.is-active { background: var(--glass-bg-hover); color: var(--text-primary); box-shadow: var(--glass-edge), 0 6px 14px -10px rgba(0, 0, 0, .5); }
-html.light .segmented > button.is-active { background: #fff; }
+.segmented > button.is-active { background: var(--glass-bg-hover); color: var(--text-primary); box-shadow: var(--glass-edge), 0 6px 14px -10px rgba(0, 0, 0, .5);
+  @variant light { background: #fff; } }
 
 /* iOS switch */
 .ios-switch { position: relative; width: 51px; height: 31px; border-radius: 9999px; background: rgba(120, 120, 128, .32); transition: background-color .2s ease; flex-shrink: 0; }
 .ios-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 9999px; background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 3px 1px rgba(0, 0, 0, .06); transition: transform .2s cubic-bezier(.3, .7, .4, 1); }
 .ios-switch.is-on { background: #34c759; }
 .ios-switch.is-on::after { transform: translateX(20px); }
-html.light .ios-switch:not(.is-on) { background: rgba(120, 120, 128, .16); }
+.ios-switch:not(.is-on) { @variant light { background: rgba(120, 120, 128, .16); } }
 
 /* Chips / badges */
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 7px; font-size: 10.5px; font-weight: 700; border: 1px solid; white-space: nowrap; }
 .chip svg { width: 11px; height: 11px; }
-.chip-sky { background: rgba(56, 189, 248, .12); color: var(--color-sky-300); border-color: rgba(56, 189, 248, .28); }
-.chip-violet { background: rgba(139, 92, 246, .13); color: #c4b5fd; border-color: rgba(139, 92, 246, .3); }
-.chip-amber { background: rgba(245, 158, 11, .13); color: #fcd34d; border-color: rgba(245, 158, 11, .3); }
-.chip-emerald { background: rgba(16, 185, 129, .13); color: #6ee7b7; border-color: rgba(16, 185, 129, .3); }
-.chip-rose { background: rgba(244, 63, 94, .13); color: #fda4af; border-color: rgba(244, 63, 94, .3); }
+.chip-sky { background: rgba(56, 189, 248, .12); color: var(--color-sky-300); border-color: rgba(56, 189, 248, .28); @variant light { color: var(--color-sky-700); } }
+.chip-violet { background: rgba(139, 92, 246, .13); color: #c4b5fd; border-color: rgba(139, 92, 246, .3); @variant light { color: #6d28d9; } }
+.chip-amber { background: rgba(245, 158, 11, .13); color: #fcd34d; border-color: rgba(245, 158, 11, .3); @variant light { color: #b45309; } }
+.chip-emerald { background: rgba(16, 185, 129, .13); color: #6ee7b7; border-color: rgba(16, 185, 129, .3); @variant light { color: #047857; } }
+.chip-rose { background: rgba(244, 63, 94, .13); color: #fda4af; border-color: rgba(244, 63, 94, .3); @variant light { color: #be123c; } }
 .chip-slate { background: var(--glass-surface); color: var(--text-secondary); border-color: var(--glass-border); }
-html.light .chip-sky { color: var(--color-sky-700); }
-html.light .chip-violet { color: #6d28d9; }
-html.light .chip-amber { color: #b45309; }
-html.light .chip-emerald { color: #047857; }
-html.light .chip-rose { color: #be123c; }
 
 .pro-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 9.5px; font-weight: 800; letter-spacing: .05em; background: rgba(30, 58, 138, .55); border: 1px solid rgba(59, 130, 246, .52); color: #60a5fa; }
-html.light .pro-badge { background: rgba(37, 99, 235, .12); border-color: rgba(37, 99, 235, .35); color: #2563eb; }
+.pro-badge { @variant light { background: rgba(37, 99, 235, .12); border-color: rgba(37, 99, 235, .35); color: #2563eb; } }
 .brand-squircle { border-radius: 22%; overflow: hidden; box-shadow: 0 6px 16px -4px rgba(37, 99, 235, .42), 0 0 0 1px rgba(255, 255, 255, .16); background: #0f2573; }
 .brand-squircle img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
@@ -252,17 +160,10 @@ html.light .pro-badge { background: rgba(37, 99, 235, .12); border-color: rgba(3
 .sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(2, 6, 23, .6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: calc(100% - 16px); max-width: 30rem; margin-bottom: calc(8px + var(--sab)); border-radius: 28px 28px 44px 44px; padding: 10px 18px 20px; max-height: 88vh; overflow-y: auto; }
 @media (min-width: 640px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 28px; margin-bottom: 0; padding: 20px 22px 22px; } .sheet .sheet-handle { display: none; } }
-.sheet.glass-panel { background: linear-gradient(180deg, #1a2436, #0e1526); }
-.light .sheet.glass-panel { background: linear-gradient(180deg, #ffffff, #f1f5f9); }
+.sheet.glass-panel { background: linear-gradient(180deg, #1a2436, #0e1526); @variant light { background: linear-gradient(180deg, #ffffff, #f1f5f9); } }
 .sheet-handle { width: 38px; height: 4px; border-radius: 9999px; background: rgba(148, 163, 184, .38); margin: 0 auto 12px; }
 .sheet-enter { animation: sheet-up .32s cubic-bezier(.2, .9, .3, 1) both; }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-
-/* Full-screen settings (iOS Settings style, like AppManager) */
-.settings-screen {
-  position: fixed; inset: 0; z-index: 50; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  background: radial-gradient(ellipse 80% 40% at 15% 0%, var(--orb-1) 0%, transparent 70%), radial-gradient(ellipse 70% 40% at 90% 30%, var(--orb-2) 0%, transparent 72%), var(--bg-base);
-}
 
 /* Floating capsule: unsaved changes / running task (Home OS style) */
 .capsule { border-radius: 9999px; }
@@ -270,41 +171,20 @@ html.light .pro-badge { background: rgba(37, 99, 235, .12); border-color: rgba(3
 /* Toast */
 .toast { border-radius: 20px; }
 
-.text-muted { color: var(--text-secondary); }
-.text-subtle { color: var(--text-tertiary); }
-.hairline { border-color: var(--glass-border); }
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-[x-cloak] { display: none !important; }
-
-@keyframes spin { to { transform: rotate(360deg); } }
-.spin { animation: spin 1s linear infinite; }
-@keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-.pulse-soft { animation: pulse-soft 1.8s ease-in-out infinite; }
 @keyframes shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .shimmer { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .45), transparent); animation: shine 1.3s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .spin, .pulse-soft, .shimmer, .sheet-enter { animation: none; } .bar-fill { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .animate-spin, .shimmer, .sheet-enter { animation: none; } .bar-fill { transition: none; } }
 }
 
 /* ---- Outside @layer so they beat Tailwind utilities ---- */
 
 /* Accent colour (Settings -> Appearance, or Home OS' accent when embedded): re-maps Tailwind's sky-* palette */
-:root { --acc-a: 14 165 233; --acc-b: 79 70 229; }
-html[data-accent="violet"] { --color-sky-200: oklch(89.4% .057 293.283); --color-sky-300: oklch(81.1% .111 293.571); --color-sky-400: oklch(70.2% .183 293.541); --color-sky-500: oklch(60.6% .25 292.717); --color-sky-600: oklch(54.1% .281 293.009); --color-sky-700: oklch(49.1% .27 292.581); --acc-a: 139 92 246; --acc-b: 109 40 217; }
-html[data-accent="pink"] { --color-sky-200: oklch(89.9% .061 343.231); --color-sky-300: oklch(82.3% .12 346.018); --color-sky-400: oklch(71.8% .202 349.761); --color-sky-500: oklch(65.6% .241 354.308); --color-sky-600: oklch(59.2% .249 .584); --color-sky-700: oklch(52.5% .223 3.958); --acc-a: 236 72 153; --acc-b: 190 24 93; }
-html[data-accent="emerald"] { --color-sky-200: oklch(90.5% .093 164.15); --color-sky-300: oklch(84.5% .143 164.978); --color-sky-400: oklch(76.5% .177 163.223); --color-sky-500: oklch(69.6% .17 162.48); --color-sky-600: oklch(59.6% .145 163.225); --color-sky-700: oklch(50.8% .118 165.612); --acc-a: 16 185 129; --acc-b: 5 150 105; }
-html[data-accent="amber"] { --color-sky-200: oklch(92.4% .12 95.746); --color-sky-300: oklch(87.9% .169 91.605); --color-sky-400: oklch(82.8% .189 84.429); --color-sky-500: oklch(76.9% .188 70.08); --color-sky-600: oklch(66.6% .179 58.318); --color-sky-700: oklch(55.5% .163 48.998); --acc-a: 245 158 11; --acc-b: 217 119 6; }
-
 /* Light mode: pale text colours written for dark backgrounds get a darker shade of the same hue */
-html.light .text-sky-300, html.light .text-sky-400 { color: var(--color-sky-600); }
-html.light .text-emerald-300, html.light .text-emerald-400 { color: var(--color-emerald-700); }
-html.light .text-amber-300, html.light .text-amber-400 { color: var(--color-amber-700); }
-html.light .text-rose-300, html.light .text-rose-400 { color: var(--color-rose-600); }
-html.light .text-violet-300, html.light .text-violet-400 { color: var(--color-violet-600); }
-
-/* Inside Home OS (iframe): no scrollbars (iOS draws the page scrollbar over the frame edge) */
-html[data-embed="homeos"], html[data-embed="homeos"] * { scrollbar-width: none; }
-html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.text-sky-400 { @variant light { color: var(--color-sky-600); } }
+.text-emerald-400 { @variant light { color: var(--color-emerald-700); } }
+.text-amber-300, .text-amber-400 { @variant light { color: var(--color-amber-700); } }
+.text-rose-400 { @variant light { color: var(--color-rose-600); } }
+.text-violet-400 { @variant light { color: var(--color-violet-600); } }
 
 select.glass-input {
   -webkit-appearance: none; appearance: none; padding-right: 1.9rem; cursor: pointer;
@@ -313,50 +193,10 @@ select.glass-input {
 }
 select.glass-input option { background: var(--bg-base); color: var(--text-primary); }
 
-/* ---------- Settings → Appearance (same options as AppManager Pro) ---------- */
-/* Text size */
-html[data-text="s"] body { zoom: .92; }
-html[data-text="l"] body { zoom: 1.06; }
-html[data-text="xl"] body { zoom: 1.12; }
-
-/* Corner style — same three styles and radii as Home OS (constants.js UI_STYLES):
- *   round (default): cards 32, sheets 34, controls / inputs / pickers fully round
- *   soft:            cards 14, sheets 20, controls 12, inner 9
- *   crisp:           cards 4,  sheets 6,  controls 4,  inner 3
- * boot.js always sets html[data-radius]. */
-html[data-radius="round"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="round"] .ios-group { border-radius: 32px; }
-html[data-radius="round"] :is(.rounded-\[26px\], .rounded-\[28px\]) { border-radius: 34px; }
-html[data-radius="round"] div.rounded-2xl:not(.glass-btn) { border-radius: 24px; }
-html[data-radius="round"] :is(button, a, label, span, div):is(.glass-btn, .glass-btn-primary, .glass-btn-success, .glass-btn-danger, .glass-btn-warn):is(.rounded-lg, .rounded-xl, .rounded-2xl),
-html[data-radius="round"] :is(input, select).glass-input, html[data-radius="round"] .rounded-\[14px\],
-html[data-radius="round"] .segmented, html[data-radius="round"] .segmented > button { border-radius: 9999px; }
-html[data-radius="round"] textarea.glass-input { border-radius: 22px; }
-html[data-radius="round"] .toast { border-radius: 9999px; }
-
-html[data-radius="soft"] { --radius-lg: .375rem; --radius-xl: .5rem; --radius-2xl: .75rem; --radius-3xl: .875rem; }
-html[data-radius="soft"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="soft"] .ios-group { border-radius: 14px; }
-html[data-radius="soft"] :is(.rounded-\[26px\], .rounded-\[28px\]), html[data-radius="soft"] .sheet { border-radius: 20px; }
-html[data-radius="soft"] :is(.glass-input, .code-input, .rounded-\[14px\]) { border-radius: 12px; }
-html[data-radius="soft"] .segmented { border-radius: 12px; }
-html[data-radius="soft"] .segmented > button { border-radius: 9px; }
-html[data-radius="soft"] :is(.capsule, .toast) { border-radius: 18px; }
-html[data-radius="soft"] :is(.pill-group, .icon-btn, .action-pill) { border-radius: 12px; }
-html[data-radius="soft"] :is(.ios-ic, .set-ic, .app-tile) { border-radius: 9px; }
-html[data-radius="soft"] .chip { border-radius: 6px; }
-
-html[data-radius="crisp"] { --radius-lg: .1875rem; --radius-xl: .25rem; --radius-2xl: .25rem; --radius-3xl: .375rem; }
-html[data-radius="crisp"] :is(.rounded-\[20px\], .rounded-\[22px\]), html[data-radius="crisp"] .ios-group { border-radius: 4px; }
-html[data-radius="crisp"] :is(.rounded-\[26px\], .rounded-\[28px\]), html[data-radius="crisp"] :is(.sheet, .toast) { border-radius: 6px; }
-html[data-radius="crisp"] :is(.segmented, .glass-input, .code-input, .rounded-\[14px\]) { border-radius: 4px; }
-html[data-radius="crisp"] .segmented > button { border-radius: 3px; }
-html[data-radius="crisp"] :is(.capsule, .pill-group, .icon-btn, .action-pill) { border-radius: 6px; }
-html[data-radius="crisp"] :is(.ios-ic, .set-ic, .app-tile, .tile-badge) { border-radius: 4px; }
-html[data-radius="crisp"] .chip { border-radius: 3px; }
-
 /* Unsaved-changes capsule (Home OS SaveBar) */
 .savebar { overflow: hidden; border-radius: 9999px; background-color: color-mix(in srgb, var(--bg-base) 82%, transparent);
-  box-shadow: 0 22px 44px -18px rgba(0,0,0,.75), 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 14%, transparent), 0 10px 34px -16px color-mix(in srgb, var(--color-sky-400) 55%, transparent); }
-.light .savebar { background-color: rgba(255,255,255,.86); box-shadow: 0 22px 44px -18px rgba(15,23,42,.35), 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 14%, transparent), 0 10px 34px -16px color-mix(in srgb, var(--color-sky-400) 55%, transparent); }
+  box-shadow: 0 22px 44px -18px rgba(0,0,0,.75), 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 14%, transparent), 0 10px 34px -16px color-mix(in srgb, var(--color-sky-400) 55%, transparent);
+  @variant light { background-color: rgba(255,255,255,.86); box-shadow: 0 22px 44px -18px rgba(15,23,42,.35), 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 14%, transparent), 0 10px 34px -16px color-mix(in srgb, var(--color-sky-400) 55%, transparent); } }
 .savebar.is-open { border-radius: 28px; }
 .savebar.is-saved { max-width: 15rem; }
 .savebar-count { width: 36px; height: 36px; border-radius: 9999px; display: grid; place-items: center; flex-shrink: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
@@ -364,16 +204,14 @@ html[data-radius="crisp"] .chip { border-radius: 3px; }
 .savebar-count.is-error { color: var(--color-rose-400); background: color-mix(in srgb, var(--color-rose-400) 18%, transparent); box-shadow: none; }
 .savebar-undo { border-radius: 9999px; display: grid; place-items: center; flex-shrink: 0; background: rgba(255,255,255,.08); transition: background-color .15s ease; }
 .savebar-undo:active { background: rgba(255,255,255,.15); }
-.light .savebar-undo { background: rgba(15,23,42,.06); }
+.savebar-undo { @variant light { background: rgba(15,23,42,.06); } }
 .savebar-save { border-radius: 9999px; color: #fff; display: inline-flex; align-items: center; gap: 6px; transition: transform .15s ease;
   background: linear-gradient(135deg, var(--color-sky-400), color-mix(in srgb, var(--color-sky-400) 78%, transparent));
   box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--color-sky-400) 80%, transparent), inset 0 1px 0 rgba(255,255,255,.35); }
 .savebar-save:active { transform: scale(.97); }
 .savebar-save:disabled { opacity: .7; }
-.savebar-item { display: flex; align-items: center; gap: 8px; border-radius: 16px; padding: 6px 6px 6px 12px; background: rgba(255,255,255,.045); }
-.light .savebar-item { background: rgba(15,23,42,.035); }
-.savebar-old { border-radius: 9999px; padding: 2px 8px; text-decoration: line-through; color: var(--text-secondary); background: rgba(255,255,255,.07); min-width: 0; }
-.light .savebar-old { background: rgba(15,23,42,.06); }
+.savebar-item { display: flex; align-items: center; gap: 8px; border-radius: 16px; padding: 6px 6px 6px 12px; background: rgba(255,255,255,.045); @variant light { background: rgba(15,23,42,.035); } }
+.savebar-old { border-radius: 9999px; padding: 2px 8px; text-decoration: line-through; color: var(--text-secondary); background: rgba(255,255,255,.07); min-width: 0; @variant light { background: rgba(15,23,42,.06); } }
 .savebar-new { border-radius: 9999px; padding: 2px 8px; font-weight: 600; background: color-mix(in srgb, var(--color-sky-400) 16%, transparent); min-width: 0; }
 .chg-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0;
   color: var(--color-sky-400); background: color-mix(in srgb, var(--color-sky-400) 15%, transparent); }
@@ -390,16 +228,18 @@ html[data-radius="crisp"] .chip { border-radius: 3px; }
 .glass-slider input[type=range]:disabled { opacity: .45; cursor: not-allowed; }
 .glass-slider input[type=range]:focus-visible { outline: none; }
 .glass-slider input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-sky-400) 45%, transparent); }
-html.light .glass-slider input[type=range]::-webkit-slider-runnable-track { border-color: rgba(15, 23, 42, .12); background: linear-gradient(90deg, var(--color-sky-500) 0 var(--p, 50%), rgba(15, 23, 42, .1) var(--p, 50%) 100%); }
-html.light .glass-slider input[type=range]::-moz-range-track { background: rgba(15, 23, 42, .1); }
-html.light .glass-slider input[type=range]::-moz-range-progress { background: var(--color-sky-500); }
+.glass-slider input[type=range] {
+  @variant light {
+    &::-webkit-slider-runnable-track { border-color: rgba(15, 23, 42, .12); background: linear-gradient(90deg, var(--color-sky-500) 0 var(--p, 50%), rgba(15, 23, 42, .1) var(--p, 50%) 100%); }
+    &::-moz-range-track { background: rgba(15, 23, 42, .1); }
+    &::-moz-range-progress { background: var(--color-sky-500); }
+  }
+}
 /* Preview: a glass pane over a colourful background (like Home OS) */
 .glass-prev { height: 54px; border-radius: 16px; position: relative; overflow: hidden;
   background: radial-gradient(circle at 25% 50%, #38bdf8, transparent 45%), radial-gradient(circle at 70% 40%, #a855f7, transparent 45%), radial-gradient(circle at 50% 90%, #f472b6, transparent 50%), #0f172a; }
 .glass-prev i { position: absolute; inset: 9px 16%; border-radius: 12px; background-color: var(--glass-bg); background-image: var(--glass-sheen);
   box-shadow: var(--glass-edge); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
-/* Corner-style sample tiles */
-.rad-sample { background: var(--glass-surface); }
 
 /* App row: snapshot-count badge on the tile (iOS app badge) + round "back up" action */
 .tile-badge { position: absolute; top: -6px; right: -7px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 9999px;
@@ -427,17 +267,9 @@ html.light .glass-slider input[type=range]::-moz-range-progress { background: va
 /* Count on the Apps / Backups tabs: accent-tinted so it stands out from the glass (the slate chip blended in). */
 .tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 7px;
   font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--color-sky-400);
-  background: color-mix(in srgb, var(--color-sky-400) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 32%, transparent); }
-.light .tab-count { color: var(--color-sky-600); }
+  background: color-mix(in srgb, var(--color-sky-400) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-sky-400) 32%, transparent);
+  @variant light { color: var(--color-sky-600); } }
 .is-active > .tab-count { color: #fff; background: var(--color-sky-500); box-shadow: none; }
-html[data-radius="soft"] .tab-count { border-radius: 6px; }
-html[data-radius="crisp"] .tab-count { border-radius: 3px; }
-
-/* Main page <-> Settings: a short cross-fade between the two pages instead of a blank reload
-   (Safari 18.2+, Chrome 126+; other browsers just navigate). */
-@view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; animation-timing-function: ease-out; }
-@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 
 /* Settings sheet (iOS push): slides in from the right over the main page, which moves back a little and dims. */
 .settings-sheet { position: fixed; inset: 0; z-index: 90; transform: translate3d(100%, 0, 0); visibility: hidden;
@@ -450,3 +282,21 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .settings-sheet, .page-layer { transition: none !important; } }
 /* Inside the sheet the page has no View Transition (it never navigates) */
 html[data-sheet] { view-transition-name: none; }
+
+/* Corner style per component (Settings → Appearance; the scale is in tokens.css). Last in the file and
+   outside @layer, so it beats both the components above and Tailwind's rounded-* utilities. */
+.ios-group { @variant radius-round { border-radius: 32px; } @variant radius-soft { border-radius: 14px; } @variant radius-crisp { border-radius: 4px; } }
+div.rounded-2xl:not(.glass-btn) { @variant radius-round { border-radius: 24px; } }
+:is(button, a, label, span, div):is(.glass-btn, .glass-btn-primary, .glass-btn-success, .glass-btn-danger):is(.rounded-lg, .rounded-xl, .rounded-2xl) { @variant radius-round { border-radius: 9999px; } }
+:is(input, select).glass-input { @variant radius-round { border-radius: 9999px; } }
+textarea.glass-input { @variant radius-round { border-radius: 22px; } }
+.glass-input, .code-input { @variant radius-soft { border-radius: 12px; } @variant radius-crisp { border-radius: 4px; } }
+.segmented { @variant radius-round { border-radius: 9999px; } @variant radius-soft { border-radius: 12px; } @variant radius-crisp { border-radius: 4px; } }
+.segmented > button { @variant radius-round { border-radius: 9999px; } @variant radius-soft { border-radius: 9px; } @variant radius-crisp { border-radius: 3px; } }
+.sheet { @variant radius-soft { border-radius: 20px; } @variant radius-crisp { border-radius: 6px; } }
+.toast { @variant radius-round { border-radius: 9999px; } @variant radius-soft { border-radius: 18px; } @variant radius-crisp { border-radius: 6px; } }
+.capsule { @variant radius-soft { border-radius: 18px; } @variant radius-crisp { border-radius: 6px; } }
+.pill-group, .icon-btn, .action-pill { @variant radius-soft { border-radius: 12px; } @variant radius-crisp { border-radius: 6px; } }
+.ios-ic, .set-ic, .app-tile { @variant radius-soft { border-radius: 9px; } @variant radius-crisp { border-radius: 4px; } }
+.tile-badge { @variant radius-crisp { border-radius: 4px; } }
+.chip, .tab-count { @variant radius-soft { border-radius: 6px; } @variant radius-crisp { border-radius: 3px; } }

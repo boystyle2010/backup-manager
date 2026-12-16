@@ -5,6 +5,8 @@ services:
     container_name: backup-manager
     hostname: backup-manager
     restart: unless-stopped
+    # docker stop / update: time to cancel a running backup or restore and start the app it stopped again
+    stop_grace_period: 30s
     cpu_shares: 90
     environment:
       BACKUP_ROOT: /DATA/Backups

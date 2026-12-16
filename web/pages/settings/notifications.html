@@ -1,0 +1,79 @@
+<!-- NOTIFICATIONS -->
+<div x-show="page === 'notify'" class="space-y-6 pt-3">
+  <div>
+    <div class="ios-label" x-text="t('ntWhen')"></div>
+    <div class="segmented">
+      <template x-for="m in ['off', 'errors', 'always']" :key="m">
+        <button type="button" @click="form.notify_on = m" :class="form.notify_on === m ? 'is-active' : ''"><span x-text="t('nt_' + m)"></span></button>
+      </template>
+    </div>
+    <div class="ios-foot" x-text="t('ntWhenFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label flex items-center gap-1.5"><span x-text="t('ch_telegram')"></span><span x-show="(data.notify_channels || []).includes('telegram')" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+      <template x-if="nt.results && nt.results.telegram"><span class="normal-case tracking-normal text-[11.5px] font-semibold" :class="nt.results.telegram === 'ok' ? 'text-emerald-400' : 'text-rose-400'" x-text="nt.results.telegram === 'ok' ? t('ntOk') : nt.results.telegram"></span></template>
+    </div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <input type="password" x-model="secrets.notify_telegram_token" autocomplete="off" :disabled="secretState('notify_telegram_token') === 'clear'"
+               :placeholder="secretState('notify_telegram_token') === 'clear' ? t('willRemove') : (data.settings.notify_telegram_token_set ? t('secretKeep') : '123456:ABC…')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[13.5px]" />
+        <button type="button" x-show="data.settings.notify_telegram_token_set" @click="toggleClearSecret('notify_telegram_token')" class="text-[12.5px] font-bold shrink-0" :class="secretState('notify_telegram_token') === 'clear' ? 'text-sky-400' : 'text-rose-400'" x-text="secretState('notify_telegram_token') === 'clear' ? t('undo') : t('remove')"></button>
+      </div>
+      <div class="ios-row"><input type="text" x-model.trim="form.notify_telegram_chat" :placeholder="t('tgChat')" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
+    </div>
+    <div class="ios-foot" x-text="t('tgFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label flex items-center gap-1.5"><span x-text="t('ch_ntfy')"></span><span x-show="(data.notify_channels || []).includes('ntfy')" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+      <template x-if="nt.results && nt.results.ntfy"><span class="normal-case tracking-normal text-[11.5px] font-semibold" :class="nt.results.ntfy === 'ok' ? 'text-emerald-400' : 'text-rose-400'" x-text="nt.results.ntfy === 'ok' ? t('ntOk') : nt.results.ntfy"></span></template>
+    </div>
+    <div class="ios-group">
+      <div class="ios-row"><input type="url" x-model.trim="form.notify_ntfy_url" placeholder="https://ntfy.sh/my-backup-alerts" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
+      <div class="ios-row">
+        <input type="password" x-model="secrets.notify_ntfy_token" autocomplete="off" :disabled="secretState('notify_ntfy_token') === 'clear'"
+               :placeholder="secretState('notify_ntfy_token') === 'clear' ? t('willRemove') : (data.settings.notify_ntfy_token_set ? t('secretKeep') : 'Token (tk_…)')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[13.5px]" />
+        <button type="button" x-show="data.settings.notify_ntfy_token_set" @click="toggleClearSecret('notify_ntfy_token')" class="text-[12.5px] font-bold shrink-0" :class="secretState('notify_ntfy_token') === 'clear' ? 'text-sky-400' : 'text-rose-400'" x-text="secretState('notify_ntfy_token') === 'clear' ? t('undo') : t('remove')"></button>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('ntfyFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label flex items-center gap-1.5"><span x-text="t('ch_discord')"></span><span x-show="(data.notify_channels || []).includes('discord')" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+      <template x-if="nt.results && nt.results.discord"><span class="normal-case tracking-normal text-[11.5px] font-semibold" :class="nt.results.discord === 'ok' ? 'text-emerald-400' : 'text-rose-400'" x-text="nt.results.discord === 'ok' ? t('ntOk') : nt.results.discord"></span></template>
+    </div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <input type="password" x-model="secrets.notify_discord_webhook" autocomplete="off" :disabled="secretState('notify_discord_webhook') === 'clear'"
+               :placeholder="secretState('notify_discord_webhook') === 'clear' ? t('willRemove') : (data.settings.notify_discord_webhook_set ? t('secretKeep') : 'https://discord.com/api/webhooks/…')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[13.5px]" />
+        <button type="button" x-show="data.settings.notify_discord_webhook_set" @click="toggleClearSecret('notify_discord_webhook')" class="text-[12.5px] font-bold shrink-0" :class="secretState('notify_discord_webhook') === 'clear' ? 'text-sky-400' : 'text-rose-400'" x-text="secretState('notify_discord_webhook') === 'clear' ? t('undo') : t('remove')"></button>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('discordFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label flex items-center gap-1.5"><span x-text="t('ch_webhook')"></span><span x-show="(data.notify_channels || []).includes('webhook')" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+      <template x-if="nt.results && nt.results.webhook"><span class="normal-case tracking-normal text-[11.5px] font-semibold" :class="nt.results.webhook === 'ok' ? 'text-emerald-400' : 'text-rose-400'" x-text="nt.results.webhook === 'ok' ? t('ntOk') : nt.results.webhook"></span></template>
+    </div>
+    <div class="ios-group">
+      <div class="ios-row">
+        <input type="password" x-model="secrets.notify_webhook_url" autocomplete="off" :disabled="secretState('notify_webhook_url') === 'clear'"
+               :placeholder="secretState('notify_webhook_url') === 'clear' ? t('willRemove') : (data.settings.notify_webhook_url_set ? t('secretKeep') : 'https://…')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[13.5px]" />
+        <button type="button" x-show="data.settings.notify_webhook_url_set" @click="toggleClearSecret('notify_webhook_url')" class="text-[12.5px] font-bold shrink-0" :class="secretState('notify_webhook_url') === 'clear' ? 'text-sky-400' : 'text-rose-400'" x-text="secretState('notify_webhook_url') === 'clear' ? t('undo') : t('remove')"></button>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('webhookFoot')"></div>
+  </div>
+  <div>
+    <div class="ios-label" x-text="t('ntLang')"></div>
+    <div class="segmented">
+      <template x-for="l in [['vi', 'Tiếng Việt'], ['en', 'English']]" :key="l[0]">
+        <button type="button" @click="form.notify_lang = l[0]" :class="form.notify_lang === l[0] ? 'is-active' : ''"><span x-text="l[1]"></span></button>
+      </template>
+    </div>
+  </div>
+  <button type="button" @click="testNotify()" :disabled="nt.busy || !(data.notify_channels || []).length" class="glass-btn-primary w-full h-12 rounded-2xl text-[14.5px] font-bold inline-flex items-center justify-center gap-2">
+    <svg class="w-4 h-4" :class="nt.busy ? 'animate-spin' : ''"><use :href="nt.busy ? '#i-spinner' : '#i-send'"/></svg><span x-text="t('ntTest')"></span>
+  </button>
+  <div class="ios-foot !pt-0 text-center" x-show="!(data.notify_channels || []).length" x-text="t('ntNoChannels')"></div>
+  <div class="ios-foot !pt-0 text-center" x-show="(data.notify_channels || []).length && changes()" x-text="t('saveFirst')"></div>
+</div>

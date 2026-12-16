@@ -1,0 +1,29 @@
+/* Page-wide rules (Tailwind's base layer, after preflight). Font: --font-sans in tailwind.input.css. */
+@layer base {
+  * { -webkit-tap-highlight-color: transparent; }
+  html { background-color: var(--bg-base); min-height: 100%; }
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    min-height: 100vh; min-height: 100lvh;
+    margin: 0; overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  [x-cloak] { display: none !important; }
+
+  /* Inside Home OS (iframe): no scrollbars (iOS draws the page scrollbar over the frame edge) */
+  html[data-embed="homeos"], html[data-embed="homeos"] * { scrollbar-width: none; }
+  html[data-embed="homeos"]::-webkit-scrollbar, html[data-embed="homeos"] ::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+  /* Settings → Appearance → Text size */
+  html[data-text="s"] body { zoom: .92; }
+  html[data-text="l"] body { zoom: 1.06; }
+  html[data-text="xl"] body { zoom: 1.12; }
+}
+
+/* Main page <-> Settings: a short cross-fade between the two pages instead of a blank reload
+   (Safari 18.2+, Chrome 126+; other browsers just navigate). */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; animation-timing-function: ease-out; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }

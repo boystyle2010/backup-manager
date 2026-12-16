@@ -5,15 +5,56 @@
 @import "tailwindcss" source(none);
 
 /* Only scan the UI files */
-@source "../../index.html";
-@source "../../login.html";
-@source "../../settings.html";
+@source "../../pages";
 @source "../js";
 
 /* Default = dark. html.light switches to the light theme (same convention as AppManager / Home OS). */
 @custom-variant light (&:where(.light, .light *));
+@custom-variant dark (&:where(html:not(.light), html:not(.light) *));
+/* Settings → Appearance → Corner style (boot.js sets html[data-radius]) */
+@custom-variant radius-round (&:where([data-radius="round"], [data-radius="round"] *));
+@custom-variant radius-soft (&:where([data-radius="soft"], [data-radius="soft"] *));
+@custom-variant radius-crisp (&:where([data-radius="crisp"], [data-radius="crisp"] *));
 
-@import "./glass.css";
+/*
+ * Design tokens as Tailwind utilities (same names as Home OS / AppManager / OmniDrive):
+ *   text-fg / text-muted / text-subtle, bg-glass, border-glass-border, rounded-card / rounded-sheet / rounded-field …
+ * Colours point at the runtime variables in glass.css (:root = dark, html.light), so one class follows the theme.
+ * Radii follow Settings → Appearance → Corner style (glass.css sets them per html[data-radius]).
+ */
+@theme inline {
+  --color-fg: var(--text-primary);
+  --color-muted: var(--text-secondary);
+  --color-subtle: var(--text-tertiary);
+  --color-base: var(--bg-base);
+  --color-glass: var(--glass-bg);
+  --color-glass-hover: var(--glass-bg-hover);
+  --color-glass-elevated: var(--glass-bg-elevated);
+  --color-glass-surface: var(--glass-surface);
+  --color-glass-surface-hover: var(--glass-surface-hover);
+  --color-glass-inset: var(--glass-inset);
+  --color-glass-subcard: var(--glass-subcard);
+  --color-glass-border: var(--glass-border);
+  --color-glass-border-strong: var(--glass-border-strong);
+  --shadow-glass: var(--glass-shadow);
+}
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius-card: 22px;
+  --radius-sheet: 28px;
+  --radius-field: 14px;
+}
+
+/* Hide a scroll bar but keep scrolling (chip rows) */
+@utility no-scrollbar {
+  -ms-overflow-style: none; scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@import "./tokens.css";     /* runtime variables: theme, accent, corner style, fonts */
+@import "./base.css";       /* html / body, embed, text size, view transitions */
+@import "./glass.css";      /* glass surfaces, sheets, buttons, iOS lists, savebar, sliders */
 
 @layer base {
   button:not(:disabled),

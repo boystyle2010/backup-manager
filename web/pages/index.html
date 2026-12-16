@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark" data-page="app">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090f1d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Backup" />
+  <title>Backup Manager</title>
+  <link rel="icon" type="image/png" href="static/icon.png" />
+  <link rel="apple-touch-icon" href="static/icon.png" />
+  <link rel="manifest" href="manifest.json" />
+  <script src="static/js/boot.js"></script>
+  <link rel="stylesheet" href="static/css/app.css" />
+  <script src="static/js/strings.js"></script>
+  <script src="static/js/i18n.js"></script>
+  <script src="static/js/api.js"></script>
+  <script src="static/js/icons.js"></script>
+  <script src="static/js/common.js"></script>
+  <script src="static/js/app.js"></script>
+  <script defer src="static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="backupManager()">
+  <div class="ambient-bg"></div>
+  <div id="icon-sprite"></div>
+
+  <div class="page-layer min-h-screen pb-36" x-cloak>
+    <!-- ================= HEADER ================= -->
+    <header class="glass-header sticky top-0 z-30">
+      <div class="max-w-3xl mx-auto px-4 h-[62px] flex items-center gap-3">
+        <button x-show="embedded" @click="leaveEmbed()" class="icon-btn glass-btn" :aria-label="t('backHomeOS')">
+          <svg><use href="#i-chevron-left"/></svg>
+        </button>
+        <button type="button" @click="reportOpen = true" class="flex items-center gap-3 min-w-0 flex-1 text-left">
+          <span class="relative shrink-0">
+            <span class="brand-squircle block w-10 h-10"><img src="static/icon.png" alt="" data-brand-icon /></span>
+          </span>
+          <span class="min-w-0">
+            <span class="flex items-center gap-1.5">
+              <span class="text-[17px] font-extrabold tracking-tight truncate">Backup Manager</span>
+              <span class="pro-badge">Pro</span>
+              <!-- status of the last backup run, kept on the title line so the summary below keeps its full width:
+                   warning = apps skipped, green dot = a new report -->
+              <svg x-show="data.last_report?.has_warnings" class="w-4 h-4 shrink-0 text-amber-400"><use href="#i-warn"/></svg>
+              <span x-show="!data.last_report?.has_warnings && data.last_report?.unread_by_admin" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            </span>
+            <span class="block text-[12px] truncate"
+                  :class="data.last_report?.has_warnings ? 'text-amber-400 font-semibold' : 'text-muted'">
+              <span x-text="headerSummary()"></span>
+            </span>
+          </span>
+        </button>
+        <!-- Refresh + Settings share one capsule (same as the Home OS / AppManager top bar) -->
+        <div class="pill-group glass-btn">
+          <button type="button" @click="refresh()" :disabled="refreshing" :aria-label="t('refresh')">
+            <svg :class="(refreshing || cloudSyncing) ? 'animate-spin' : ''"><use href="#i-refresh"/></svg>
+          </button>
+          <span class="pill-sep"></span>
+          <a href="settings" @click.prevent="openSettings()" class="relative" :aria-label="t('settings')">
+            <svg><use href="#i-gear"/></svg>
+            <span x-show="!data.rclone.configured && loaded" class="absolute top-[7px] right-[9px] w-2 h-2 rounded-full bg-amber-400"></span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+      <!-- Skipped apps banner -->
+      <button type="button" x-show="data.last_report?.has_warnings && data.last_report?.unread_by_admin" @click="reportOpen = true"
+              class="glass-card glass-card-warn w-full rounded-card p-3.5 flex items-center gap-3 text-left">
+        <span class="ios-ic bg-gradient-to-br from-amber-400 to-orange-500"><svg><use href="#i-warn"/></svg></span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-[13.5px] font-bold text-amber-300 truncate" x-text="t('bannerTitle')"></span>
+          <span class="block text-[12px] text-muted truncate" x-text="t('bannerDesc')"></span>
+        </span>
+        <svg class="ios-chevron"><use href="#i-chevron-right"/></svg>
+      </button>
+
+      <!-- ===== Overview ===== -->
+      <section class="grid grid-cols-3 gap-2.5">
+        <button type="button" @click="tab = 'apps'" class="glass-card is-hover rounded-card p-3 text-left h-[96px] flex flex-col justify-between">
+          <span class="flex items-center justify-between">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle" x-text="t('statApps')"></span>
+            <svg class="w-4 h-4 text-sky-400"><use href="#i-cube"/></svg>
+          </span>
+          <span>
+            <span class="block text-[26px] font-extrabold leading-none" x-text="data.containers.length"></span>
+            <span class="flex items-center gap-1 mt-1.5 text-[11px] text-muted"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span x-text="runningCount() + ' ' + t('running')"></span></span>
+          </span>
+        </button>
+        <button type="button" @click="tab = 'backups'" class="glass-card is-hover rounded-card p-3 text-left h-[96px] flex flex-col justify-between">
+          <span class="flex items-center justify-between">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle" x-text="t('statSnapshots')"></span>
+            <svg class="w-4 h-4 text-emerald-400"><use href="#i-archive"/></svg>
+          </span>
+          <span>
+            <span class="block text-[26px] font-extrabold leading-none" x-text="data.backups.length"></span>
+            <span class="block mt-1.5 text-[11px] font-semibold text-emerald-400 truncate" x-text="formatSize(data.disk.backup_size_mb)"></span>
+          </span>
+        </button>
+        <a href="settings#cloud" @click.prevent="openSettings('cloud')" class="glass-card is-hover rounded-card p-3 text-left h-[96px] flex flex-col justify-between">
+          <span class="flex items-center justify-between">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle" x-text="t('statMode')"></span>
+            <svg class="w-4 h-4 text-violet-400"><use href="#i-cloud"/></svg>
+          </span>
+          <span class="min-w-0">
+            <span class="block text-[14px] font-extrabold leading-tight truncate" x-text="modeLabel(data.settings.backup_mode)"></span>
+            <span class="flex items-center gap-1 mt-1.5 text-[11px] text-muted min-w-0">
+              <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="data.rclone.configured ? 'bg-emerald-400' : 'bg-amber-400'"></span>
+              <span class="truncate" x-text="data.rclone.configured ? t('cloudReady') : t('cloudNotSet')"></span>
+            </span>
+          </span>
+        </a>
+      </section>
+
+      <section class="glass-card rounded-card p-4 space-y-3">
+        <div class="flex items-center gap-3">
+          <span class="ios-ic bg-gradient-to-br from-amber-400 to-orange-500"><svg><use href="#i-drive"/></svg></span>
+          <div class="min-w-0 flex-1">
+            <div class="text-[13.5px] font-bold" x-text="t('diskTitle')"></div>
+            <div class="text-[12px] text-muted truncate"><span x-text="(data.disk.used_gb || 0) + ' / ' + (data.disk.total_gb || 0) + ' GB'"></span> · <span x-text="(data.disk.percent || 0) + '%'"></span></div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10.5px] font-bold uppercase tracking-wider text-subtle" x-text="t('free')"></div>
+            <div class="text-[18px] font-extrabold text-emerald-400 leading-tight" x-text="(data.disk.free_gb || 0) + ' GB'"></div>
+          </div>
+        </div>
+        <div class="bar-track h-2"><div class="bar-fill bg-gradient-to-r from-amber-400 to-orange-500" :style="`width:${Math.max(Math.min(data.disk.percent || 0, 100), 3)}%`"></div></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+          <span class="flex items-center gap-3">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span>AppData <b class="text-fg" x-text="formatSize(data.disk.appdata_size_mb)"></b></span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Backups <b class="text-fg" x-text="formatSize(data.disk.backup_size_mb)"></b></span>
+          </span>
+          <button type="button" @click="reportOpen = true" class="inline-flex items-center gap-1 font-bold text-sky-400">
+            <span x-text="t('lastReport')"></span><svg class="w-3.5 h-3.5"><use href="#i-chevron-right"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ===== Tabs ===== -->
+      <nav class="segmented">
+        <button type="button" @click="tab = 'apps'" :class="tab === 'apps' ? 'is-active' : ''">
+          <svg class="w-4 h-4"><use href="#i-grid"/></svg><span x-text="t('tabApps')"></span>
+          <span class="tab-count" x-text="data.containers.length"></span>
+        </button>
+        <button type="button" @click="tab = 'backups'" :class="tab === 'backups' ? 'is-active' : ''">
+          <svg class="w-4 h-4"><use href="#i-archive"/></svg><span x-text="t('tabBackups')"></span>
+          <span class="tab-count" x-text="groupedBackups().length"></span>
+        </button>
+      </nav>
+
+      <!-- ===== Apps ===== -->
+      <section x-show="tab === 'apps'" class="space-y-3">
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <label class="relative basis-full sm:basis-auto flex-1 min-w-0">
+            <input type="search" x-model="search" :placeholder="t('searchApps')" class="glass-input w-full h-10 pl-9 pr-3 text-[13.5px]" />
+            <svg class="field-ic !w-4 !h-4"><use href="#i-search"/></svg>
+          </label>
+          <button type="button" @click="toggleSelectMode()" :disabled="task.active" class="glass-btn h-10 px-3.5 rounded-xl flex-1 sm:flex-none justify-center text-[13px] font-bold inline-flex items-center gap-1.5"
+                  :class="selectMode ? 'text-sky-400' : ''">
+            <svg class="w-4 h-4"><use href="#i-check-circle"/></svg><span x-text="selectMode ? t('done') : t('select')"></span>
+          </button>
+          <button type="button" x-show="!selectMode" @click="runBackup('ALL')" :disabled="task.active" class="glass-btn-primary h-10 px-3.5 rounded-xl flex-1 sm:flex-none justify-center text-[13px] font-bold inline-flex items-center gap-1.5">
+            <svg class="w-4 h-4"><use href="#i-bolt"/></svg><span x-text="t('backupAll')"></span>
+          </button>
+        </div>
+
+        <div x-show="selectMode" class="glass-card rounded-2xl p-2.5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <button type="button" @click="toggleSelectAll()" class="glass-btn h-8 px-3 rounded-lg text-[12px] font-bold"
+                    x-text="selected.length && selected.length === filteredContainers().length ? t('selectNone') : t('selectAll')"></button>
+            <span class="text-[12px] text-muted font-semibold truncate" x-text="selected.length + ' ' + t('selected')"></span>
+          </div>
+          <button type="button" @click="runSelectedBackups()" :disabled="task.active || !selected.length" class="glass-btn-success h-8 px-3.5 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5"><use href="#i-cloud-up"/></svg><span x-text="t('backupSelected') + ' (' + selected.length + ')'"></span>
+          </button>
+        </div>
+
+        <template x-if="loaded && !filteredContainers().length">
+          <div class="glass-card rounded-card p-10 text-center text-[13px] text-muted" x-text="t('noApps')"></div>
+        </template>
+
+        <div class="space-y-2.5">
+          <template x-for="app in filteredContainers()" :key="app.id">
+            <div class="glass-card rounded-card p-3.5 cursor-pointer select-none" :class="selectMode && selected.includes(app.name) ? 'is-selected' : ''"
+                 @click="selectMode ? toggleSelected(app.name) : (details[app.id] = !details[app.id])" :aria-expanded="!selectMode && !!details[app.id]">
+              <div class="flex items-center gap-3">
+                <span x-show="selectMode" class="w-[22px] h-[22px] rounded-full border-2 flex items-center justify-center shrink-0"
+                      :class="selected.includes(app.name) ? 'bg-sky-500 border-sky-500 text-white' : 'border-glass-border-strong'">
+                  <svg x-show="selected.includes(app.name)" class="w-3.5 h-3.5"><use href="#i-check"/></svg>
+                </span>
+                <!-- App tile: running dot + snapshot count badge (like an iOS app badge) -->
+                <span class="relative shrink-0">
+                  <span class="app-tile" :style="tileStyle(app.name)"><svg><use :href="'#' + appIcon(app.name)"/></svg></span>
+                  <span class="status-dot" :class="app.status === 'running' ? 'bg-emerald-400' : 'bg-rose-400'" :title="app.status"></span>
+                  <span x-show="app.backup_count" class="tile-badge" x-text="app.backup_count" :title="app.backup_count + ' ' + t('snapshots')"></span>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-[15px] leading-tight truncate" x-text="app.name"></div>
+                  <div class="mt-1 flex items-center gap-1.5 text-[12px] text-muted whitespace-nowrap min-w-0" :title="app.backup_count ? app.latest_backup : ''">
+                    <template x-if="app.backup_count">
+                      <span class="truncate"><span x-text="relTime(app.latest_backup)"></span><span class="text-subtle"> · </span><span x-text="formatSize(latestSize(app.name))"></span></span>
+                    </template>
+                    <svg x-show="app.has_cloud" class="w-3.5 h-3.5 shrink-0 text-violet-400" :aria-label="t('cloud')"><use href="#i-cloud"/></svg>
+                    <span x-show="!app.backup_count" class="text-amber-400 font-semibold truncate" x-text="t('never')"></span>
+                  </div>
+                </div>
+                <template x-if="!selectMode">
+                  <!-- One capsule: back up now | show details -->
+                  <span class="action-pill glass-btn-primary shrink-0" @click.stop>
+                    <button type="button" @click="runBackup(app.name)" :disabled="task.active" :aria-label="t('backup') + ' ' + app.name" :title="t('backup')">
+                      <svg><use href="#i-cloud-up"/></svg>
+                    </button>
+                    <span class="action-sep"></span>
+                    <button type="button" @click="details[app.id] = !details[app.id]" :aria-label="details[app.id] ? t('hide') : t('details')" :aria-expanded="!!details[app.id]">
+                      <svg class="transition-transform duration-200" :class="details[app.id] ? 'rotate-90' : ''"><use href="#i-chevron-right"/></svg>
+                    </button>
+                  </span>
+                </template>
+              </div>
+              <div x-show="details[app.id] && !selectMode" class="mt-3 pt-3 border-t border-glass-border space-y-2 cursor-auto select-text" @click.stop>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                  <div class="glass-inset rounded-xl px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                    <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle shrink-0">Image</span>
+                    <code class="font-mono truncate" x-text="app.image"></code>
+                  </div>
+                  <div class="glass-inset rounded-xl px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+                    <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle shrink-0" x-text="t('network')"></span>
+                    <code class="font-mono text-sky-400 truncate" x-text="app.network_mode"></code>
+                  </div>
+                </div>
+                <div x-show="!app.data_mounts.length" class="rounded-xl px-3 py-2 text-[12px] chip-amber border flex items-center gap-2">
+                  <svg class="w-4 h-4 shrink-0"><use href="#i-info"/></svg><span x-text="t('configOnly')"></span>
+                </div>
+                <template x-for="m in app.data_mounts" :key="m.source + m.destination">
+                  <div class="glass-inset rounded-xl px-3 py-2 font-mono text-[11.5px] space-y-0.5 min-w-0">
+                    <div class="flex items-center gap-1.5 truncate"><svg class="w-3.5 h-3.5 shrink-0 text-sky-400"><use href="#i-folder"/></svg><span class="truncate" x-text="m.source"></span></div>
+                    <div class="flex items-center gap-1.5 truncate text-subtle pl-5"><svg class="w-3.5 h-3.5 shrink-0"><use href="#i-arrow-turn"/></svg><span class="truncate" x-text="m.destination"></span></div>
+                  </div>
+                </template>
+                <button type="button" @click="openAppSettings(app.name)" class="glass-inset rounded-xl w-full px-3 py-2.5 flex items-center gap-2.5 text-left">
+                  <span class="ios-ic !w-7 !h-7 !rounded-lg bg-gradient-to-br from-slate-400 to-slate-600"><svg><use href="#i-sliders"/></svg></span>
+                  <span class="flex-1 min-w-0">
+                    <span class="block text-[13px] font-bold" x-text="t('appSettings')"></span>
+                    <span class="block text-[11.5px] text-muted truncate" x-text="appCfgSummary(app.name)"></span>
+                  </span>
+                  <svg class="ios-chevron"><use href="#i-chevron-right"/></svg>
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- ===== Backups ===== -->
+      <section x-show="tab === 'backups'" class="space-y-3">
+        <div class="flex items-center gap-2">
+          <select x-model="filterApp" class="glass-input h-10 pl-3 text-[13px] font-semibold flex-1 min-w-0">
+            <option value="ALL" x-text="t('allApps') + ' (' + data.backups.length + ')'"></option>
+            <template x-for="name in data.app_names" :key="name"><option :value="name" x-text="name"></option></template>
+          </select>
+          <button type="button" @click="openCloud('push')" :disabled="task.active" class="glass-btn h-10 px-3 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-sky-400"><use href="#i-cloud-up"/></svg><span x-text="t('push')"></span>
+          </button>
+          <button type="button" @click="openCloud('pull')" :disabled="task.active" class="glass-btn h-10 px-3 rounded-xl text-[13px] font-bold inline-flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-violet-400"><use href="#i-cloud-down"/></svg><span x-text="t('pull')"></span>
+          </button>
+        </div>
+
+        <template x-if="loaded && !groupedBackups().length">
+          <div class="glass-card rounded-card p-10 text-center space-y-2">
+            <svg class="w-10 h-10 mx-auto text-subtle"><use href="#i-archive"/></svg>
+            <div class="text-[13px] text-muted" x-text="t('noBackups')"></div>
+          </div>
+        </template>
+
+        <template x-for="g in groupedBackups()" :key="g.app_name">
+          <div class="glass-card rounded-card p-4">
+            <div class="flex items-center gap-3">
+              <span class="app-tile" :style="tileStyle(g.app_name)"><svg><use :href="'#' + appIcon(g.app_name)"/></svg></span>
+              <div class="min-w-0 flex-1">
+                <div class="font-extrabold text-[15px] truncate" x-text="g.app_name"></div>
+                <div class="text-[11.5px] font-mono text-subtle truncate" x-text="g.image"></div>
+              </div>
+              <div class="flex flex-wrap justify-end gap-1 shrink-0">
+                <span x-show="g.on_ssd" class="chip chip-sky"><svg><use href="#i-drive"/></svg>SSD</span>
+                <span x-show="g.on_cloud" class="chip chip-violet"><svg><use href="#i-cloud"/></svg>Cloud</span>
+                <span x-show="g.encrypted" class="chip chip-amber"><svg><use href="#i-lock"/></svg>AES</span>
+              </div>
+            </div>
+
+            <button type="button" @click="versionsOpen[g.app_name] = !versionsOpen[g.app_name]"
+                    class="mt-3 w-full glass-inset rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="font-bold truncate" x-text="g.timestamp_str"></span>
+                <span class="chip chip-sky" x-text="formatSize(g.size_mb)"></span>
+              </span>
+              <span class="flex items-center gap-1 font-bold text-emerald-400 shrink-0">
+                <span x-text="g.versions.length + ' ' + t('versions')"></span>
+                <svg class="w-3.5 h-3.5 transition-transform" :class="versionsOpen[g.app_name] ? 'rotate-180' : ''"><use href="#i-chevron-down"/></svg>
+              </span>
+            </button>
+
+            <div x-show="versionsOpen[g.app_name]" class="mt-2 ios-group">
+              <template x-for="(v, i) in g.versions" :key="v.version_id">
+                <div class="ios-row !py-2.5 text-[12.5px]">
+                  <span class="flex items-center gap-2 min-w-0">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="i === 0 ? 'bg-emerald-400' : 'bg-slate-500'"></span>
+                    <span class="font-semibold truncate" x-text="v.timestamp_str"></span>
+                    <span class="text-sky-400 font-bold shrink-0" x-text="formatSize(v.size_mb)"></span>
+                    <svg x-show="v.on_cloud" class="w-3.5 h-3.5 text-violet-400 shrink-0"><use href="#i-cloud"/></svg>
+                    <svg x-show="!v.signed" class="w-3.5 h-3.5 text-amber-400 shrink-0" :title="t('unsigned')"><use href="#i-warn"/></svg>
+                  </span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" @click="openRestore(g, v.version_id)" :disabled="task.active" class="glass-btn h-7 px-2.5 rounded-lg text-[11.5px] font-bold text-emerald-400" x-text="t('restore')"></button>
+                    <button type="button" @click="openDelete(g, v.version_id)" :disabled="task.active" class="glass-btn h-7 w-7 rounded-lg inline-flex items-center justify-center text-rose-400" :aria-label="t('delete')"><svg class="w-3.5 h-3.5"><use href="#i-trash"/></svg></button>
+                  </span>
+                </div>
+              </template>
+            </div>
+
+            <div class="mt-3 flex gap-2">
+              <button type="button" @click="openRestore(g)" :disabled="task.active" class="glass-btn-success flex-1 h-10 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4"><use href="#i-restore"/></svg><span x-text="t('restoreApp')"></span>
+              </button>
+              <button type="button" @click="openDelete(g)" :disabled="task.active" class="glass-btn h-10 px-3.5 rounded-xl text-[13px] font-bold text-rose-400 inline-flex items-center gap-1.5">
+                <svg class="w-4 h-4"><use href="#i-trash"/></svg><span x-text="t('delete')"></span>
+              </button>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <footer class="text-center text-[11px] leading-relaxed text-subtle pt-2">
+        © 2026 <a href="https://github.com/boystyle2010" target="_blank" rel="noopener noreferrer" class="hover:text-fg">boystyle2010</a>
+        · <span x-text="'Backup Manager Pro v' + (data.version || '')"></span>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ================= TOAST ================= -->
+  <div x-show="toast.msg" x-transition.opacity class="fixed z-[80] inset-x-3 max-w-md mx-auto" style="top: calc(10px + var(--sat))" x-cloak>
+    <div class="glass-panel toast px-4 py-3 flex items-center gap-3 text-[13px]">
+      <span class="ios-ic !w-7 !h-7" :class="toast.type === 'error' ? 'bg-rose-500' : 'bg-emerald-500'">
+        <svg><use :href="toast.type === 'error' ? '#i-warn' : '#i-check'"/></svg>
+      </span>
+      <span class="flex-1 font-semibold leading-snug break-words" x-text="toast.msg"></span>
+      <button type="button" @click="toast.msg = ''" class="text-subtle"><svg class="w-4 h-4"><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+
+  <!-- ================= RUNNING TASK (floating capsule) ================= -->
+  <div x-show="task.active" x-transition.opacity class="fixed z-40 inset-x-3 max-w-md mx-auto" style="bottom: calc(14px + var(--sab))" x-cloak>
+    <div x-show="!taskMin" class="glass-panel rounded-sheet p-4 space-y-2.5">
+      <div class="flex items-center gap-2.5">
+        <svg class="w-5 h-5 text-sky-400 animate-spin shrink-0"><use href="#i-spinner"/></svg>
+        <span class="flex-1 min-w-0 text-[13.5px] font-bold truncate" x-text="tr(task.title)"></span>
+        <span class="text-[12px] font-bold text-sky-400" x-text="(task.progress || 0) + '%'"></span>
+      </div>
+      <p class="text-[12px] text-muted truncate" x-text="tr(task.detail)"></p>
+      <div class="bar-track h-2 relative"><div class="bar-fill bg-gradient-to-r from-sky-400 to-indigo-500 relative overflow-hidden" :style="`width:${Math.max(task.progress || 5, 5)}%`"><span class="shimmer absolute inset-0"></span></div></div>
+      <div class="flex justify-end gap-2 pt-0.5">
+        <button type="button" @click="taskMin = true" class="glass-btn h-8 px-3 rounded-full text-[12px] font-bold" x-text="t('minimize')"></button>
+        <button type="button" @click="cancelTask()" class="glass-btn h-8 px-3 rounded-full text-[12px] font-bold text-rose-400" x-text="t('cancel')"></button>
+      </div>
+    </div>
+    <div x-show="taskMin" class="flex justify-end">
+      <button type="button" @click="taskMin = false" class="glass-btn-primary capsule h-10 px-4 text-[12.5px] font-bold inline-flex items-center gap-2">
+        <svg class="w-4 h-4 animate-spin"><use href="#i-spinner"/></svg><span x-text="(task.progress || 0) + '%'"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- @include dashboard/sheet-report.html -->
+
+  <!-- @include dashboard/sheet-cloud-push-pull.html -->
+
+  <!-- @include dashboard/sheet-per-app-settings.html -->
+
+  <!-- @include dashboard/sheet-restore.html -->
+
+  <!-- @include dashboard/sheet-delete.html -->
+
+</body>
+</html>
