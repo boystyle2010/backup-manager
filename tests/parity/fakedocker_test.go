@@ -99,6 +99,12 @@ func (d *fakeDocker) byName(name string) *fakeCtr {
 	return nil
 }
 
+func (d *fakeDocker) status(c *fakeCtr) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return c.Status
+}
+
 func (d *fakeDocker) events() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()

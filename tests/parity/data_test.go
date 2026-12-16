@@ -636,3 +636,45 @@ func TestCloudLocalRemote(t *testing.T) {
 		t.Fatal("cloud copy not deleted")
 	}
 }
+
+// docker stop during a backup that stopped the app: the server cancels the task and starts the app again
+// before it exits.
+func TestShutdownDuringBackup(t *testing.T) {
+	if kind() != "go" {
+		t.Skip("Go server only")
+	}
+	d := newFakeDocker(t)
+	data := t.TempDir()
+	dir, single := appData(t, data)
+	// a large sparse file keeps the archiving (app stopped) busy for a while
+	big, err := os.Create(filepath.Join(dir, "big.img"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	big.Truncate(40 << 30)
+	big.Close()
+	c := d.add("app1", "img", [2]string{dir, "/config"}, [2]string{single, "/c"})
+	s := startData(t, d, data)
+	expect(t, s.do("POST", "/api/settings", map[string]any{"max_app_size_gb": 10000}), 200, "settings")
+	expect(t, s.do("POST", "/api/apps/app1/settings", map[string]any{"stop_during_backup": true}), 200, "app settings")
+	expect(t, s.do("POST", "/api/backup/app1", nil), 200, "backup")
+	for i := 0; i < 100 && !strings.Contains(strings.Join(d.events(), " "), "stop "); i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st := d.status(c); st != "exited" {
+		t.Fatalf("app not stopped for the backup: %s %v", st, d.events())
+	}
+	started := time.Now()
+	s.stop()
+	if time.Since(started) > 15*time.Second {
+		t.Fatal("shutdown took too long")
+	}
+	if st := d.status(c); st != "running" {
+		t.Fatalf("app left %s after shutdown: %v\n%s", st, d.events(), s.log)
+	}
+	// no half-written snapshot is left behind
+	left, _ := os.ReadDir(filepath.Join(s.root, "apps", "app1"))
+	if len(left) != 0 {
+		t.Fatalf("partial backup left: %v", left)
+	}
+}

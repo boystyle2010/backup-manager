@@ -69,7 +69,13 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// docker stop / image update: no new tasks, cancel the running one and let it clean up (restart
+	// the app it stopped, remove temp files) before exiting. docker-compose.yml gives 30 s.
+	eng.Sched.Stop()
+	if !eng.Tasks.Shutdown(25 * time.Second) {
+		log.Print("shutdown: the running task did not finish its cleanup in time")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
 }

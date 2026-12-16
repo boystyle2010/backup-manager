@@ -40,7 +40,11 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	goBinary = filepath.Join(dir, "backup-manager")
-	build := exec.Command("go", "build", "-o", goBinary, "./cmd/backup-manager")
+	args := []string{"build", "-o", goBinary}
+	if os.Getenv("PARITY_RACE") != "" { // the server under test is built with the race detector
+		args = append(args, "-race")
+	}
+	build := exec.Command("go", append(args, "./cmd/backup-manager")...)
 	build.Dir, build.Stdout, build.Stderr = repoRoot, os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
 		panic("go build: " + err.Error())
@@ -131,8 +135,12 @@ func (s *server) stop() {
 		case <-done:
 		case <-time.After(5 * time.Second):
 			_ = s.cmd.Process.Kill()
+			<-done // the output copiers are done only after Wait
 		}
 		s.cmd = nil
+		if strings.Contains(s.log.String(), "WARNING: DATA RACE") {
+			s.t.Errorf("data race in the %s server:\n%s", s.kind, s.log)
+		}
 	}
 }
 

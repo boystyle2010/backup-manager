@@ -26,6 +26,7 @@ type Tasks struct {
 	gen    int
 	cancel context.CancelFunc
 	done   chan struct{}
+	closed bool // shutting down: no new tasks
 }
 
 func NewTasks() *Tasks {
@@ -47,7 +48,7 @@ func now() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 // finish its cleanup first. Returns nil when busy. Call Finish when the task's goroutine ends.
 func (t *Tasks) Claim(typ, title, detail string, progress int) *Run {
 	t.mu.Lock()
-	if t.st.Active {
+	if t.st.Active || t.closed {
 		t.mu.Unlock()
 		return nil
 	}
@@ -62,8 +63,8 @@ func (t *Tasks) Claim(typ, title, detail string, progress int) *Run {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.st.Active || t.done != nil {
-		return nil // someone else claimed meanwhile
+	if t.st.Active || t.done != nil || t.closed {
+		return nil // someone else claimed meanwhile, or shutting down
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.gen++
@@ -147,4 +148,25 @@ func (t *Tasks) Cancel() {
 		t.cancel()
 	}
 	t.st = TaskState{false, t.st.TaskType, "Đã hủy tiến trình!", "Người dùng đã dừng tác vụ", 100, "cancelled", now()}
+}
+
+// Shutdown refuses new tasks, cancels the running one and waits up to timeout for its cleanup
+// (restart the app it stopped, remove temp files, write history). False if it did not finish in time.
+func (t *Tasks) Shutdown(timeout time.Duration) bool {
+	t.mu.Lock()
+	t.closed = true
+	done := t.done
+	if t.cancel != nil && done != nil {
+		t.cancel()
+	}
+	t.mu.Unlock()
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }

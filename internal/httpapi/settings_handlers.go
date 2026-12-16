@@ -84,12 +84,12 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Dữ liệu không hợp lệ")
 		return
 	}
-	st, err := settings.Sanitize(b.m, s.eng.Settings.Load())
-	if err != nil {
+	st, err := s.eng.Settings.Change(func(cur settings.S) (settings.S, error) { return settings.Sanitize(b.m, cur) })
+	var verr *settings.ValidationError
+	if errors.As(err, &verr) {
 		fail(w, 400, err.Error())
 		return
-	}
-	if err := s.eng.Settings.Save(st); err != nil {
+	} else if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}

@@ -130,6 +130,22 @@ type tarSource struct {
 	excludes []string
 	skipDir  string // BACKUP_ROOT: never archived
 	onEntry  func(size int64) error
+	check    func() error // cancelled? also asked while a large file is copied
+}
+
+// checkedReader stops a long copy as soon as the task is cancelled (docker stop, Cancel button).
+type checkedReader struct {
+	r     io.Reader
+	check func() error
+}
+
+func (c checkedReader) Read(p []byte) (int, error) {
+	if c.check != nil {
+		if err := c.check(); err != nil {
+			return 0, err
+		}
+	}
+	return c.r.Read(p)
 }
 
 func header(full, arc string, fi fs.FileInfo) (*tar.Header, error) {
@@ -186,7 +202,7 @@ func (t *tarSource) add(full, arc string) error {
 	}
 	if f != nil {
 		// exactly the size in the header: a file that grows while it is read is cut there
-		n, err := io.CopyN(t.tw, f, h.Size)
+		n, err := io.CopyN(t.tw, checkedReader{f, t.check}, h.Size)
 		if err != nil && err != io.EOF {
 			return err
 		}
@@ -328,7 +344,7 @@ func openArchive(p string, encrypted bool, password string, check func() error) 
 		closers = append(closers, func() { gr.Close() })
 		out = gr
 	}
-	return out, cleanup, nil
+	return checkedReader{out, check}, cleanup, nil
 }
 
 // decompressErr: with the legacy (unauthenticated) format a wrong password gives garbage, which the

@@ -39,3 +39,29 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("finish without final state: %+v", st)
 	}
 }
+
+func TestShutdownCancelsAndWaits(t *testing.T) {
+	ts := NewTasks()
+	r := ts.Claim("backup", "x", "", 0)
+	cleaned := make(chan struct{})
+	go func() {
+		<-r.Ctx.Done()
+		time.Sleep(100 * time.Millisecond) // cleanup
+		close(cleaned)
+		r.Finish()
+	}()
+	if !ts.Shutdown(2 * time.Second) {
+		t.Fatal("shutdown did not wait for the task")
+	}
+	select {
+	case <-cleaned:
+	default:
+		t.Fatal("returned before the cleanup")
+	}
+	if ts.Claim("backup", "y", "", 0) != nil {
+		t.Fatal("a new task started during shutdown")
+	}
+	if !NewTasks().Shutdown(time.Millisecond) {
+		t.Fatal("idle shutdown")
+	}
+}

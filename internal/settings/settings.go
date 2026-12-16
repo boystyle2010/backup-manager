@@ -143,6 +143,21 @@ func (st *Store) Update(fn func(S)) {
 	_ = store.WriteJSON(st.path, map[string]any(s))
 }
 
+// Change validates and saves a user edit under the same lock as Update, so a background job writing
+// last_cloud_sync at the same moment cannot undo the edit (or the other way round).
+func (st *Store) Change(fn func(cur S) (S, error)) (S, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	next, err := fn(st.Load())
+	if err != nil {
+		return nil, err
+	}
+	if err := store.WriteJSON(st.path, map[string]any(next)); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
 // ---- public view ----
 
 var (

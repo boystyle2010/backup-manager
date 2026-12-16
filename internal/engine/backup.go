@@ -324,6 +324,7 @@ func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile s
 	}
 	var seen, files int64
 	ts := &tarSource{tw: w.tw, excludes: excludes, skipDir: strings.TrimRight(e.Cfg.BackupRoot, "/"),
+		check: func() error { return run.check("Đã hủy tiến trình sao lưu") },
 		onEntry: func(size int64) error {
 			if err := run.check("Đã hủy tiến trình sao lưu"); err != nil {
 				return err
