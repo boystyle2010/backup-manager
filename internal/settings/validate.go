@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -13,8 +12,6 @@ import (
 )
 
 // ---- validation (same rules and messages as app/safety.py sanitize_settings) ----
-
-var ErrInvalid = errors.New("invalid")
 
 // ValidationError carries the message shown to the user.
 type ValidationError struct{ Msg string }

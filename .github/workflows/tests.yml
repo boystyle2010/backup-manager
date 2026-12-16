@@ -13,6 +13,8 @@ on:
       - "go.mod"
       - "go.sum"
       - "requirements.txt"
+      - "Dockerfile"
+      - "go.Dockerfile"
       - ".github/workflows/tests.yml"
   pull_request:
   workflow_dispatch:
@@ -42,3 +44,43 @@ jobs:
         run: PARITY_PYTHON=.venv/bin/python go test -count=1 ./...
       - name: Parity suite on the Python server
         run: PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test -count=1 ./tests/parity
+
+  images:
+    # Builds both images and runs them against the real Docker daemon; nothing is pushed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build go.Dockerfile (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: go.Dockerfile
+          load: true
+          tags: backup-manager:go-test
+          cache-from: type=gha,scope=go-image
+          cache-to: type=gha,scope=go-image,mode=max
+      - name: Smoke test (UI, health, healthcheck command, rclone)
+        run: |
+          set -e
+          docker run -d --name bm -p 18095:8095 -e BACKUP_ROOT=/data -v /var/run/docker.sock:/var/run/docker.sock backup-manager:go-test
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18095/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:18095/login | grep -q '<html'
+          curl -fsS http://127.0.0.1:18095/api/auth/status | grep -q '"setup_required":true'
+          docker exec bm /usr/local/bin/backup-manager healthcheck
+          docker exec bm /usr/local/bin/rclone version
+          docker logs bm
+          docker rm -f bm
+      - name: Build the Python image (Dockerfile) for the same end-to-end test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: backup-manager:py-test
+          cache-from: type=gha,scope=py-image
+          cache-to: type=gha,scope=py-image,mode=max
+      - name: End-to-end with the real Docker daemon (Python image, then Go image)
+        run: |
+          tests/docker-e2e.sh backup-manager:py-test
+          tests/docker-e2e.sh backup-manager:go-test

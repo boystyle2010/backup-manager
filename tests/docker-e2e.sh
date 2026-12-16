@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# End-to-end check of an image against the real Docker daemon (CI): back up a busybox app (pre_cmd runs
+# inside it), break its data, restore it, then restore again recreating the container.
+#   tests/docker-e2e.sh <image>
+set -euo pipefail
+IMAGE="$1"
+BASE=http://127.0.0.1:18095
+H=(-H "X-CBM-CSRF: 1" -H "Content-Type: application/json")
+
+cleanup() { docker rm -f bm-e2e e2e-app >/dev/null 2>&1 || true; sudo rm -rf /DATA/AppData/e2e-app /DATA/Backups; }
+trap 'docker logs bm-e2e 2>&1 | tail -50; cleanup' EXIT
+cleanup
+
+sudo mkdir -p /DATA/AppData/e2e-app/db /DATA/Backups
+echo "hello" | sudo tee /DATA/AppData/e2e-app/data.txt >/dev/null
+echo "rows" | sudo tee /DATA/AppData/e2e-app/db/table >/dev/null
+sudo chown -R 999:998 /DATA/AppData/e2e-app/db && sudo chmod 700 /DATA/AppData/e2e-app/db
+
+docker run -d --name e2e-app -v /DATA/AppData/e2e-app:/config busybox:stable sleep 1d >/dev/null
+docker run -d --name bm-e2e -p 18095:8095 -e AUTH_DISABLED=1 -e BACKUP_ROOT=/DATA/Backups \
+  -v /var/run/docker.sock:/var/run/docker.sock -v /DATA:/DATA "$IMAGE" >/dev/null
+for i in $(seq 1 40); do curl -fsS "$BASE/api/health" >/dev/null 2>&1 && break; sleep 1; done
+
+wait_task() {
+  for i in $(seq 1 120); do
+    st=$(curl -fsS "$BASE/api/task-status")
+    if echo "$st" | grep -q '"active":false'; then echo "$st"; return; fi
+    sleep 1
+  done
+  echo "task did not finish" >&2; exit 1
+}
+need() { echo "$1" | grep -q "$2" || { echo "expected $2 in: $1" >&2; exit 1; }; }
+
+curl -fsS "${H[@]}" -X POST "$BASE/api/settings" -d '{"min_free_ssd_gb": 0, "backup_mode": "local"}' >/dev/null
+curl -fsS "${H[@]}" -X POST "$BASE/api/apps/e2e-app/settings" -d '{"pre_cmd": "echo dumped > /config/dump.sql", "stop_during_backup": true}' >/dev/null
+need "$(curl -fsS "$BASE/api/overview")" '"name":"e2e-app"'
+
+curl -fsS "${H[@]}" -X POST "$BASE/api/backup/e2e-app" >/dev/null
+need "$(wait_task)" '"status":"completed"'
+[ "$(docker inspect -f '{{.State.Running}}' e2e-app)" = true ]
+VER=$(curl -fsS "$BASE/api/overview" | python3 -c 'import json,sys; print([b["version_id"] for b in json.load(sys.stdin)["backups"] if b["app_name"]=="e2e-app"][0])')
+
+check() {
+  [ "$(sudo cat /DATA/AppData/e2e-app/data.txt)" = hello ]
+  [ "$(sudo cat /DATA/AppData/e2e-app/dump.sql)" = dumped ]
+  [ "$(sudo stat -c '%a %u:%g' /DATA/AppData/e2e-app/db)" = "700 999:998" ]
+  [ ! -e /DATA/AppData/e2e-app/junk ]
+}
+break_data() { sudo rm -rf /DATA/AppData/e2e-app/db; echo junk | sudo tee /DATA/AppData/e2e-app/junk >/dev/null; }
+
+break_data
+curl -fsS "${H[@]}" -X POST "$BASE/api/restore" -d "{\"app_name\": \"e2e-app\", \"version_id\": \"$VER\"}" >/dev/null
+need "$(wait_task)" '"status":"completed"'
+check
+[ "$(docker inspect -f '{{.State.Running}}' e2e-app)" = true ]
+
+OLD_ID=$(docker inspect -f '{{.Id}}' e2e-app)
+break_data
+curl -fsS "${H[@]}" -X POST "$BASE/api/restore" -d "{\"app_name\": \"e2e-app\", \"version_id\": \"$VER\", \"recreate_container\": true}" >/dev/null
+need "$(wait_task)" '"status":"completed"'
+check
+[ "$(docker inspect -f '{{.State.Running}}' e2e-app)" = true ]
+[ "$(docker inspect -f '{{.Id}}' e2e-app)" != "$OLD_ID" ]
+
+curl -fsS "${H[@]}" -X POST "$BASE/api/verify/run" >/dev/null
+need "$(wait_task)" '"status":"completed"'
+echo "e2e OK: $IMAGE"

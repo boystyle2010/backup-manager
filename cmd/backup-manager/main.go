@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -28,6 +29,9 @@ import (
 
 func main() {
 	cfg := config.FromEnv()
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" { // Docker HEALTHCHECK (the image has no curl)
+		os.Exit(healthcheck(cfg.Addr))
+	}
 	if err := os.MkdirAll(cfg.AppsDir(), 0o755); err != nil {
 		log.Fatalf("BACKUP_ROOT: %v", err)
 	}
@@ -68,4 +72,22 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// healthcheck asks the running server for /api/health: 0 = healthy.
+func healthcheck(addr string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 1
+	}
+	c := &http.Client{Timeout: 5 * time.Second}
+	r, err := c.Get("http://127.0.0.1:" + port + "/api/health")
+	if err != nil {
+		return 1
+	}
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		return 1
+	}
+	return 0
 }
