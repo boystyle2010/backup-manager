@@ -1,7 +1,7 @@
 # Changelog
 
 ## 2.0.0
-_Released: (set by the release workflow)_
+_Released: 2026-12-16_
 
 ### 📦 Component & Version Matrix
 - **Docker Image Release:** Bumped from `v1.1.12` ➡️ **`v2.0.0`**
@@ -11,7 +11,7 @@ _Released: (set by the release workflow)_
 - **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
 
 ### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.0`
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.0` (`sha256:8c850286c20710f198b240441d635c08685828d1f38f111a981276204d607be3`)
 - **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
 
 ### 🚀 What's Changed
