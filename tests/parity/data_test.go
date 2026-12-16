@@ -16,11 +16,11 @@ import (
 
 // startData runs a server with auth off, the fake Docker and RESTORE_ROOTS = data.
 func startData(t *testing.T, d *fakeDocker, data string, env ...string) *server {
-	return startDataOn(t, kind(), t.TempDir(), d, data, env...)
+	return startDataOn(t, t.TempDir(), d, data, env...)
 }
 
-func startDataOn(t *testing.T, k, root string, d *fakeDocker, data string, env ...string) *server {
-	s := startOn(t, k, root, append([]string{"AUTH_DISABLED=1", d.host(), "RESTORE_ROOTS=" + data}, env...)...)
+func startDataOn(t *testing.T, root string, d *fakeDocker, data string, env ...string) *server {
+	s := startOn(t, root, append([]string{"AUTH_DISABLED=1", d.host(), "RESTORE_ROOTS=" + data}, env...)...)
 	expect(t, s.do("POST", "/api/settings", map[string]any{"min_free_ssd_gb": 0, "backup_mode": "local"}), 200, "settings")
 	return s
 }
@@ -640,9 +640,6 @@ func TestCloudLocalRemote(t *testing.T) {
 // docker stop during a backup that stopped the app: the server cancels the task and starts the app again
 // before it exits.
 func TestShutdownDuringBackup(t *testing.T) {
-	if kind() != "go" {
-		t.Skip("Go server only")
-	}
 	d := newFakeDocker(t)
 	data := t.TempDir()
 	dir, single := appData(t, data)

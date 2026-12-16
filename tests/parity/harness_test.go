@@ -1,11 +1,9 @@
-// Package parity is a black-box HTTP test suite for docs/API.md. It starts a real server on a fresh
-// BACKUP_ROOT and talks to it over HTTP, so the same tests check the Python and the Go server.
+// Package parity is a black-box HTTP test suite for docs/API.md. It builds the server, starts it on a
+// fresh BACKUP_ROOT and talks to it over HTTP (the name comes from the port: the same tests checked the
+// Python and the Go server until the Python one was removed).
 //
-//	go test ./tests/parity                                   # Go server
-//	PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test ./tests/parity
-//
-// PARITY_PYTHON (a python with requirements.txt installed) also enables the upgrade test
-// (Python writes BACKUP_ROOT, Go reads it).
+//	go test ./tests/parity
+//	PARITY_RACE=1 go test ./tests/parity   # server built with -race; a data race fails the test
 package parity
 
 import (
@@ -31,10 +29,6 @@ var (
 func TestMain(m *testing.M) {
 	wd, _ := os.Getwd()
 	repoRoot = filepath.Clean(filepath.Join(wd, "..", ".."))
-	// A relative PARITY_PYTHON (.venv/bin/python) is relative to the repo root, not to this package.
-	if py := os.Getenv("PARITY_PYTHON"); py != "" && !filepath.IsAbs(py) && strings.ContainsRune(py, '/') {
-		os.Setenv("PARITY_PYTHON", filepath.Join(repoRoot, py))
-	}
 	dir, err := os.MkdirTemp("", "parity-bin")
 	if err != nil {
 		panic(err)
@@ -54,16 +48,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func kind() string {
-	if k := os.Getenv("PARITY_SERVER"); k != "" {
-		return k
-	}
-	return "go"
-}
-
 type server struct {
 	t    *testing.T
-	kind string
 	root string
 	base string
 	cmd  *exec.Cmd
@@ -79,33 +65,20 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// start runs a server of the configured kind on a new BACKUP_ROOT.
-func start(t *testing.T, env ...string) *server { return startOn(t, kind(), t.TempDir(), env...) }
+// start runs the server on a new BACKUP_ROOT.
+func start(t *testing.T, env ...string) *server { return startOn(t, t.TempDir(), env...) }
 
-func startOn(t *testing.T, k, root string, env ...string) *server {
+func startOn(t *testing.T, root string, env ...string) *server {
 	t.Helper()
 	port := freePort(t)
-	s := &server{t: t, kind: k, root: root, base: fmt.Sprintf("http://127.0.0.1:%d", port), log: &bytes.Buffer{}}
+	s := &server{t: t, root: root, base: fmt.Sprintf("http://127.0.0.1:%d", port), log: &bytes.Buffer{}}
 	base := []string{
-		"BACKUP_ROOT=" + root, "WEB_ROOT=" + filepath.Join(repoRoot, "web"), "APP_VERSION=parity",
+		"BACKUP_ROOT=" + root, "APP_VERSION=parity", fmt.Sprintf("LISTEN_ADDR=127.0.0.1:%d", port),
 		"RCLONE_CONFIG=" + filepath.Join(root, "rclone", "rclone.conf"), "UPDATE_CHECK=0",
 		"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"),
 		"DOCKER_HOST=unix:///nonexistent/docker.sock", // tests never touch the real Docker
 	}
-	switch k {
-	case "go":
-		s.cmd = exec.Command(goBinary)
-		base = append(base, fmt.Sprintf("LISTEN_ADDR=127.0.0.1:%d", port))
-	case "python":
-		py := os.Getenv("PARITY_PYTHON")
-		if py == "" {
-			py = "python3"
-		}
-		s.cmd = exec.Command(py, "-m", "uvicorn", "main:app", "--app-dir", filepath.Join(repoRoot, "app"),
-			"--host", "127.0.0.1", "--port", fmt.Sprint(port), "--log-level", "warning")
-	default:
-		t.Fatalf("PARITY_SERVER=%q: use go or python", k)
-	}
+	s.cmd = exec.Command(goBinary)
 	s.cmd.Env = append(base, env...)
 	s.cmd.Stdout, s.cmd.Stderr = s.log, s.log
 	if err := s.cmd.Start(); err != nil {
@@ -122,7 +95,7 @@ func startOn(t *testing.T, k, root string, env ...string) *server {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("%s server did not start:\n%s", k, s.log)
+	t.Fatalf("server did not start:\n%s", s.log)
 	return nil
 }
 
@@ -139,7 +112,7 @@ func (s *server) stop() {
 		}
 		s.cmd = nil
 		if strings.Contains(s.log.String(), "WARNING: DATA RACE") {
-			s.t.Errorf("data race in the %s server:\n%s", s.kind, s.log)
+			s.t.Errorf("data race in the server:\n%s", s.log)
 		}
 	}
 }

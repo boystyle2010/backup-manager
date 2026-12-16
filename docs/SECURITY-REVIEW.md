@@ -31,7 +31,7 @@ First full read of the Python server (`app/`) and the UI (`web/`), done while st
   manifests from the Cloud are signature-checked, restore targets limited to `RESTORE_ROOTS`.
 - **UI:** no server data goes through `innerHTML` (the three uses build fixed markup; the icon id is whitelisted).
 
-All of the above is covered by the parity suite (`tests/parity`), which runs against both servers.
+All of the above is covered by the parity suite (`tests/parity`), which ran against both servers until the Python one was removed.
 
 ## Open points (not changed; need a decision)
 
@@ -45,13 +45,13 @@ All of the above is covered by the parity suite (`tests/parity`), which runs aga
    restore stops if old data could not be removed (a leftover symlink could redirect the copy).
 5. ~~Archive encryption~~ — **done:** new backups use AES-256-GCM (`CBMENC1`, see `docs/API.md`), so a wrong
    password and a changed or cut file are told apart and caught before anything is extracted. Older
-   `openssl enc -aes-256-cbc -pbkdf2` archives are still read. Both servers write and read the same format (tested).
+   `openssl enc -aes-256-cbc -pbkdf2` archives are still read. Both servers wrote and read the same format (tested before the switch).
 6. **The admin account is root on the host** (docker.sock, `pre_cmd` in any container, rclone backends such as sftp
    that run an `ssh` command). That is by design; turning on 2FA is the main protection.
 
 ## For the Go port
 
-Status: the Go server keeps all of the fixes below and the parity suite checks them on both servers.
+Status: the Go server keeps all of the fixes below and the parity suite checks them.
 
 - Archive extraction must keep fix 1 (links allowed, nothing written through a link, `..` and absolute names refused).
 - Run external commands with output to files or a reader goroutine (fix 2), fail closed on encryption (fix 3),

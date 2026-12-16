@@ -8,27 +8,26 @@ see no change except a smaller, faster image.
 
 | Step | State |
 |---|---|
-| 1. Parity tests | **Done:** `tests/parity` (Go, black-box HTTP) with a fake Docker Engine API and a local rclone remote. The same suite passes on both servers: auth, backup/restore round trips, encryption + zstd, refusals, retention, settings, recovery key, Cloud, plus upgrade and cross-server tests (a Python backup restores on Go and the other way round, legacy openssl archives too). |
+| 1. Parity tests | **Done:** `tests/parity` (Go, black-box HTTP) with a fake Docker Engine API and a local rclone remote. The same suite passed on both servers until the switch: auth, backup/restore round trips, encryption + zstd, refusals, retention, settings, recovery key, Cloud, plus upgrade and cross-server tests (a Python backup restores on Go and the other way round, legacy openssl archives too). |
 | 2. Skeleton | **Done:** `cmd/backup-manager`, `internal/{config,store,auth,httpapi}`, `web/embed.go`. |
 | 3. Read-only pages | **Done:** overview, apps, history, settings, report. |
 | 4. Engine | **Done:** backup, restore (owner/mode kept, recreate container), verify, retention, AES-256-GCM `CBMENC1` streamed (no plaintext temp file), byte-compatible manifests. |
 | 5. Cloud | **Done:** rclone wrapper, push/pull, mirror, bwlimit, cloud index cache. |
 | 6. Scheduler etc. | **Done:** scheduler (Sun=0 fix), notifications, update check, recovery key, Home OS tickets. |
-| 7. Image | **Done:** `go.Dockerfile` (UI build → static Go binary → rclone checked against SHA256SUMS → distroless), `healthcheck` subcommand. CI builds both images and runs `tests/docker-e2e.sh` against the real Docker daemon. |
-| 8. Switch | **Next:** run both images side by side on a test server (same `BACKUP_ROOT` copy). Then rename `go.Dockerfile` to `Dockerfile` and adapt `auto-update-base.yml` (it reads `FROM python:` and `requirements.txt`), and remove `app/`. Owner's decision. |
+| 7. Image | **Done:** `Dockerfile` (UI build → static Go binary → rclone checked against SHA256SUMS → distroless), `healthcheck` subcommand. CI builds it and runs `tests/docker-e2e.sh` against the real Docker daemon. |
+| 8. Switch | **Done (2.0.0):** `app/` and `requirements.txt` removed, `go.Dockerfile` is now `Dockerfile`, `auto-update-base.yml` tracks the Go toolchain (`go.mod` + `golang:` tag), rclone zips and Go modules, and runs the tests before it publishes. The Python-only tests went with it; `tests/parity/testdata/python-root.tar.gz` (a `BACKUP_ROOT` written by Python 1.1.11) keeps the upgrade path tested. |
 | Tailwind / UI split | **Done:** `@theme` tokens, page partials (`web/pages/`), per-page settings scripts, `web/i18n/*.json` with a key check (see below). |
 
-Also done: a full code & security review of the Python server, with fixes (`docs/SECURITY-REVIEW.md`).
+Also done: a full code & security review of the Python server, and a pre-release review of the Go server, with fixes (`docs/SECURITY-REVIEW.md`).
 
 Run the tests:
 
 ```sh
-go test ./...                                              # unit tests + parity suite on the Go server
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test -count=1 ./tests/parity   # same suite on Python
+go test ./...                                  # unit tests + parity suite
+PARITY_RACE=1 go test -count=1 ./tests/parity  # server built with -race; a data race fails the test
 ```
 
-`PARITY_PYTHON` also turns on `TestUpgradeFromPython`. The Go server reads `LISTEN_ADDR` (default `0.0.0.0:8095`) and
+The Go server reads `LISTEN_ADDR` (default `0.0.0.0:8095`) and
 serves the embedded UI, or `WEB_ROOT` from disk when set.
 
 ## Ground rules
@@ -43,7 +42,7 @@ serves the embedded UI, or `WEB_ROOT` from disk when set.
   Password hashes are scrypt — use `golang.org/x/crypto/scrypt` with the same parameters.
 - **Split long files as we go.** No Go file over ~400 lines; one package per area. `app/main.py` is
   already ~2500 lines and must not be ported as one file (see the layout below).
-- **Work on a branch, step by step.** Python stays on `main` until the Go server passes the parity tests.
+- **Work on a branch, step by step.** Python stayed on `main` until the Go server passed the parity tests.
 - **Same ecosystem conventions:** vector icons only, mobile first (iPhone Safari), sample values in compose.
 
 ## Go layout (splitting the Python files)

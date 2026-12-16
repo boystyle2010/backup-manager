@@ -13,46 +13,6 @@ import (
 	"github.com/boystyle2010/backup-manager/internal/safety"
 )
 
-// A backup made by one server restores and verifies on the other (same BACKUP_ROOT, signing key and
-// password), both ways.
-func TestCrossServerBackups(t *testing.T) {
-	if os.Getenv("PARITY_PYTHON") == "" {
-		t.Skip("set PARITY_PYTHON")
-	}
-	d := newFakeDocker(t)
-	data := t.TempDir()
-	dir, single := appData(t, data)
-	d.add("app1", "img", [2]string{dir, "/config"}, [2]string{single, "/c"})
-	root := t.TempDir()
-	settings := map[string]any{"encryption_enabled": true, "encryption_password": "chung một mật khẩu"}
-	appCfg := map[string]any{"excludes": []string{"cache"}, "pre_cmd": "echo dump > " + filepath.Join(dir, "dump.sql")}
-
-	for _, pair := range [][2]string{{"python", "go"}, {"go", "python"}} {
-		from, to := pair[0], pair[1]
-		a := startDataOn(t, from, root, d, data)
-		expect(t, a.do("POST", "/api/settings", settings), 200, from+" settings")
-		expect(t, a.do("POST", "/api/apps/app1/settings", appCfg), 200, from+" app settings")
-		if st := a.run("POST", "/api/backup/app1", nil); st["status"] != "completed" {
-			t.Fatalf("%s backup: %v\n%s", from, st, a.log)
-		}
-		ver := a.versions("app1")[0]
-		a.stop()
-
-		b := startDataOn(t, to, root, d, data)
-		if st := b.run("POST", "/api/verify/run", nil); st["status"] != "completed" {
-			t.Fatalf("%s verifying %s backups: %v %v", to, from, st, b.get("/api/verify/report").json(t))
-		}
-		mutate(t, dir, single)
-		if st := b.run("POST", "/api/restore", map[string]any{"app_name": "app1", "version_id": ver}); st["status"] != "completed" {
-			t.Fatalf("%s restoring a %s backup: %v\n%s", to, from, st, b.log)
-		}
-		checkRestored(t, dir, single)
-		b.stop()
-		settings["compression"] = "zstd" // the second round also crosses zstd
-		os.Remove(filepath.Join(dir, "dump.sql"))
-	}
-}
-
 // Encrypted backups of older versions are "openssl enc -aes-256-cbc -pbkdf2" files: still restored.
 func TestLegacyOpenSSLArchive(t *testing.T) {
 	if _, err := exec.LookPath("openssl"); err != nil {

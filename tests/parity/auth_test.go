@@ -450,27 +450,3 @@ func TestStaticAndManifest(t *testing.T) {
 		t.Error("static links in the page are not versioned")
 	}
 }
-
-// TestUpgradeFromPython: an account, a signed-in device, 2FA and an API token made by the Python
-// server keep working on the Go server (same BACKUP_ROOT).
-func TestUpgradeFromPython(t *testing.T) {
-	if os.Getenv("PARITY_PYTHON") == "" {
-		t.Skip("set PARITY_PYTHON to a python with requirements.txt installed")
-	}
-	root := t.TempDir()
-	py := startOn(t, "python", root)
-	py.t = t
-	c := py.setup("admin", "password1")
-	tok := py.do("POST", "/api/auth/tokens", map[string]any{"name": "ha", "scope": "read"}, cookie(c)).json(t)["token"].(string)
-	py.stop()
-
-	g := startOn(t, "go", root)
-	expect(t, g.get("/api/auth/security", cookie(c)), 200, "Python session on Go")
-	expect(t, g.get("/api/health", func(r *httpRequest) { r.Header.Set("Authorization", "Bearer "+tok) }), 200, "Python token on Go")
-	expect(t, g.login("admin", "password1", nil), 200, "Python password on Go")
-	nc := g.login("admin", "password1", nil).sessionCookie().Value
-	g.stop()
-
-	py2 := startOn(t, "python", root)
-	expect(t, py2.get("/api/auth/security", cookie(nc)), 200, "Go session on Python")
-}

@@ -8,9 +8,9 @@
 
 [![Auto Update Base & Publish Docker Image](https://github.com/boystyle2010/backup-manager/actions/workflows/auto-update-base.yml/badge.svg)](https://github.com/boystyle2010/backup-manager/actions/workflows/auto-update-base.yml)
 [![GHCR Image](https://img.shields.io/badge/GHCR-ghcr.io%2Fboystyle2010%2Fbackup--manager-2496ED?logo=docker&logoColor=white)](https://github.com/boystyle2010/backup-manager/pkgs/container/backup-manager)
-[![Python Base](https://img.shields.io/badge/Python-3.12%2B%20Slim-3776AB?logo=python&logoColor=white)](https://hub.docker.com/_/python)
+[![Go](https://img.shields.io/badge/Go-static%20binary%20%C2%B7%20distroless-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Rclone Powered](https://img.shields.io/badge/Cloud%20Sync-Rclone-38bdf8?logo=icloud&logoColor=white)](https://rclone.org/)
-[![Encryption](https://img.shields.io/badge/Security-AES--256--CBC-10b981)](https://www.openssl.org/)
+[![Encryption](https://img.shields.io/badge/Security-AES--256--GCM-10b981)](docs/API.md)
 [![Changelog](https://img.shields.io/badge/Changelog-Auto%20Updated-f59e0b)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
@@ -35,7 +35,7 @@ It automatically discovers running and stopped containers, extracts full contain
 - **End-to-End AES-256 Encryption**: Password-protected, authenticated encryption (`scrypt` + `AES-256-GCM`; older `AES-256-CBC` backups still restore) before uploading snapshots to Google Drive, OneDrive, S3, or WebDAV.
 - **Encrypted Recovery Key (`CBMKEY2`)**: Export your Rclone configuration, settings and backup-signing keys as one string protected by your own passphrase (scrypt + AES-256-GCM) for instant setup on new servers.
 - **Secure by default**: first-run admin account (scrypt), sessions that end on password change, CSRF protection, login rate limiting, signed backup manifests (tampered Cloud backups are refused), restore paths limited to `RESTORE_ROOTS`, strict security headers, no third-party scripts.
-- **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for newer Python base images, Rclone releases, and PyPI dependencies, automatically testing, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.
+- **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for a newer Go toolchain, Rclone releases and Go module updates, runs the full test suite, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.
 - **Smarter retention**: keep N versions, or daily / weekly / monthly (GFS, Time Machine style), with a separate count for the Cloud and per-app overrides.
 - **Per-app settings**: stop the container during backup (consistent databases), exclude patterns (`cache`, `*.log`), pre/post commands run inside the app's container (e.g. `pg_dumpall`).
 - **Backup verification**: scheduled SHA-256 + signature check, test-extract of the newest snapshot, and a Cloud comparison.
@@ -287,7 +287,7 @@ The Docker image builds the UI itself. To work on it locally:
 
 ```bash
 cd web && npm ci && npm run build      # or: npm run watch
-cd ../app && BACKUP_ROOT=/tmp/cbm uvicorn main:app --port 8095
+cd .. && WEB_ROOT=web BACKUP_ROOT=/tmp/cbm go run ./cmd/backup-manager   # WEB_ROOT: serve the UI from disk
 ```
 
 Edit the sources, not the build output:
@@ -304,27 +304,28 @@ Edit the sources, not the build output:
 
 The UI only uses the JSON API described in [`docs/API.md`](docs/API.md) and relative URLs, so it works at `/`, behind the Home OS proxy, and with any backend that follows that contract.
 
-## Go server (preview)
+## Server
 
-The same app is being ported to Go (`docs/PLAN-GO-TAILWIND.md`): same API, same files in `BACKUP_ROOT`, so you can
-switch either way and keep the account, settings and every backup. The image is smaller (static binary + rclone on
-distroless, no Python) and starts at once.
+One static Go binary (`cmd/backup-manager`, packages in `internal/`) with the UI built in, plus rclone, on distroless:
+no shell, no Python, no openssl or zstd binaries. Version 2.0 replaced the Python / FastAPI server with the same API and
+the same files in `BACKUP_ROOT`, so updating keeps the account, 2FA, API tokens, settings and every backup.
 
 ```bash
 cd web && npm ci && npm run build && cd ..
 go run ./cmd/backup-manager                         # LISTEN_ADDR=0.0.0.0:8095, same variables as above
-docker build -f go.Dockerfile -t backup-manager:go .
+docker build -t backup-manager .
 ```
 
-Tests: `go test ./...` runs the unit tests and the black-box parity suite against the Go server;
-`PARITY_SERVER=python PARITY_PYTHON=.venv/bin/python go test ./tests/parity` runs the same suite against the Python server.
-`tests/docker-e2e.sh <image>` backs up and restores a real container (CI runs it for both images).
+Tests: `go test ./...` runs the unit tests and the black-box HTTP suite in `tests/parity` (fake Docker Engine API,
+local rclone remote; `rclone` and `zstd` on the PATH). `PARITY_RACE=1` builds the server with the race detector.
+`tests/parity/testdata/python-root.tar.gz` is a `BACKUP_ROOT` written by the last Python release; the suite checks the
+Go server takes it over. `tests/docker-e2e.sh <image>` backs up and restores a real container (CI runs it).
 
 ---
 
 ## Releases
 
-Pushing to `main` (changes under `app/`, `web/`, `Dockerfile`, …) runs the workflow: it bumps the patch version (or uses `ARG APP_VERSION` from the `Dockerfile` when that line changed), writes `CHANGELOG.md`, builds the amd64 + arm64 image, pushes it to `ghcr.io/boystyle2010/backup-manager` (and `:latest` of the old `casaos-backup-manager` name) and creates the GitHub release.
+Pushing to `main` (changes under `cmd/`, `internal/`, `web/`, `go.mod`, `Dockerfile`, …) runs the workflow: it runs the tests, bumps the patch version (or uses `ARG APP_VERSION` from the `Dockerfile` when that line changed), writes `CHANGELOG.md`, builds the amd64 + arm64 image, pushes it to `ghcr.io/boystyle2010/backup-manager` (and `:latest` of the old `casaos-backup-manager` name) and creates the GitHub release.
 
 ---
 
@@ -333,20 +334,14 @@ Pushing to `main` (changes under `app/`, `web/`, `Dockerfile`, …) runs the wor
 ```text
 backup-manager/
 ├── .github/workflows/
-│   └── auto-update-base.yml  # Daily CI/CD bot: updates bases, CHANGELOG.md & GHCR image
-├── app/                      # Python / FastAPI server (the current image)
-│   ├── main.py               # Docker API, Rclone engine, SHA-256, Cron, API routes
-│   ├── auth.py               # Login, setup, sessions & devices, TOTP 2FA, API tokens
-│   ├── safety.py             # Input validation, restore path checks, manifest signing, recovery key
-│   ├── notify.py             # Telegram / ntfy / Discord / webhook notifications
-│   ├── retention.py          # Count & GFS retention rules
-│   └── history.py            # Activity history
-├── cmd/backup-manager/       # Go server (same API and on-disk format; go.Dockerfile)
+│   ├── auto-update-base.yml  # Daily CI/CD bot: updates Go / rclone / modules, CHANGELOG.md & GHCR image
+│   └── tests.yml             # Tests on every branch push
+├── cmd/backup-manager/       # Server entry point (+ healthcheck subcommand)
 ├── internal/                 # Go packages: auth, engine, docker, rclone, settings, safety, httpapi, …
 ├── tests/
-│   ├── parity/               # Black-box HTTP suite run against both servers
+│   ├── parity/               # Black-box HTTP suite (+ a BACKUP_ROOT from the Python release)
 │   └── docker-e2e.sh         # Backup / restore against a real Docker daemon (CI)
-├── web/                      # Static UI (no server templates), shared by both servers
+├── web/                      # Static UI (no server templates), embedded in the binary
 │   ├── pages/                # Page sources: index / settings / login + one partial per page or sheet
 │   ├── i18n/                 # UI strings: en.json, vi.json (same keys, checked at build)
 │   ├── package.json          # npm run build: vendor libs, i18n, pages, Tailwind v4
@@ -356,14 +351,13 @@ backup-manager/
 │       ├── js/               # api, boot, app, settings (+ settings/<page>.js), login, i18n, icon sprite
 │       └── icons/            # Icon variants (sky, violet, sunset, graphite)
 ├── docs/
-│   ├── API.md                # HTTP API contract shared by the UI and both servers
+│   ├── API.md                # HTTP API contract between the UI and the server
 │   ├── SECURITY-REVIEW.md    # Code & security review notes
 │   └── PLAN-GO-TAILWIND.md   # Plan for the Go backend + Tailwind 4 clean-up
 ├── LICENSE                   # MIT
 ├── icon.svg / icon.png       # App icon (512x512, Home OS style)
-├── Dockerfile                # Image (Python server)
-├── go.Dockerfile             # Image (Go server, distroless)
-├── requirements.txt          # Pinned Python dependencies
+├── Dockerfile                # Image: UI build → static Go binary → rclone (SHA256SUMS) → distroless
+├── go.mod / go.sum           # Go modules
 ├── docker-compose.yml        # Ready-to-use deployment stack
 ├── CHANGELOG.md              # Release & dependency history (written by CI, do not edit)
 └── README.md                 # Project documentation
@@ -375,4 +369,4 @@ backup-manager/
 
 Released under the [MIT License](LICENSE) — free to use, modify and distribute, provided the copyright notice is kept. The software is provided "as is", without warranty.
 
-Copyright (c) 2026 boystyle2010. The app icon is original work by the author. Third-party components (Python packages, Alpine.js, Tailwind CSS, Plus Jakarta Sans, Rclone) keep their own licenses.
+Copyright (c) 2026 boystyle2010. The app icon is original work by the author. Third-party components (Go modules, Alpine.js, Tailwind CSS, Plus Jakarta Sans, Rclone) keep their own licenses.

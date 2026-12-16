@@ -1,9 +1,9 @@
 # Backup Manager — HTTP API contract
 
 The web UI in `web/` is plain static files that talk to the server only through this JSON API.
-Both servers — FastAPI (`app/main.py`, the current image) and Go (`cmd/backup-manager`, `go.Dockerfile`) — serve
-the built `web/` and implement the routes below; `tests/parity` checks that they answer the same. They reach Docker
-through `DOCKER_HOST` (default `unix:///var/run/docker.sock`).
+The Go server (`cmd/backup-manager`) serves the built `web/` and implements the routes below; `tests/parity` checks
+them over HTTP. (Until 2.0 a Python / FastAPI server served the same contract; the files it wrote in `BACKUP_ROOT` are
+read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///var/run/docker.sock`).
 
 ## Conventions
 
