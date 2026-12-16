@@ -31,6 +31,10 @@ var (
 func TestMain(m *testing.M) {
 	wd, _ := os.Getwd()
 	repoRoot = filepath.Clean(filepath.Join(wd, "..", ".."))
+	// A relative PARITY_PYTHON (.venv/bin/python) is relative to the repo root, not to this package.
+	if py := os.Getenv("PARITY_PYTHON"); py != "" && !filepath.IsAbs(py) && strings.ContainsRune(py, '/') {
+		os.Setenv("PARITY_PYTHON", filepath.Join(repoRoot, py))
+	}
 	dir, err := os.MkdirTemp("", "parity-bin")
 	if err != nil {
 		panic(err)
