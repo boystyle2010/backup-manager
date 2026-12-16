@@ -11,6 +11,10 @@
 /* Default = dark. html.light switches to the light theme (same convention as AppManager / Home OS). */
 @custom-variant light (&:where(.light, .light *));
 @custom-variant dark (&:where(html:not(.light), html:not(.light) *));
+/* Settings → Appearance → Corner style (boot.js sets html[data-radius]) */
+@custom-variant radius-round (&:where([data-radius="round"], [data-radius="round"] *));
+@custom-variant radius-soft (&:where([data-radius="soft"], [data-radius="soft"] *));
+@custom-variant radius-crisp (&:where([data-radius="crisp"], [data-radius="crisp"] *));
 
 /*
  * Design tokens as Tailwind utilities (same names as Home OS / AppManager / OmniDrive):
@@ -35,12 +39,22 @@
   --shadow-glass: var(--glass-shadow);
 }
 @theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --radius-card: 22px;
   --radius-sheet: 28px;
   --radius-field: 14px;
 }
 
-@import "./glass.css";
+/* Hide a scroll bar but keep scrolling (chip rows) */
+@utility no-scrollbar {
+  -ms-overflow-style: none; scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@import "./tokens.css";     /* runtime variables: theme, accent, corner style, fonts */
+@import "./base.css";       /* html / body, embed, text size, view transitions */
+@import "./glass.css";      /* glass surfaces, sheets, buttons, iOS lists, savebar, sliders */
 
 @layer base {
   button:not(:disabled),

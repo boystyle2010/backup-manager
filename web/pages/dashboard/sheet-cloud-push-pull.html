@@ -12,7 +12,7 @@
       </div>
     </div>
     <div x-show="cloud.loading" class="py-4 flex items-center justify-center gap-2 text-[13px] text-muted">
-      <svg class="w-4 h-4 spin"><use href="#i-spinner"/></svg><span x-text="t('checkingCloud')"></span>
+      <svg class="w-4 h-4 animate-spin"><use href="#i-spinner"/></svg><span x-text="t('checkingCloud')"></span>
     </div>
     <div x-show="!cloud.loading && !cloud.apps.length" class="rounded-2xl border chip-amber p-3.5 text-[13px] text-center" x-text="cloud.mode === 'push' ? t('nothingToPush') : t('nothingToPull')"></div>
     <label x-show="!cloud.loading && cloud.apps.length" class="block space-y-1.5">

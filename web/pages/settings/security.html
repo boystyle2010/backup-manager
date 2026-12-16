@@ -44,7 +44,7 @@
             <a :href="sec.setup.uri" class="text-[13px] font-bold text-sky-400" x-text="t('tfaOpenApp')"></a>
           </div>
           <div class="glass-inset rounded-xl px-3 py-2 flex items-center gap-2">
-            <span class="flex-1 font-mono-code text-[12.5px] break-all select-all" x-text="secretGroups(sec.setup.secret)"></span>
+            <span class="flex-1 font-mono text-[12.5px] break-all select-all" x-text="secretGroups(sec.setup.secret)"></span>
             <button type="button" @click="copyText(sec.setup.secret).then(() => showToast(t('copied')))" class="text-sky-400 shrink-0"><svg class="w-4 h-4"><use href="#i-copy"/></svg></button>
           </div>
           <div class="flex gap-2">
@@ -58,7 +58,7 @@
       <template x-if="sec.codes">
         <div class="ios-row !block space-y-2">
           <p class="text-[12.5px] font-semibold text-amber-400" x-text="t('recCodesOnce')"></p>
-          <div class="grid grid-cols-2 gap-1.5 font-mono-code text-[13px]">
+          <div class="grid grid-cols-2 gap-1.5 font-mono text-[13px]">
             <template x-for="c in sec.codes" :key="c"><span class="glass-inset rounded-lg py-1.5 text-center" x-text="c"></span></template>
           </div>
           <div class="flex gap-2">
@@ -101,7 +101,7 @@
         <div class="ios-row !block space-y-2">
           <p class="text-[12.5px] font-semibold text-amber-400" x-text="t('hosOnce')"></p>
           <div class="glass-inset rounded-xl px-3 py-2 flex items-center gap-2">
-            <span class="flex-1 font-mono-code text-[12px] break-all select-all" x-text="sec.hosCode"></span>
+            <span class="flex-1 font-mono text-[12px] break-all select-all" x-text="sec.hosCode"></span>
             <button type="button" @click="copyText(sec.hosCode).then(() => showToast(t('copied')), () => showToast(t('copyFailed'), 'error'))" class="text-sky-400 shrink-0"><svg class="w-4 h-4"><use href="#i-copy"/></svg></button>
           </div>
           <p class="text-[12px] text-muted leading-relaxed" x-text="t('hosPaste')"></p>
@@ -121,7 +121,7 @@
           <span class="flex items-center gap-3 min-w-0">
             <span class="ios-ic" :class="b.until ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-rose-400 to-rose-600'"><svg><use href="#i-lock"/></svg></span>
             <span class="min-w-0">
-              <span class="block text-[14px] font-semibold font-mono-code truncate" x-text="b.ip"></span>
+              <span class="block text-[14px] font-semibold font-mono truncate" x-text="b.ip"></span>
               <span class="block text-[12px] text-muted truncate" x-text="(b.until ? t('lockedUntil') + ' ' + epochTime(b.until) : t('blockedForever') + ' · ' + epochRel(b.since)) + (b.reason ? ' · ' + t('why_' + b.reason) : '')"></span>
             </span>
           </span>
@@ -167,7 +167,7 @@
             <span class="ios-ic bg-gradient-to-br from-amber-400 to-orange-500"><svg><use href="#i-key"/></svg></span>
             <span class="min-w-0">
               <span class="flex items-center gap-1.5"><span class="text-[14px] font-semibold truncate" x-text="tk.name"></span><span class="text-[10.5px] font-bold uppercase px-1.5 py-0.5 rounded-md bg-slate-500/15 text-muted shrink-0" x-text="t('scope_' + tk.scope)"></span></span>
-              <span class="block text-[12px] text-muted truncate"><span class="font-mono-code" x-text="tk.prefix + '…'"></span><span x-text="' · ' + (tk.last_used ? t('usedAgo') + ' ' + epochRel(tk.last_used).toLowerCase() : t('neverUsed'))"></span></span>
+              <span class="block text-[12px] text-muted truncate"><span class="font-mono" x-text="tk.prefix + '…'"></span><span x-text="' · ' + (tk.last_used ? t('usedAgo') + ' ' + epochRel(tk.last_used).toLowerCase() : t('neverUsed'))"></span></span>
             </span>
           </span>
           <button type="button" @click="revokeToken(tk)" class="text-[12.5px] font-bold text-rose-400 shrink-0" x-text="t('revoke')"></button>
@@ -185,10 +185,10 @@
         <div class="ios-row !block space-y-2">
           <p class="text-[12.5px] font-semibold text-amber-400" x-text="t('tokOnce')"></p>
           <div class="glass-inset rounded-xl px-3 py-2 flex items-center gap-2">
-            <span class="flex-1 font-mono-code text-[12px] break-all select-all" x-text="sec.newToken"></span>
+            <span class="flex-1 font-mono text-[12px] break-all select-all" x-text="sec.newToken"></span>
             <button type="button" @click="copyToken()" class="text-sky-400 shrink-0"><svg class="w-4 h-4"><use href="#i-copy"/></svg></button>
           </div>
-          <div class="font-mono-code text-[11px] text-muted break-all" x-text="curlExample()"></div>
+          <div class="font-mono text-[11px] text-muted break-all" x-text="curlExample()"></div>
           <button type="button" @click="sec.newToken = ''" class="glass-btn-primary capsule h-9 w-full text-[13px] font-bold" x-text="t('done')"></button>
         </div>
       </template>

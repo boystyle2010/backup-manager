@@ -66,7 +66,7 @@
             </div>
             <input id="tfa-code" type="text" x-model="code" :inputmode="useRecovery ? 'text' : 'numeric'" :autocomplete="useRecovery ? 'off' : 'one-time-code'"
                    :maxlength="useRecovery ? 9 : 7" :placeholder="useRecovery ? t('tfaRecovery') : '123456'" autocapitalize="off" spellcheck="false"
-                   class="glass-input w-full h-14 px-3 text-center font-bold" :class="useRecovery ? 'text-[17px] font-mono-code' : 'text-[24px] tracking-[0.4em]'" />
+                   class="glass-input w-full h-14 px-3 text-center font-bold" :class="useRecovery ? 'text-[17px] font-mono' : 'text-[24px] tracking-[0.4em]'" />
             <div class="flex items-center justify-between text-[12.5px] font-semibold">
               <button type="button" @click="backToPassword()" class="text-muted" x-text="t('back')"></button>
               <button type="button" @click="useRecovery = !useRecovery; code = ''" class="text-sky-400" x-text="useRecovery ? t('tfaUseApp') : t('tfaUseRecovery')"></button>
@@ -103,7 +103,7 @@
         </label>
 
         <button type="submit" :disabled="busy || (tfa && code.replace(/\s/g, '').length < 6)" class="glass-btn-primary w-full h-12 rounded-2xl text-[15px] font-bold inline-flex items-center justify-center gap-2">
-          <svg x-show="busy" class="w-4 h-4 spin"><use href="#i-spinner"/></svg>
+          <svg x-show="busy" class="w-4 h-4 animate-spin"><use href="#i-spinner"/></svg>
           <span x-text="busy ? t('signingIn') : (setup ? t('createAccount') : (tfa ? t('verify') : t('signIn')))"></span>
         </button>
       </form>

@@ -12,7 +12,7 @@
     <div class="ios-group">
       <div class="ios-row !items-start gap-3">
         <span class="ios-ic mt-0.5" :class="upd.data?.has_update ? 'bg-gradient-to-br from-amber-400 to-orange-500' : (upd.error ? 'bg-gradient-to-br from-rose-400 to-rose-600' : 'bg-gradient-to-br from-emerald-400 to-emerald-600')">
-          <svg :class="upd.busy ? 'spin' : ''"><use :href="upd.busy ? '#i-spinner' : (upd.data?.has_update ? '#i-cloud-down' : (upd.error ? '#i-warn' : '#i-check-circle'))"/></svg>
+          <svg :class="upd.busy ? 'animate-spin' : ''"><use :href="upd.busy ? '#i-spinner' : (upd.data?.has_update ? '#i-cloud-down' : (upd.error ? '#i-warn' : '#i-check-circle'))"/></svg>
         </span>
         <span class="min-w-0 flex-1">
           <span class="block text-[14.5px] font-bold"
@@ -25,7 +25,7 @@
         </span>
       </div>
       <button type="button" class="ios-row justify-center text-sky-400 font-bold text-[14.5px] gap-2" :disabled="upd.busy || (upd.data && !upd.data.enabled)" @click="checkUpdate(true)">
-        <svg class="w-4 h-4" :class="upd.busy ? 'spin' : ''"><use href="#i-refresh"/></svg><span x-text="t('updCheck')"></span>
+        <svg class="w-4 h-4" :class="upd.busy ? 'animate-spin' : ''"><use href="#i-refresh"/></svg><span x-text="t('updCheck')"></span>
       </button>
     </div>
     <div x-show="upd.data?.has_update" class="mt-3 space-y-3">
@@ -47,7 +47,7 @@
   </div>
 
   <div class="ios-group">
-    <div class="ios-row text-[14px]"><span x-text="t('version')"></span><span class="text-muted font-mono-code" x-text="data.version"></span></div>
+    <div class="ios-row text-[14px]"><span x-text="t('version')"></span><span class="text-muted font-mono" x-text="data.version"></span></div>
     <a class="ios-row text-[14px]" href="https://github.com/boystyle2010/backup-manager" target="_blank" rel="noopener noreferrer"><span>GitHub</span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></a>
     <a class="ios-row text-[14px]" href="https://github.com/boystyle2010/backup-manager/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><span x-text="t('changelog')"></span><svg class="ios-chevron"><use href="#i-chevron-right"/></svg></a>
   </div>

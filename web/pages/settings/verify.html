@@ -2,7 +2,7 @@
 <div x-show="page === 'verify'" class="space-y-6 pt-3">
   <div class="glass-card rounded-card p-4 flex items-center gap-3">
     <span class="ios-ic !w-11 !h-11 !rounded-xl" :class="!vr.report?.at ? 'bg-gradient-to-br from-slate-400 to-slate-600' : vr.report.problems ? 'bg-gradient-to-br from-rose-400 to-rose-600' : 'bg-gradient-to-br from-emerald-400 to-emerald-600'">
-      <svg :class="vr.busy ? 'spin' : ''"><use :href="vr.busy ? '#i-spinner' : (vr.report?.problems ? '#i-warn' : '#i-check-circle')"/></svg>
+      <svg :class="vr.busy ? 'animate-spin' : ''"><use :href="vr.busy ? '#i-spinner' : (vr.report?.problems ? '#i-warn' : '#i-check-circle')"/></svg>
     </span>
     <div class="min-w-0 flex-1">
       <div class="text-[15px] font-bold" x-text="vr.busy ? t('vRunning') : !vr.report?.at ? t('vNever') : vr.report.problems ? vr.report.problems + ' ' + t('vProblems') : t('vAllOk')"></div>
@@ -16,7 +16,7 @@
       <template x-for="(it, i) in (vr.report?.items || []).filter(i => !i.ok).slice(0, 50)" :key="i">
         <div class="ios-row !items-start">
           <span class="min-w-0">
-            <span class="block text-[14px] font-semibold"><span x-text="it.app === '*' ? t('allApps') : it.app"></span> <span class="text-[11.5px] text-muted font-mono-code" x-text="it.version"></span></span>
+            <span class="block text-[14px] font-semibold"><span x-text="it.app === '*' ? t('allApps') : it.app"></span> <span class="text-[11.5px] text-muted font-mono" x-text="it.version"></span></span>
             <template x-for="(iss, j) in it.issues" :key="j"><span class="block text-[12px] text-rose-400" x-text="vIssue(iss)"></span></template>
           </span>
           <span class="text-[11px] font-bold uppercase text-subtle shrink-0" x-text="it.where === 'ssd' ? 'SSD' : it.where"></span>
@@ -57,10 +57,10 @@
         </select>
       </div>
       <div class="ios-row" x-show="form.verify_enabled && sb.verify_schedule?.kind === 'custom'">
-        <input type="text" x-model.trim="form.verify_schedule" placeholder="0 3 * * *" autocapitalize="off" spellcheck="false" class="glass-input w-full h-9 px-3 font-mono-code text-[13.5px]" />
+        <input type="text" x-model.trim="form.verify_schedule" placeholder="0 3 * * *" autocapitalize="off" spellcheck="false" class="glass-input w-full h-9 px-3 font-mono text-[13.5px]" />
       </div>
       <div class="ios-row" x-show="form.verify_enabled">
-        <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono-code" x-text="form.verify_schedule"></span></span>
+        <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('nextRun')"></span><span class="block text-[12px] text-muted font-mono" x-text="form.verify_schedule"></span></span>
         <span class="text-[13.5px] font-semibold text-sky-400 shrink-0" x-text="nextRun('verify', 'verify_schedule') || '—'"></span>
       </div>
     </div>

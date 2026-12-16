@@ -13,9 +13,9 @@
   <div>
     <div class="ios-label" x-text="t('remotePath')"></div>
     <div class="ios-group">
-      <div class="ios-row"><input type="text" x-model.trim="form.rclone_remote" placeholder="gdrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" /></div>
+      <div class="ios-row"><input type="text" x-model.trim="form.rclone_remote" placeholder="gdrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
       <button type="button" class="ios-row text-sky-400 font-bold text-[14px] justify-center gap-2" :disabled="ct.busy || !form.rclone_remote" @click="testCloud(1)">
-        <svg class="w-4 h-4" :class="ct.busy === 1 ? 'spin' : ''"><use :href="ct.busy === 1 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
+        <svg class="w-4 h-4" :class="ct.busy === 1 ? 'animate-spin' : ''"><use :href="ct.busy === 1 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
       </button>
       <div class="ios-row flex-col !items-stretch" x-show="ct[1]">
         <div class="flex items-center gap-2 text-[13px] font-semibold" :class="ct[1]?.ok ? 'text-emerald-400' : 'text-rose-400'">
@@ -36,9 +36,9 @@
   <div>
     <div class="ios-label" x-text="t('mirrorTitle')"></div>
     <div class="ios-group">
-      <div class="ios-row"><input type="text" x-model.trim="form.rclone_remote_2" placeholder="onedrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" /></div>
+      <div class="ios-row"><input type="text" x-model.trim="form.rclone_remote_2" placeholder="onedrive:CasaOS_Backups" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
       <button type="button" class="ios-row text-sky-400 font-bold text-[14px] justify-center gap-2" :disabled="ct.busy || !form.rclone_remote_2" @click="testCloud(2)">
-        <svg class="w-4 h-4" :class="ct.busy === 2 ? 'spin' : ''"><use :href="ct.busy === 2 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
+        <svg class="w-4 h-4" :class="ct.busy === 2 ? 'animate-spin' : ''"><use :href="ct.busy === 2 ? '#i-spinner' : '#i-pulse'"/></svg><span x-text="t('cloudTest')"></span>
       </button>
       <div class="ios-row flex-col !items-stretch" x-show="ct[2]">
         <div class="flex items-center gap-2 text-[13px] font-semibold" :class="ct[2]?.ok ? 'text-emerald-400' : 'text-rose-400'">
@@ -60,7 +60,7 @@
     <div class="ios-label" x-text="t('bwTitle')"></div>
     <div class="ios-group">
       <div class="ios-row">
-        <input type="text" x-model.trim="form.rclone_bwlimit" :placeholder="t('bwNone')" class="glass-input flex-1 h-10 px-3 font-mono-code text-[13.5px]" />
+        <input type="text" x-model.trim="form.rclone_bwlimit" :placeholder="t('bwNone')" class="glass-input flex-1 h-10 px-3 font-mono text-[13.5px]" />
         <select @change="form.rclone_bwlimit = $event.target.value === '-' ? '' : $event.target.value; $event.target.value = ''" class="glass-input h-10 pl-3 text-[12.5px] font-semibold">
           <option value="" x-text="t('preset')"></option>
           <option value="-" x-text="t('bwNone')"></option>
@@ -82,9 +82,9 @@
       </button>
     </div>
     <div x-show="rclone.open" class="mt-2 space-y-2">
-      <textarea x-model="rclone.text" rows="9" spellcheck="false" autocapitalize="off" class="code-input w-full p-3 font-mono-code"></textarea>
+      <textarea x-model="rclone.text" rows="9" spellcheck="false" autocapitalize="off" class="code-input w-full p-3 font-mono"></textarea>
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[11.5px] text-subtle font-mono-code truncate" x-text="rclone.path"></span>
+        <span class="text-[11.5px] text-subtle font-mono truncate" x-text="rclone.path"></span>
         <button type="button" @click="saveRclone()" class="glass-btn-success h-9 px-4 rounded-xl text-[13px] font-bold" x-text="t('saveRclone')"></button>
       </div>
     </div>

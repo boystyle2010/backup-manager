@@ -111,8 +111,11 @@ package has its own `_test.go`.
 Tailwind v4 (`@tailwindcss/cli`) builds `web/static/css/app.css` from `tailwind.input.css`.
 Done (December 2026): the tokens below are in `@theme` (`text-fg/muted/subtle`, `bg-glass*`, `border-glass-border*`,
 `shadow-glass`, `rounded-card/sheet/field` following the corner style) and `@custom-variant light|dark`; screenshots
-of every page and sheet matched the previous build. Still open, step by step: replacing more hand-written classes with
-utilities where it makes the HTML shorter. Original notes:
+of every page and sheet matched the previous build. Then `glass.css` was split into `tokens.css` / `base.css` /
+`glass.css` (components only), every `html.light …` and `html[data-radius=…] …` selector became `@variant light` /
+`@variant radius-*` next to its component, helpers moved to Tailwind (`animate-spin`, `font-mono`, `@utility no-scrollbar`,
+`--font-sans`) and unused CSS was removed — again checked with screenshots (dark/light × round/soft/crisp, every page
+and sheet). Original notes:
 
 - Move the design tokens in `glass.css` (colours, radius, blur, accent, shadows) into `@theme` so they are
   Tailwind utilities (`bg-glass`, `rounded-card`, …) and the same names as Home OS / AppManager / OmniDrive.

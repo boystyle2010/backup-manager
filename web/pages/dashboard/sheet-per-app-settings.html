@@ -25,21 +25,21 @@
     </div>
     <div>
       <div class="ios-label" x-text="t('apExcludes')"></div>
-      <textarea x-model="ap.f.excludesText" rows="3" spellcheck="false" autocapitalize="off" :placeholder="t('apExcludesPh')" class="code-input w-full p-3 font-mono-code text-[12.5px]"></textarea>
+      <textarea x-model="ap.f.excludesText" rows="3" spellcheck="false" autocapitalize="off" :placeholder="t('apExcludesPh')" class="code-input w-full p-3 font-mono text-[12.5px]"></textarea>
       <div class="ios-foot !pt-1" x-text="t('apExcludesFoot')"></div>
     </div>
     <div>
       <div class="ios-label" x-text="t('apHooks')"></div>
       <div class="space-y-2">
-        <input type="text" x-model="ap.f.pre_cmd" spellcheck="false" autocapitalize="off" :placeholder="t('apPre')" class="glass-input w-full h-10 px-3 font-mono-code text-[12.5px]" />
-        <input type="text" x-model="ap.f.post_cmd" spellcheck="false" autocapitalize="off" :placeholder="t('apPost')" class="glass-input w-full h-10 px-3 font-mono-code text-[12.5px]" />
+        <input type="text" x-model="ap.f.pre_cmd" spellcheck="false" autocapitalize="off" :placeholder="t('apPre')" class="glass-input w-full h-10 px-3 font-mono text-[12.5px]" />
+        <input type="text" x-model="ap.f.post_cmd" spellcheck="false" autocapitalize="off" :placeholder="t('apPost')" class="glass-input w-full h-10 px-3 font-mono text-[12.5px]" />
       </div>
       <div class="ios-foot !pt-1" x-text="t('apHooksFoot')"></div>
     </div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" @click="ap.open = false" :disabled="ap.busy" class="glass-btn h-11 rounded-2xl text-[14px] font-bold" x-text="t('cancel')"></button>
       <button type="button" @click="saveAppSettings()" :disabled="ap.busy" class="glass-btn-primary h-11 rounded-2xl text-[14px] font-bold inline-flex items-center justify-center gap-2">
-        <svg x-show="ap.busy" class="w-4 h-4 spin"><use href="#i-spinner"/></svg><span x-text="t('save')"></span>
+        <svg x-show="ap.busy" class="w-4 h-4 animate-spin"><use href="#i-spinner"/></svg><span x-text="t('save')"></span>
       </button>
     </div>
   </div>

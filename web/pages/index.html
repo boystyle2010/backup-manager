@@ -53,7 +53,7 @@
         <!-- Refresh + Settings share one capsule (same as the Home OS / AppManager top bar) -->
         <div class="pill-group glass-btn">
           <button type="button" @click="refresh()" :disabled="refreshing" :aria-label="t('refresh')">
-            <svg :class="(refreshing || cloudSyncing) ? 'spin' : ''"><use href="#i-refresh"/></svg>
+            <svg :class="(refreshing || cloudSyncing) ? 'animate-spin' : ''"><use href="#i-refresh"/></svg>
           </button>
           <span class="pill-sep"></span>
           <a href="settings" @click.prevent="openSettings()" class="relative" :aria-label="t('settings')">
@@ -218,22 +218,22 @@
                   </span>
                 </template>
               </div>
-              <div x-show="details[app.id] && !selectMode" class="mt-3 pt-3 border-t hairline space-y-2 cursor-auto select-text" @click.stop>
+              <div x-show="details[app.id] && !selectMode" class="mt-3 pt-3 border-t border-glass-border space-y-2 cursor-auto select-text" @click.stop>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
                   <div class="glass-inset rounded-xl px-3 py-2 flex items-center justify-between gap-2 min-w-0">
                     <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle shrink-0">Image</span>
-                    <code class="font-mono-code truncate" x-text="app.image"></code>
+                    <code class="font-mono truncate" x-text="app.image"></code>
                   </div>
                   <div class="glass-inset rounded-xl px-3 py-2 flex items-center justify-between gap-2 min-w-0">
                     <span class="text-[10.5px] font-bold uppercase tracking-wider text-subtle shrink-0" x-text="t('network')"></span>
-                    <code class="font-mono-code text-sky-400 truncate" x-text="app.network_mode"></code>
+                    <code class="font-mono text-sky-400 truncate" x-text="app.network_mode"></code>
                   </div>
                 </div>
                 <div x-show="!app.data_mounts.length" class="rounded-xl px-3 py-2 text-[12px] chip-amber border flex items-center gap-2">
                   <svg class="w-4 h-4 shrink-0"><use href="#i-info"/></svg><span x-text="t('configOnly')"></span>
                 </div>
                 <template x-for="m in app.data_mounts" :key="m.source + m.destination">
-                  <div class="glass-inset rounded-xl px-3 py-2 font-mono-code text-[11.5px] space-y-0.5 min-w-0">
+                  <div class="glass-inset rounded-xl px-3 py-2 font-mono text-[11.5px] space-y-0.5 min-w-0">
                     <div class="flex items-center gap-1.5 truncate"><svg class="w-3.5 h-3.5 shrink-0 text-sky-400"><use href="#i-folder"/></svg><span class="truncate" x-text="m.source"></span></div>
                     <div class="flex items-center gap-1.5 truncate text-subtle pl-5"><svg class="w-3.5 h-3.5 shrink-0"><use href="#i-arrow-turn"/></svg><span class="truncate" x-text="m.destination"></span></div>
                   </div>
@@ -280,7 +280,7 @@
               <span class="app-tile" :style="tileStyle(g.app_name)"><svg><use :href="'#' + appIcon(g.app_name)"/></svg></span>
               <div class="min-w-0 flex-1">
                 <div class="font-extrabold text-[15px] truncate" x-text="g.app_name"></div>
-                <div class="text-[11.5px] font-mono-code text-subtle truncate" x-text="g.image"></div>
+                <div class="text-[11.5px] font-mono text-subtle truncate" x-text="g.image"></div>
               </div>
               <div class="flex flex-wrap justify-end gap-1 shrink-0">
                 <span x-show="g.on_ssd" class="chip chip-sky"><svg><use href="#i-drive"/></svg>SSD</span>
@@ -353,7 +353,7 @@
   <div x-show="task.active" x-transition.opacity class="fixed z-40 inset-x-3 max-w-md mx-auto" style="bottom: calc(14px + var(--sab))" x-cloak>
     <div x-show="!taskMin" class="glass-panel rounded-sheet p-4 space-y-2.5">
       <div class="flex items-center gap-2.5">
-        <svg class="w-5 h-5 text-sky-400 spin shrink-0"><use href="#i-spinner"/></svg>
+        <svg class="w-5 h-5 text-sky-400 animate-spin shrink-0"><use href="#i-spinner"/></svg>
         <span class="flex-1 min-w-0 text-[13.5px] font-bold truncate" x-text="tr(task.title)"></span>
         <span class="text-[12px] font-bold text-sky-400" x-text="(task.progress || 0) + '%'"></span>
       </div>
@@ -366,7 +366,7 @@
     </div>
     <div x-show="taskMin" class="flex justify-end">
       <button type="button" @click="taskMin = false" class="glass-btn-primary capsule h-10 px-4 text-[12.5px] font-bold inline-flex items-center gap-2">
-        <svg class="w-4 h-4 spin"><use href="#i-spinner"/></svg><span x-text="(task.progress || 0) + '%'"></span>
+        <svg class="w-4 h-4 animate-spin"><use href="#i-spinner"/></svg><span x-text="(task.progress || 0) + '%'"></span>
       </button>
     </div>
   </div>

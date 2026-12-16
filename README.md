@@ -296,8 +296,9 @@ Edit the sources, not the build output:
   dashboard sheet, joined by `<!-- @include … -->`). `web/*.html` are built.
 - **Strings:** `web/i18n/en.json` and `vi.json`. The build stops if a key or a `{placeholder}` is missing in one language.
 - **Settings logic:** shared state and saving in `static/js/settings.js`, each page in `static/js/settings/<page>.js`.
-- **Styles:** Tailwind utilities; design tokens are in `@theme` (`text-muted`, `bg-glass`, `rounded-card`, …) in
-  `static/css/tailwind.input.css`, glass components in `glass.css`.
+- **Styles:** Tailwind 4 utilities first. `static/css/tailwind.input.css` holds the `@theme` tokens (`text-muted`,
+  `bg-glass`, `rounded-card`, …) and the variants `light:`, `dark:`, `radius-round|soft|crisp:`; `tokens.css` the runtime
+  variables (theme, accent, corner style), `base.css` page-wide rules, `glass.css` only the glass components.
 
 `web/*.html`, `web/static/js/strings.js`, `web/static/vendor/` and `web/static/css/app.css` are build output and are not committed.
 
@@ -351,7 +352,7 @@ backup-manager/
 │   ├── package.json          # npm run build: vendor libs, i18n, pages, Tailwind v4
 │   ├── scripts/              # vendor.mjs, i18n.mjs (→ static/js/strings.js), pages.mjs (→ *.html)
 │   └── static/
-│       ├── css/              # Tailwind input (@theme tokens) + glass.css components (app.css is built)
+│       ├── css/              # tailwind.input.css (@theme, variants), tokens / base / glass.css (app.css is built)
 │       ├── js/               # api, boot, app, settings (+ settings/<page>.js), login, i18n, icon sprite
 │       └── icons/            # Icon variants (sky, violet, sunset, graphite)
 ├── docs/

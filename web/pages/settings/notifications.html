@@ -19,7 +19,7 @@
                :placeholder="secretState('notify_telegram_token') === 'clear' ? t('willRemove') : (data.settings.notify_telegram_token_set ? t('secretKeep') : '123456:ABC…')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[13.5px]" />
         <button type="button" x-show="data.settings.notify_telegram_token_set" @click="toggleClearSecret('notify_telegram_token')" class="text-[12.5px] font-bold shrink-0" :class="secretState('notify_telegram_token') === 'clear' ? 'text-sky-400' : 'text-rose-400'" x-text="secretState('notify_telegram_token') === 'clear' ? t('undo') : t('remove')"></button>
       </div>
-      <div class="ios-row"><input type="text" x-model.trim="form.notify_telegram_chat" :placeholder="t('tgChat')" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" /></div>
+      <div class="ios-row"><input type="text" x-model.trim="form.notify_telegram_chat" :placeholder="t('tgChat')" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
     </div>
     <div class="ios-foot" x-text="t('tgFoot')"></div>
   </div>
@@ -28,7 +28,7 @@
       <template x-if="nt.results && nt.results.ntfy"><span class="normal-case tracking-normal text-[11.5px] font-semibold" :class="nt.results.ntfy === 'ok' ? 'text-emerald-400' : 'text-rose-400'" x-text="nt.results.ntfy === 'ok' ? t('ntOk') : nt.results.ntfy"></span></template>
     </div>
     <div class="ios-group">
-      <div class="ios-row"><input type="url" x-model.trim="form.notify_ntfy_url" placeholder="https://ntfy.sh/my-backup-alerts" class="glass-input w-full h-10 px-3 font-mono-code text-[13.5px]" /></div>
+      <div class="ios-row"><input type="url" x-model.trim="form.notify_ntfy_url" placeholder="https://ntfy.sh/my-backup-alerts" class="glass-input w-full h-10 px-3 font-mono text-[13.5px]" /></div>
       <div class="ios-row">
         <input type="password" x-model="secrets.notify_ntfy_token" autocomplete="off" :disabled="secretState('notify_ntfy_token') === 'clear'"
                :placeholder="secretState('notify_ntfy_token') === 'clear' ? t('willRemove') : (data.settings.notify_ntfy_token_set ? t('secretKeep') : 'Token (tk_…)')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[13.5px]" />
@@ -72,7 +72,7 @@
     </div>
   </div>
   <button type="button" @click="testNotify()" :disabled="nt.busy || !(data.notify_channels || []).length" class="glass-btn-primary w-full h-12 rounded-2xl text-[14.5px] font-bold inline-flex items-center justify-center gap-2">
-    <svg class="w-4 h-4" :class="nt.busy ? 'spin' : ''"><use :href="nt.busy ? '#i-spinner' : '#i-send'"/></svg><span x-text="t('ntTest')"></span>
+    <svg class="w-4 h-4" :class="nt.busy ? 'animate-spin' : ''"><use :href="nt.busy ? '#i-spinner' : '#i-send'"/></svg><span x-text="t('ntTest')"></span>
   </button>
   <div class="ios-foot !pt-0 text-center" x-show="!(data.notify_channels || []).length" x-text="t('ntNoChannels')"></div>
   <div class="ios-foot !pt-0 text-center" x-show="(data.notify_channels || []).length && changes()" x-text="t('saveFirst')"></div>
