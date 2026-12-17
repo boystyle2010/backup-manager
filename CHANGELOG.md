@@ -15,8 +15,9 @@ _Released: 2026-12-16_
 - **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
 
 ### 🚀 What's Changed
-- **Core Engine & Security:** Refined backup/restore engine, security guards, and API stability.
-- **Web UI:** Updated bilingual glassmorphic interface and dashboard UX.
+- **AppManager Pro backups:** its own `app-backups/` (copies of other apps' data) and `trivy/` (scanner and its database) are no longer archived with it, and a restore leaves them in place. Shown under the app's settings as "Always skipped".
+- **About:** laid out like OmniDrive Pro: update status, version, platform, the timings of the last app start (connection, server, download, this device) and project links.
+- **Settings:** larger Back and Close buttons on every sub-page.
 
 ---
 
