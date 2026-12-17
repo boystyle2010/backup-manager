@@ -236,7 +236,14 @@ jobs:
               NOTES_LINES=$(cat /tmp/changelog_items.txt)
             else
               COMMIT_MSG=$(git log -1 --pretty=%s | tr -d '"`')
-              if [[ ! "$COMMIT_MSG" =~ ^(Add\ files\ via\ upload|Update\ |Create\ |Delete\ |Rename\ |Merge\ ) ]] && [ -n "$COMMIT_MSG" ]; then
+              # A merge (a branch merged into main): list the subjects of the commits it brings in
+              if [[ "$COMMIT_MSG" =~ ^Merge\  ]] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+                MERGED=$(git log --no-merges --format='%s' HEAD^1..HEAD^2 | grep -v '^chore(release)' | tr -d '"`' | head -n 15 || true)
+                [ -n "$MERGED" ] && NOTES_LINES=$(echo "$MERGED" | sed 's/^/- /')
+              fi
+              if [ -n "$NOTES_LINES" ]; then
+                :
+              elif [[ ! "$COMMIT_MSG" =~ ^(Add\ files\ via\ upload|Update\ |Create\ |Delete\ |Rename\ |Merge\ ) ]] && [ -n "$COMMIT_MSG" ]; then
                 NOTES_LINES="- **Update:** ${COMMIT_MSG}"
                 BODY_ITEMS=$(git log -1 --pretty=%b | grep -E '^- ' | tr -d '"`' || true)
                 [ -n "$BODY_ITEMS" ] && NOTES_LINES+=$'\n'"${BODY_ITEMS}"
