@@ -132,7 +132,9 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 
 Cron is standard crontab: day-of-week `0`/`7` = Sunday (converted for APScheduler, which counts from Monday).
 
-Per-app: `GET /api/apps/{app}/settings` → `{stop_during_backup, excludes[], pre_cmd, post_cmd, retention_count, auto}`;
+Per-app: `GET /api/apps/{app}/settings` → `{stop_during_backup, excludes[], pre_cmd, post_cmd, retention_count, auto,
+builtin_excludes[]}` (`builtin_excludes`: folders always skipped for this app, e.g. AppManager Pro's `app-backups` and
+`trivy`; a restore leaves them where they are, while folders in `excludes` are cleared as before);
 `POST` the same keys (excludes ≤ 50 patterns relative to the mount, no `..`; commands ≤ 1000 chars, run with
 `sh -c` inside the app's own container, 15 min max; a failing `pre_cmd` skips the app; `retention_count` 0 = global).
 Stored in `BACKUP_ROOT/apps_config.json`; `auto` edits `excluded_auto_apps`.

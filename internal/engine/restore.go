@@ -269,6 +269,14 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		}
 		return "", err
 	}
+	specCfg, _ := spec["Config"].(map[string]any)
+	image, _ := specCfg["Image"].(string)
+	if existing != nil {
+		image = existing.Image()
+	}
+	// built-in excludes are the app's own data kept outside the backup (AppManager's backups of other
+	// apps): left in place. Folders excluded in the app settings are cleared, as before.
+	keep := BuiltinExcludes(app, image)
 	for _, m := range mounts {
 		if !e.ShouldBackupMount(m.Source, app) || !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
 			continue
@@ -276,7 +284,7 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		if err := run.check(cancelMsg); err != nil {
 			return "", err
 		}
-		if err := placeMount(filepath.Join(tmp, m.Arcname), m.Source); err != nil {
+		if err := placeMount(filepath.Join(tmp, m.Arcname), m.Source, keep); err != nil {
 			return "", err
 		}
 	}
