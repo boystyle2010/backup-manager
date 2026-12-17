@@ -37,12 +37,13 @@
   <div class="page-layer min-h-screen" x-cloak>
     <div class="max-w-2xl mx-auto px-4 pb-40" style="padding-top: calc(12px + var(--sat))">
       <!-- top bar: large title on the home page (like Home OS), small centered title on sub-pages -->
-      <div x-show="page === 'home'" data-settings-nav class="flex items-start justify-between gap-3 pt-5 pb-1">
+      <!-- the Close button sits exactly where it is on the sub-pages (centred in the first 56 px) -->
+      <div x-show="page === 'home'" data-settings-nav class="flex items-start justify-between gap-3 pb-1">
         <div class="min-w-0">
-          <h1 class="text-[40px] leading-[1.05] font-extrabold tracking-tight" x-text="t('settingsTitle')"></h1>
+          <h1 class="text-[40px] leading-[1.05] font-extrabold tracking-tight pt-[6px]" x-text="t('settingsTitle')"></h1>
           <p class="text-[15px] text-muted mt-1.5" x-text="t('settingsSub')"></p>
         </div>
-        <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn !w-11 !h-11 shrink-0 mt-1" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
+        <a href="./" @click.prevent="closeSettings()" class="icon-btn glass-btn !w-11 !h-11 [&>svg]:!w-[21px] [&>svg]:!h-[21px] shrink-0 mt-[6px]" :aria-label="t('close')"><svg><use href="#i-close"/></svg></a>
       </div>
       <div x-show="page !== 'home'" data-settings-nav class="flex items-center gap-2 h-[56px]">
         <button type="button" @click="settingsBack()" class="icon-btn glass-btn !w-11 !h-11 [&>svg]:!w-[21px] [&>svg]:!h-[21px]" :aria-label="t('back')"><svg><use href="#i-chevron-left"/></svg></button>
