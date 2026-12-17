@@ -41,7 +41,7 @@ RUN set -e; ZIP="rclone-${RCLONE_VERSION}-linux-${TARGETARCH}.zip"; \
 # ---- Stage 4: runtime (CA certificates, time zones, root: docker.sock and file owners) ----
 FROM gcr.io/distroless/static-debian12
 
-ARG APP_VERSION=2.0.0
+ARG APP_VERSION=2.0.1
 
 LABEL org.opencontainers.image.title="Backup Manager Pro" \
       org.opencontainers.image.description="Self-contained Backup and Recovery Manager for CasaOS" \
