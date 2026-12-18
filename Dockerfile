@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/backup-manager ./cmd/backup-manager
 
 # ---- Stage 3: rclone (checked against the release's SHA256SUMS) ----
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS rclone
+FROM --platform=$BUILDPLATFORM debian:trixie-slim AS rclone
 ARG TARGETARCH
 ARG RCLONE_VERSION=v1.76.1
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates unzip \
@@ -39,7 +39,7 @@ RUN set -e; ZIP="rclone-${RCLONE_VERSION}-linux-${TARGETARCH}.zip"; \
     unzip -q "${ZIP}"; install -m 0755 "rclone-${RCLONE_VERSION}-linux-${TARGETARCH}/rclone" /out-rclone
 
 # ---- Stage 4: runtime (CA certificates, time zones, root: docker.sock and file owners) ----
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian13
 
 ARG APP_VERSION=2.0.3
 
