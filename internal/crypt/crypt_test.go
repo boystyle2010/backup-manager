@@ -83,9 +83,12 @@ func TestOpenSSLCompat(t *testing.T) {
 		if err != nil || !bytes.Equal(dec.Bytes(), plain) {
 			t.Fatalf("n=%d: %v (got %d bytes)", n, err, dec.Len())
 		}
+		// The OpenSSL enc format has no MAC: a wrong password is only caught by the PKCS#7 padding check, which
+		// a random key still passes about 1 time in 256. What must never happen is getting the plaintext back.
 		f, _ = os.Open(out)
-		if err := DecryptAny(&bytes.Buffer{}, f, "wrong", nil); err == nil {
-			t.Errorf("n=%d: wrong password accepted", n)
+		var bad bytes.Buffer
+		if err := DecryptAny(&bad, f, "wrong", nil); err == nil && bytes.Equal(bad.Bytes(), plain) {
+			t.Errorf("n=%d: wrong password returned the plaintext", n)
 		}
 		f.Close()
 	}
