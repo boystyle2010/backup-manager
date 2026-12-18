@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.4
+_Released: 2026-12-18_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.0.3` ➡️ **`v2.0.4`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.4` (`sha256:b770b895a839d6b1752a1ff3888ef7cf2a4088c4dddf2542c78a8fb21a4043df`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** Test: OpenSSL compat no longer fails 1 run in ~60 on a wrong password
+
+---
+
 ## 2.0.3
 _Released: 2026-12-18_
 
@@ -82,25 +101,3 @@ _Released: 2026-12-16_
 - **Safe stop:** `docker stop` or an update during a backup cancels it, starts the app again and removes partial files (`stop_grace_period: 30s` in `docker-compose.yml`).
 - **Fixes:** settings saves no longer overwrite a change made at the same moment; notification errors never show the webhook URL; tasks that hung are ended; the update check no longer slows pages while GitHub is unreachable.
 - **Web UI:** Tailwind 4 throughout, same look.
-
----
-
-## 1.1.11
-_Released: 2026-12-14_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.10` ➡️ **`v1.1.11`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Python Base Image:** `python:3.15-slim`
-- **Rclone Engine:** `v1.76.1`
-- **Core Python Stack:** `FastAPI 0.168.1` • `Uvicorn 0.57.0` • `Docker SDK 7.2.0` • `Pydantic 2.14.4` • `APScheduler 3.11.3`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v1.1.11` (`sha256:9eb71c5075fb0475bf24813f0c4026f9e60abf1ca4e29ae59584c3b2144de7ce`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** Settings slides in as a sheet; rectangular tab counters; header warning moved
-- Settings opens as a sheet over the main page and slides back out, instead of loading a separate page
-- Apps/Backups tab counters keep their accent colour but are rectangular again
-- The last-run warning icon sits next to the title, so the summary line keeps its full width
