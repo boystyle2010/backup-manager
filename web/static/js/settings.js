@@ -13,7 +13,7 @@ const NUMERIC = ['retention_count', 'max_app_size_gb', 'min_free_ssd_gb', 'gfs_d
 // Write-only secrets: the server only says "<key>_set"; empty input = keep, "clear" = send "" (remove)
 const SECRETS = ['notify_telegram_token', 'notify_ntfy_token', 'notify_discord_webhook', 'notify_webhook_url'];
 // Device-only appearance settings (localStorage cbm_ui). Edited as a draft: previewed at once, stored with Save.
-const UI_DEF = { theme: 'dark', accent: 'sky', text: 'm', radius: 'round', blur: 40, opacity: 10, icon: 'emerald', splash: true };
+const UI_DEF = { theme: 'dark', accent: 'sky', text: 'm', radius: 'round', blur: 40, opacity: 10, icon: 'emerald', splash: true, zoom: false };
 const UI_KEYS = Object.keys(UI_DEF);
 // Server setting -> i18n key of its label (capsule details)
 const KEY_LABEL = { backup_mode: 'backupMode', retention_count: 'retention', max_app_size_gb: 'maxAppSize', min_free_ssd_gb: 'minFree',
@@ -186,7 +186,7 @@ window.settingsPage = function () {
     describeChange(k) {
       if (k.startsWith('ui.')) {
         const u = k.slice(3);
-        const lab = { theme: 'theme', accent: 'accent', text: 'uiTextSize', radius: 'uiCorners', blur: 'uiGlass_blur', opacity: 'uiGlass_opacity', icon: 'appIcon', splash: 'splash' }[u];
+        const lab = { theme: 'theme', accent: 'accent', text: 'uiTextSize', radius: 'uiCorners', blur: 'uiGlass_blur', opacity: 'uiGlass_opacity', icon: 'appIcon', splash: 'splash', zoom: 'zoomAllow' }[u];
         return [this.t(lab), this.valText(k, this.uiBase[u]), this.valText(k, this.ui[u])];
       }
       const lab = KEY_LABEL[k] ? this.t(KEY_LABEL[k]) : (SECRETS.includes(k) ? this.t('pg_notify') : k);

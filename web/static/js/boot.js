@@ -2,7 +2,8 @@
  * Loaded synchronously in <head> of every page (before paint): theme, accent, glass and Home OS embedding.
  *
  * Device preferences: localStorage "cbm_ui" = { theme: 'dark'|'light'|'auto', accent, lang, text: s|m|l|xl,
- *   radius: round|soft|crisp, blur: 0-64, opacity: 4-30, icon: emerald|sky|violet|sunset|graphite, splash: bool }.
+ *   radius: round|soft|crisp, blur: 0-64, opacity: 4-30, icon: emerald|sky|violet|sunset|graphite, splash: bool,
+ *   zoom: bool (home-screen app may pinch-zoom, window.HOS_ZOOM) }.
  * Inside Home OS (iframe through Home OS' same-origin proxy /proxy/<id>/, or ?embed=homeos&theme&accent&lang)
  * the page follows Home OS (theme, accent, glass, language when the device has not chosen one) WITHOUT
  * overwriting the device settings. Main page adds html.in-homeos so Home OS hides its own back button and we
@@ -61,6 +62,9 @@
   if (inSheet && emb) { try { var pE = window.parent.CBM_EMBED; window.CBM_EMBED.theme = pE.theme; window.CBM_EMBED.accent = pE.accent; } catch (e) {} }
   if (emb) h.dataset.embed = 'homeos';
 
+  // ---- zoom (home-screen app) ----
+  /* Home-screen app: no pinch / double-tap / focus zoom unless Settings → Appearance → Allow zoom (cbm_ui.zoom). Same snippet as the rest of the Home OS family */(function(){var d=document.documentElement,vp=document.querySelector('meta[name="viewport"]');if(!vp)return;var orig=vp.content,base=orig.replace(/,\s*(maximum-scale|user-scalable)=[^,]*/g,''),pwa=false,on=null,st=function(e){e.preventDefault()},sp=function(e){if(e.scale!==undefined&&e.scale!==1)e.preventDefault()};try{pwa=!!(navigator.standalone||matchMedia('(display-mode: standalone)').matches)}catch(e){}window.HOS_ZOOM=function(allow){var b=pwa&&!allow;vp.setAttribute('content',b?base+', maximum-scale=1, user-scalable=no':(allow?base:orig));d.style.touchAction=b?'manipulation':'';if(b===on)return;on=b;var f=b?'addEventListener':'removeEventListener';document[f]('gesturestart',st,{passive:false});document[f]('gesturechange',st,{passive:false});document[f]('touchmove',sp,{passive:false})};var a=false;try{a=(JSON.parse(localStorage.getItem('cbm_ui')||'{}')||{}).zoom===true}catch(e){}window.HOS_ZOOM(a)})();
+
   // ---- theme / accent ----
   // `draft` (Settings → Appearance before Save) previews settings without storing them.
   window.CBM_APPLY_UI = function (draft) {
@@ -76,6 +80,8 @@
     h.dataset.radius = u.radius === 'soft' || u.radius === 'crisp' ? u.radius : 'round';
     window.CBM_GLASS(u.blur, u.opacity);
     window.CBM_APPLY_ICON(u.icon);
+    // Allow zoom: this page, and the main page under the Settings sheet (its viewport is the one that zooms)
+    try { window.HOS_ZOOM(u.zoom === true); if (inSheet && window.parent.HOS_ZOOM) window.parent.HOS_ZOOM(u.zoom === true); } catch (e) {}
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'light' ? '#e5eef9' : '#090f1d');
   };

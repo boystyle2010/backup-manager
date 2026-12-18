@@ -99,6 +99,18 @@
     </div>
     <div class="ios-foot" x-text="t('splashFoot')"></div>
   </div>
+  <!-- Home-screen app (PWA): Allow zoom, off by default (same as Home OS) -->
+  <div>
+    <div class="flex items-center gap-2 pr-1"><div class="ios-label" x-text="t('pwaApp')"></div><span x-show="uiChanged('zoom')" class="chg-chip mb-[7px]" x-text="t('changed')"></span></div>
+    <div class="ios-group">
+      <div class="set-row">
+        <span class="set-ic bg-gradient-to-br from-teal-400 to-emerald-500"><svg><use href="#i-zoom-in"/></svg></span>
+        <span class="flex-1 min-w-0"><span class="block text-[16px] font-semibold" x-text="t('zoomAllow')"></span><span class="block text-[13.5px] text-muted mt-0.5" x-text="t('zoomAllowSub')"></span></span>
+        <button type="button" class="ios-switch shrink-0" :class="ui.zoom === true ? 'is-on' : ''" @click="setUi('zoom', ui.zoom !== true)" role="switch" :aria-checked="ui.zoom === true" :aria-label="t('zoomAllow')"></button>
+      </div>
+    </div>
+    <div class="ios-foot" x-text="t('zoomFoot')"></div>
+  </div>
   <!-- Language -->
   <div>
     <div class="ios-label" x-text="t('language')"></div>
