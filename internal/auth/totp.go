@@ -17,8 +17,9 @@ import (
 
 // Two-step verification (RFC 6238, SHA-1, 6 digits, 30 s) with 8 one-time recovery codes.
 // .totp.json: {enabled, secret, last_step, since, recovery:[v2 hashes]} or {pending, pending_at}.
-// recovery entries are "v2:<saltHex>:<hmacHex>" (HMAC-SHA256). This release still accepts the old
-// unsalted SHA-256 hex of a 32-bit code. The next release drops those v1 hashes.
+// recovery entries are "v2:<saltHex>:<hmacHex>" (HMAC-SHA256). The old unsalted SHA-256
+// hex of a 32-bit code (v1) is still accepted; TOTPStatus counts those so the UI can ask for new codes
+// before v1 is dropped.
 type totpFile struct {
 	Enabled   bool     `json:"enabled,omitempty"`
 	Secret    string   `json:"secret,omitempty"`
@@ -114,7 +115,6 @@ func recoveryHashV2(code string) string {
 }
 
 // recoveryMatch checks a v2 salted HMAC, or a v1 unsalted SHA-256 hex.
-// The next release drops v1 (the old 32-bit codes stored as sha256).
 func recoveryMatch(stored, code string) bool {
 	if strings.HasPrefix(stored, "v2:") {
 		saltHex, macHex, ok := strings.Cut(strings.TrimPrefix(stored, "v2:"), ":")
@@ -143,14 +143,20 @@ func (s *Store) writeTOTP(t totpFile) error {
 	return store.WriteJSON(s.path(".totp.json"), t)
 }
 
-// TOTPStatus is {enabled, since, recovery_left}.
+// TOTPStatus is {enabled, since, recovery_left, recovery_old}; recovery_old = how many are v1.
 func (s *Store) TOTPStatus() map[string]any {
 	t := s.totp()
 	var since any
 	if t.Since != nil {
 		since = *t.Since
 	}
-	return map[string]any{"enabled": s.TOTPEnabled(), "since": since, "recovery_left": len(t.Recovery)}
+	old := 0
+	for _, h := range t.Recovery {
+		if !strings.HasPrefix(h, "v2:") {
+			old++
+		}
+	}
+	return map[string]any{"enabled": s.TOTPEnabled(), "since": since, "recovery_left": len(t.Recovery), "recovery_old": old}
 }
 
 func (s *Store) TOTPDisable() {

@@ -178,7 +178,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	good := s.auth.CheckPassword(truncate(user, 128), truncate(pass, 512))
 	relHash()
 	if !good {
-		s.auth.RecordFail(ip, "login")
+		s.recordFail(r, ip, "login")
 		log.Printf("[auth] failed login from %s", ip)
 		g.release()
 		time.Sleep(failDelay)
@@ -194,7 +194,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		// Recovery codes are 33 characters (16 hex, a dash, 16 hex). 20 cut them off.
 		if !s.auth.TOTPVerify(truncate(code, 80)) {
-			s.auth.RecordFail(ip, "totp")
+			s.recordFail(r, ip, "totp")
 			g.release()
 			time.Sleep(failDelay)
 			fail(w, 401, "totp_invalid")
@@ -254,7 +254,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	good := s.auth.CheckPassword(s.auth.Username(), truncate(cur, 512))
 	relHash()
 	if !good {
-		s.auth.RecordFail(ip, "password")
+		s.recordFail(r, ip, "password")
 		g.release()
 		time.Sleep(failDelay)
 		fail(w, 400, "Mật khẩu hiện tại không đúng")
@@ -317,7 +317,7 @@ func (s *Server) requirePassword(w http.ResponseWriter, r *http.Request, passwor
 	good := s.auth.CheckPassword(s.auth.Username(), truncate(password, 512))
 	relHash()
 	if !good {
-		s.auth.RecordFail(ip, "password")
+		s.recordFail(r, ip, "password")
 		g.release()
 		time.Sleep(failDelay)
 		fail(w, 400, "bad_password")

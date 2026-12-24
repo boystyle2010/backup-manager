@@ -51,10 +51,15 @@ func (e *Engine) ApplyRetention(ctx context.Context, app string, st settings.S) 
 		st = loaded
 	}
 	appDir := filepath.Join(e.appsDir(), app)
-	var ssd []string
+	var ssd, unfinished []string
 	if ents, err := os.ReadDir(appDir); err == nil {
 		for _, d := range ents {
-			if d.IsDir() && safety.IsSafeName(d.Name()) {
+			if !d.IsDir() || !safety.IsSafeName(d.Name()) {
+				continue
+			}
+			if _, err := os.Lstat(filepath.Join(appDir, d.Name(), "manifest.json")); os.IsNotExist(err) {
+				unfinished = append(unfinished, d.Name()) // a cut-off backup must not take the place of a good one
+			} else {
 				ssd = append(ssd, d.Name())
 			}
 		}
@@ -103,6 +108,14 @@ func (e *Engine) ApplyRetention(ctx context.Context, app string, st settings.S) 
 	for _, v := range ssd {
 		if !keepAll[v] {
 			os.RemoveAll(filepath.Join(appDir, v))
+		}
+	}
+	// unfinished folders go once they are older than every version that is kept
+	if kept := sortedKeys(keepAll); len(kept) > 0 {
+		for _, v := range unfinished {
+			if v < kept[0] {
+				os.RemoveAll(filepath.Join(appDir, v))
+			}
 		}
 	}
 	crc := st.Int("cloud_retention_count", 0)

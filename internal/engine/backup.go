@@ -135,6 +135,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		}
 	}
 
+	e.cleanIncomplete(app)
 	if freeGB := roundN(float64(e.freeBytes())/gib, 2); freeGB < minFreeGB {
 		return nil, &SkipError{fmt.Sprintf("Ổ SSD chỉ còn trống %s GB (dưới mức bảo vệ tối thiểu %s GB)", pyFloat(freeGB), pyFloat(minFreeGB))}
 	}
@@ -165,6 +166,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	ver := now.Format("20060102_150405")
 	target := e.verDir(app, ver)
 	if err := os.MkdirAll(target, 0o755); err != nil {
+		return nil, err
+	}
+	mark := filepath.Join(target, incompleteMark)
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
+		os.RemoveAll(target)
 		return nil, err
 	}
 	stoppedByUs := false
@@ -313,9 +319,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		return nil, errKeysDamaged()
 	}
 	mfPath := filepath.Join(target, "manifest.json")
+	// last file of the version, written atomically: from here on it is complete
 	if err := writeJSON(mfPath, manifest); err != nil {
 		return nil, err
 	}
+	os.Remove(mark)
 
 	if mode := st.Str("backup_mode"); mode == "cloud" || mode == "local_cloud" {
 		upd("Đang tải "+app+" lên Cloud...", fmt.Sprintf("Đồng bộ gói %s MB lên Cloud", pyFloat(sizeMB)), 80)
@@ -359,13 +367,17 @@ func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile s
 		return nil, err
 	}
 	var seen, files int64
+	var entries int
 	ts := &tarSource{tw: w.tw, excludes: excludes, skipDir: strings.TrimRight(e.Cfg.BackupRoot, "/"),
 		check: func() error { return run.check("Đã hủy tiến trình sao lưu") },
 		onEntry: func(size int64) error {
 			if err := run.check("Đã hủy tiến trình sao lưu"); err != nil {
 				return err
 			}
-			seen += size
+			if err := checkExtractBudget(&entries, &seen, size); err != nil {
+				// restore refuses such an archive: do not make a backup that cannot be restored
+				return &SkipError{fmt.Sprintf("Quá %d mục (file, thư mục) hoặc quá 16 TiB: bản này sẽ không khôi phục được nên không sao lưu", extractMaxEntries)}
+			}
 			files++
 			if seen > limit {
 				return &SkipError{fmt.Sprintf("Phát sinh file vượt ngưỡng %s GB khi đang nén (Đã tự động hủy & xóa file tạm)", pyFloat(maxGB))}

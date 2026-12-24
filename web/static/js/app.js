@@ -20,7 +20,7 @@ window.backupManager = function () {
     pollTimer: null,
     task: { active: false, title: '', detail: '', progress: 0, status: 'idle' },
     cloud: { open: false, mode: 'push', target: 'ALL', apps: [], loading: false },
-    rs: { open: false, snap: null, versions: [], versionId: '', source: 'ssd', recreate: false, allowUnverified: false },
+    rs: { open: false, snap: null, versions: [], versionId: '', source: 'ssd', recreate: false, allowUnverified: false, missing: '', allowMissing: false },
     del: { open: false, group: null, versionId: '', busy: false },
     ap: { open: false, name: '', busy: false, f: {} },
     data: {
@@ -193,6 +193,8 @@ window.backupManager = function () {
             else if (st.status === 'cancelled') this.showToast(st.title, 'error');
             else if (st.status === 'error' || st.status === 'needs_confirm') this.showToast(st.detail || st.title, 'error');
             await this.load(false);
+            // stopped before anything changed: show why and let the user go on
+            if (st.status === 'needs_confirm' && this.rs.snap) Object.assign(this.rs, { open: true, missing: st.detail, allowMissing: false });
           }
         } catch (e) { clearInterval(this.pollTimer); this.pollTimer = null; }
       }, 1000);
@@ -252,23 +254,23 @@ window.backupManager = function () {
       const snap = versions.find(v => v.version_id === versionId) || versions[0];
       Object.assign(this.rs, {
         open: true, versions, snap, versionId: snap.version_id, source: snap.on_ssd ? 'ssd' : 'cloud',
-        recreate: localStorage.getItem('cbm_recreate') === 'true', allowUnverified: false
+        recreate: localStorage.getItem('cbm_recreate') === 'true', allowUnverified: false, missing: '', allowMissing: false
       });
     },
     onRestoreVersion() {
       const s = this.rs.versions.find(v => v.version_id === this.rs.versionId);
       if (!s) return;
-      this.rs.snap = s; this.rs.allowUnverified = false;
+      this.rs.snap = s; this.rs.allowUnverified = false; this.rs.missing = ''; this.rs.allowMissing = false;
       if (this.rs.source === 'ssd' && !s.on_ssd) this.rs.source = 'cloud';
       else if (this.rs.source === 'cloud' && !s.on_cloud) this.rs.source = 'ssd';
     },
     async confirmRestore() {
-      const { snap, source, recreate, allowUnverified } = this.rs;
+      const { snap, source, recreate, allowUnverified, allowMissing } = this.rs;
       if (!snap) return;
       this.rs.open = false;
       localStorage.setItem('cbm_recreate', String(recreate));
       try {
-        await CBM_API('api/restore', { method: 'POST', body: { app_name: snap.app_name, version_id: snap.version_id, source, recreate_container: recreate, allow_unverified: allowUnverified } });
+        await CBM_API('api/restore', { method: 'POST', body: { app_name: snap.app_name, version_id: snap.version_id, source, recreate_container: recreate, allow_unverified: allowUnverified, allow_missing: allowMissing } });
         this.startTask(this.t('restore') + ' ' + snap.app_name + '…', snap.timestamp_str + ' (' + source.toUpperCase() + ')');
       } catch (e) { this.showToast(e.message, 'error'); }
     },

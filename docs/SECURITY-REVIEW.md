@@ -24,7 +24,7 @@ First full read of the Python server (`app/`) and the UI (`web/`), done while st
 - **Sign-in:** scrypt (n=2^14), cookie HMAC keyed by a server secret *and* the credentials (password change ends every session),
   server-side session list, constant-time compares, 0.5 s delay and rate limit on failures.
 - **CSRF:** custom header `X-CBM-CSRF: 1` on every unsafe `/api/` call + `Sec-Fetch-Site: cross-site` refused; no CORS.
-- **2FA:** RFC 6238, each step usable once, recovery codes stored as sha256 and used up.
+- **2FA:** RFC 6238, each step usable once, recovery codes stored as salted HMAC-SHA256 (old codes: plain sha256, still accepted) and used up.
 - **Home OS tickets:** HMAC, ≤ 120 s, nonce replay cache, `next` limited to paths inside the app (no open redirect).
 - **API tokens:** sha256 at rest, scope checked per route, cannot reach account or settings routes.
 - **Input:** names `^[A-Za-z0-9_.-]{1,128}$`, rclone remotes cannot start with `-`, `--bwlimit` passed as one argument,

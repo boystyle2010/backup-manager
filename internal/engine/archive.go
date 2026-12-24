@@ -228,10 +228,7 @@ func (t *tarSource) addTree(src, arc string) error {
 	if err != nil {
 		return nil
 	}
-	if !fi.IsDir() {
-		if isIgnoredFile(filepath.Base(src)) {
-			return nil
-		}
+	if !fi.IsDir() { // a file mounted on its own was chosen by the user: its name is not filtered
 		return t.add(src, arc)
 	}
 	return t.walk(src, ".", arc)

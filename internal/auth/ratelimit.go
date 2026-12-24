@@ -55,17 +55,31 @@ func ipIn(ip string, nets []netMatcher) bool {
 	return false
 }
 
-// ClientIP trusts CF-Connecting-IP and X-Real-IP only when the TCP peer is in TRUSTED_PROXIES
-// and the header value is one IP (net.ParseIP). X-Forwarded-For is ignored. A reverse proxy that
-// does not send those two headers shares one lock: every client is the proxy's own address.
+// proxyHeader is the one header TRUSTED_PROXY_HEADER names, or "" (none is trusted).
+// X-Forwarded-For and Forwarded are refused: proxies append to them, so they carry client input.
+func proxyHeader(raw string, proxies []netMatcher) string {
+	name := http.CanonicalHeaderKey(strings.TrimSpace(raw))
+	switch {
+	case name == "":
+		if len(proxies) > 0 {
+			log.Print("[auth] TRUSTED_PROXIES is set but TRUSTED_PROXY_HEADER is not: no client IP header is trusted, every client behind the proxy shares its login lock")
+		}
+	case name == "X-Forwarded-For" || name == "Forwarded":
+		log.Printf("[auth] TRUSTED_PROXY_HEADER=%s is not supported (use a single-IP header such as X-Real-IP): no header is trusted", name)
+		return ""
+	case len(proxies) == 0:
+		log.Print("[auth] TRUSTED_PROXY_HEADER is ignored: TRUSTED_PROXIES is empty")
+	}
+	return name
+}
+
+// ClientIP is the TCP peer, or the IP in the TRUSTED_PROXY_HEADER header when the peer is in
+// TRUSTED_PROXIES. Only that one header is read: a second one would be a header the proxy passes on
+// from the client. It must be there once and hold one IP, otherwise the peer counts.
 func (s *Store) ClientIP(peer string, h http.Header) string {
-	if peer != "" && ipIn(peer, s.trusted) {
-		for _, key := range []string{"Cf-Connecting-Ip", "X-Real-Ip"} {
-			fwd := strings.TrimSpace(h.Get(key))
-			if fwd == "" {
-				continue
-			}
-			if ip := net.ParseIP(fwd); ip != nil {
+	if s.proxyHeader != "" && ipIn(peer, s.trusted) {
+		if v := h.Values(s.proxyHeader); len(v) == 1 {
+			if ip := net.ParseIP(strings.TrimSpace(v[0])); ip != nil {
 				return ip.String()
 			}
 		}
@@ -74,6 +88,29 @@ func (s *Store) ClientIP(peer string, h http.Header) string {
 		return "unknown"
 	}
 	return peer
+}
+
+// SharedIP: ip is the address of a reverse proxy, so it stands for everybody behind it and must never be
+// blocked for good. Either the peer is in TRUSTED_PROXIES, or nothing is configured and a private
+// address sends forwarding headers. (A LAN client can add such a header itself; it is then still
+// locked after every 3 failures.)
+func (s *Store) SharedIP(ip, peer string, h http.Header) bool {
+	if ip != peer {
+		return false
+	}
+	if ipIn(peer, s.trusted) {
+		return true
+	}
+	a := net.ParseIP(peer)
+	if a == nil || !(a.IsPrivate() || a.IsLoopback()) {
+		return false
+	}
+	for _, k := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip", "Via"} {
+		if h.Get(k) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ipGate is one IP's mutex. n is how many Hold calls are using it; the map entry goes away at 0.
@@ -192,7 +229,7 @@ func (s *Store) LockState(ip string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := s.g()
-	if _, ok := g.Blocked[ip]; ok {
+	if _, ok := g.Blocked[ip]; ok && !ipIn(ip, s.trusted) { // a proxy blocked by an older version is let go
 		return "blocked"
 	}
 	if st, ok := g.Strikes[ip]; ok && st.Until > now.Unix() {
@@ -218,7 +255,12 @@ func recent(ts []time.Time, now time.Time, window time.Duration) []time.Time {
 }
 
 // RecordFail counts a failure; what is "login", "totp", "password" or "homeos".
-func (s *Store) RecordFail(ip, what string) {
+func (s *Store) RecordFail(ip, what string) { s.recordFail(ip, what, false) }
+
+// RecordSharedFail is RecordFail for an address that stands for many clients (SharedIP): locked, never blocked.
+func (s *Store) RecordSharedFail(ip, what string) { s.recordFail(ip, what, true) }
+
+func (s *Store) recordFail(ip, what string, shared bool) {
 	now := time.Now()
 	var kind string
 	var info map[string]any
@@ -241,7 +283,7 @@ func (s *Store) RecordFail(ip, what string) {
 		count = st.Count + 1
 	}
 	_, known := g.Known[ip]
-	if count >= 2 && !known && ip != "unknown" {
+	if count >= 2 && !known && !shared && ip != "unknown" {
 		g.Blocked[ip] = blockInfo{Since: now.Unix(), Reason: what}
 		delete(g.Strikes, ip)
 		kind, info = "ip_blocked", map[string]any{"reason": what}

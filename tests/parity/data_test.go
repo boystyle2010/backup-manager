@@ -236,7 +236,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 	checkRestored(t, dir, single)
 	ev = strings.Join(d.events(), ",")
-	if !strings.Contains(ev, "remove app1,network appnet,create app1,start app1") {
+	if !strings.Contains(ev, "network appnet,create app1,start app1,remove app1-cbm-old-") {
 		t.Fatalf("recreate events: %s", ev)
 	}
 	created := d.byName("app1").Created

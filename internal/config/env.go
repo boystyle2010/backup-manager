@@ -21,6 +21,7 @@ type Config struct {
 	AdminPass     string // ADMIN_PASS
 	AuthDisabled  bool   // AUTH_DISABLED
 	TrustedProxy  string // TRUSTED_PROXIES (raw, parsed by auth)
+	ProxyHeader   string // TRUSTED_PROXY_HEADER: the one client IP header those proxies set ("" = none)
 	EmbedOrigins  string // EMBED_ORIGINS, cleaned: space separated http(s) origins
 	UpdateCheck   bool   // UPDATE_CHECK
 	RestoreRoots  []string
@@ -52,6 +53,7 @@ func FromEnv() Config {
 		AdminPass:     os.Getenv("ADMIN_PASS"),
 		AuthDisabled:  truthy[strings.ToLower(strings.TrimSpace(os.Getenv("AUTH_DISABLED")))],
 		TrustedProxy:  os.Getenv("TRUSTED_PROXIES"),
+		ProxyHeader:   os.Getenv("TRUSTED_PROXY_HEADER"),
 	}
 	c.LockSeconds, _ = strconv.Atoi(os.Getenv("LOGIN_LOCK_SECONDS"))
 	if c.AdminUser == "" {

@@ -38,7 +38,7 @@ func main() {
 	_ = os.MkdirAll(filepath.Dir(cfg.RcloneConfig), 0o755)
 
 	a, err := auth.New(auth.Options{DataDir: cfg.BackupRoot, AdminUser: cfg.AdminUser, AdminPass: cfg.AdminPass,
-		Disabled: cfg.AuthDisabled, TrustedProxies: cfg.TrustedProxy, LockSeconds: cfg.LockSeconds})
+		Disabled: cfg.AuthDisabled, TrustedProxies: cfg.TrustedProxy, ProxyHeader: cfg.ProxyHeader, LockSeconds: cfg.LockSeconds})
 	if err != nil {
 		log.Fatalf("auth: %v", err)
 	}

@@ -285,7 +285,7 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	b := readBody(r)
 	req := engine.RestoreRequest{App: b.str("app_name", true, ""), Version: b.str("version_id", true, ""),
 		Source: b.str("source", false, "ssd"), Recreate: b.boolean("recreate_container", false),
-		AllowUnverified: b.boolean("allow_unverified", false)}
+		AllowUnverified: b.boolean("allow_unverified", false), AllowMissing: b.boolean("allow_missing", false)}
 	if b.invalid(w) || !safeSeg(w, req.App, req.Version) || s.refuseSelf(w, req.App) || s.refuseKeys(w) {
 		return
 	}

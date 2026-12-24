@@ -9,6 +9,7 @@
   // Verification issues come from the server in English
   var VERIFY_VI = [
     [/^sha256 mismatch$/, 'Sai mã băm SHA-256 (gói hỏng)'], [/^signature mismatch$/, 'Sai chữ ký (gói bị sửa?)'],
+    [/^container_spec missing$/, 'Thiếu container_spec (đẩy lại lên Cloud để bổ sung)'], [/^plaintext container_spec on cloud$/, 'Còn container_spec chưa mã hoá trên Cloud: nên xoá bản này và đổi mật khẩu, token trong đó'],
     [/^archive missing$/, 'Thiếu gói dữ liệu'], [/^manifest missing$/, 'Thiếu manifest'],
     [/^size differs from SSD \((.+)\)$/, 'Dung lượng khác bản trên SSD ($1)'], [/^cannot list (.+)$/, 'Không đọc được $1'],
     [/^encrypted, no password set$/, 'Gói đã mã hoá nhưng chưa đặt mật khẩu'], [/^decrypt failed \(wrong password\?\)$/, 'Giải mã thất bại (sai mật khẩu?)'], [/^decrypt failed \(damaged or modified\)$/, 'Giải mã thất bại (gói bị hỏng hoặc bị sửa)'],
@@ -51,6 +52,11 @@
   });
 
   var RULES = [
+    [/^đã dừng, chưa thay đổi dữ liệu nào: bản sao lưu này không chứa (.+) \(file bị bỏ qua.*$/i, 'Stopped, nothing was changed: this snapshot does not contain $1 (left out by file name when it was made). Confirm to restore the rest and keep the current file.'],
+    [/^đã phục hồi\s*\[(.+)\]\s*từ\s+(.+)\s*\(bản\s+(.+?)\)\s*thành công! Cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy: (.+)\.$/i, 'Restored [$1] from $2 ($3). Warning: not in the snapshot, left as it is: $4'],
+    [/^đã tái tạo & phục hồi\s*\[(.+)\]\s*từ\s+(.+)\s*\(bản\s+(.+?)\)\s*thành công! Cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy: (.+)\.$/i, 'Recreated & restored [$1] from $2 ($3). Warning: not in the snapshot, left as it is: $4'],
+    [/^không tạo lại được container, đã giữ container cũ:\s*(.+)$/i, 'Could not recreate the container, the old one was kept: $1'],
+    [/^đã đồng bộ\s*\[(.+)\]\s*lên\s+(.+?)\. Không đẩy bản chưa hoàn tất: (.+?)\.$/i, 'Synced [$1] to $2. Unfinished versions not uploaded: $3'],
     [/^chưa đồng bộ$/i, 'Never synced'], [/^chưa có$/i, 'None'],
     [/sao lưu tự động theo lịch( trình)?\s*\(auto cron\)/i, 'Scheduled backup (cron)'],
     [/^sao lưu thủ công \(nhóm mục đã chọn\)$/i, 'Manual backup (selected apps)'],

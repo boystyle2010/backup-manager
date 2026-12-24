@@ -28,6 +28,7 @@
           <span class="min-w-0"><span class="block text-[14.5px] font-semibold" x-text="t('tfaApp')"></span>
             <span class="block text-[12px] text-muted" x-text="sec.data?.totp.enabled ? t('on') + ' · ' + sec.data.totp.recovery_left + ' ' + t('recLeft') : t('off')"></span></span></span>
       </div>
+      <div x-show="sec.data?.totp.enabled && sec.data.totp.recovery_old > 0" class="ios-row !block text-[12.5px] font-semibold text-amber-400" x-text="t('recOld').replace('{n}', sec.data?.totp.recovery_old)"></div>
       <!-- enable: step 1 password -->
       <template x-if="!sec.data?.totp.enabled && !sec.setup">
         <div class="ios-row gap-2">

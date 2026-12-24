@@ -1,0 +1,444 @@
+package engine
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/boystyle2010/backup-manager/internal/config"
+	"github.com/boystyle2010/backup-manager/internal/docker"
+	"github.com/boystyle2010/backup-manager/internal/history"
+	"github.com/boystyle2010/backup-manager/internal/settings"
+)
+
+// flowDocker is one container "app" plus whatever a restore creates.
+type flowDocker struct {
+	sync.Mutex
+	names                 map[string]string // id -> name
+	running               map[string]bool
+	inspect, created      map[string]any
+	failCreate, failStart bool
+}
+
+func (f *flowDocker) byName(n string) string {
+	for id, name := range f.names {
+		if n == id || n == name {
+			return id
+		}
+	}
+	return ""
+}
+
+func (f *flowDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.Lock()
+	defer f.Unlock()
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	refuse := func(code int) { w.WriteHeader(code); io.WriteString(w, `{"message":"refused"}`) }
+	if parts[0] != "containers" {
+		io.WriteString(w, `[]`)
+		return
+	}
+	if parts[1] == "create" {
+		if f.failCreate || f.byName(r.URL.Query().Get("name")) != "" {
+			refuse(409)
+			return
+		}
+		f.created = map[string]any{}
+		json.NewDecoder(r.Body).Decode(&f.created)
+		f.names["new"] = r.URL.Query().Get("name")
+		io.WriteString(w, `{"Id":"new"}`)
+		return
+	}
+	id := f.byName(parts[1])
+	if id == "" {
+		refuse(404)
+		return
+	}
+	switch {
+	case r.Method == "DELETE":
+		delete(f.names, id)
+	case parts[2] == "stop":
+		f.running[id] = false
+	case parts[2] == "start":
+		if id == "new" && f.failStart {
+			refuse(500)
+			return
+		}
+		f.running[id] = true
+	case parts[2] == "rename":
+		if f.byName(r.URL.Query().Get("name")) != "" {
+			refuse(409)
+			return
+		}
+		f.names[id] = r.URL.Query().Get("name")
+	default:
+		out := map[string]any{}
+		for k, v := range f.inspect {
+			out[k] = v
+		}
+		out["Id"] = id
+		out["State"] = map[string]any{"Status": map[bool]string{true: "running", false: "exited"}[f.running[id]]}
+		json.NewEncoder(w).Encode(out)
+	}
+}
+
+type flow struct {
+	*testing.T
+	*Engine
+	d          *flowDocker
+	root, data string
+}
+
+func newFlow(t *testing.T, mounts ...string) *flow {
+	root := t.TempDir()
+	x := &flow{T: t, root: root, data: filepath.Join(root, "data")}
+	var ms []any
+	for _, m := range mounts {
+		ms = append(ms, map[string]any{"Type": "bind", "Source": filepath.Join(x.data, m), "Destination": "/" + m})
+	}
+	x.d = &flowDocker{names: map[string]string{"old": "app"}, running: map[string]bool{"old": true}, inspect: map[string]any{
+		"Name": "/app", "Config": map[string]any{"Image": "img", "Env": []any{"TOKEN=SECRET123"}}, "Mounts": ms,
+		"HostConfig": map[string]any{"NetworkMode": "bridge"}}}
+	srv := httptest.NewServer(x.d)
+	t.Cleanup(srv.Close)
+	br := filepath.Join(root, "bk")
+	st := settings.NewStore(br)
+	os.MkdirAll(filepath.Join(br, "apps"), 0o755)
+	if err := st.Update(func(s settings.S) {
+		s["min_free_ssd_gb"], s["backup_mode"], s["encryption_password"] = 0.0, "local", "pw-of-the-backup"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(config.Config{BackupRoot: br, SelfContainer: "backup-manager", RestoreRoots: []string{x.data},
+		RcloneConfig: filepath.Join(root, "rclone.conf")}, st, history.New(filepath.Join(br, "history.json")),
+		docker.New("tcp://"+strings.TrimPrefix(srv.URL, "http://")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.Engine = e
+	return x
+}
+
+func (x *flow) put(name, s string) {
+	x.Helper()
+	p := filepath.Join(x.data, name)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		x.Fatal(err)
+	}
+}
+
+func (x *flow) want(name, s string) {
+	x.Helper()
+	if b, err := os.ReadFile(filepath.Join(x.data, name)); err != nil || string(b) != s {
+		x.Fatalf("%s = %q (%v), want %q", name, b, err, s)
+	}
+}
+
+func (x *flow) set(k string, v any) {
+	if err := x.Settings.Update(func(s settings.S) { s[k] = v }); err != nil {
+		x.Fatal(err)
+	}
+}
+
+func (x *flow) backup() string {
+	x.Helper()
+	r := x.Tasks.Claim("backup", "t", "", 1)
+	defer r.Finish()
+	m, err := x.BackupApp(r, "app", true)
+	if err != nil {
+		x.Fatal(err)
+	}
+	return str(m, "version_id")
+}
+
+func (x *flow) restore(q RestoreRequest) (string, error) {
+	q.App = "app"
+	r := x.Tasks.Claim("restore", "t", "", 1)
+	defer r.Finish()
+	return x.Restore(r, q)
+}
+
+func (x *flow) resign(ver string, change func(m map[string]any)) {
+	p := filepath.Join(x.verDir("app", ver), "manifest.json")
+	m, err := readManifest(p)
+	if err != nil {
+		x.Fatal(err)
+	}
+	change(m)
+	delete(m, "sig")
+	m["sig"] = x.Signer.Sign(m)
+	writeJSON(p, m)
+}
+
+// legacy turns an encrypted version into what 2.0.4 wrote: plaintext spec, its hash signed.
+func (x *flow) legacy() string {
+	x.Helper()
+	x.set("encryption_enabled", true)
+	ver := x.backup()
+	d := x.verDir("app", ver)
+	b, err := decryptSpec(filepath.Join(d, specEncName), "pw-of-the-backup")
+	if err != nil {
+		x.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(d, specName), b, 0o600)
+	os.Remove(filepath.Join(d, specEncName))
+	x.resign(ver, func(m map[string]any) { m["spec_sha256"] = sha256Hex(b) })
+	return ver
+}
+
+func names(dir string) string {
+	var out []string
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		out = append(out, e.Name())
+	}
+	return strings.Join(out, " ")
+}
+
+// ---- mounts missing from the archive ----
+
+func TestRestoreStopsBeforeSwapWhenMountedFileIsMissing(t *testing.T) {
+	x := newFlow(t, "a", "conf.old")
+	x.put("a/x", "saved")
+	x.put("conf.old", "saved")
+	ver := x.backup()
+	x.put("a/x", "live")
+	x.put("conf.old", "live")
+	if _, err := x.restore(RestoreRequest{Version: ver}); err != nil {
+		t.Fatal(err)
+	}
+	x.want("conf.old", "saved") // a mounted file is backed up whatever its name
+
+	// a version up to 2.0.8 lists the mount but left the file out
+	x.resign(ver, func(m map[string]any) { m["mounts_map"].([]any)[1].(map[string]any)["arcname"] = "mount_9" })
+	x.put("a/x", "live")
+	_, err := x.restore(RestoreRequest{Version: ver})
+	if ue, ok := err.(*UserError); !ok || ue.Status != 409 || !strings.Contains(ue.Msg, "conf.old") {
+		t.Fatalf("must stop: %v", err)
+	}
+	x.want("a/x", "live") // nothing swapped
+	if !x.d.running["old"] {
+		t.Fatal("container not started again")
+	}
+	msg, err := x.restore(RestoreRequest{Version: ver, AllowMissing: true})
+	if err != nil || !strings.Contains(msg, "Cảnh báo") || !strings.Contains(msg, "conf.old") {
+		t.Fatalf("%q %v", msg, err)
+	}
+	x.want("a/x", "saved")
+}
+
+func TestRestoreWarnsAboutSocket(t *testing.T) {
+	x := newFlow(t, "a", "s.sock")
+	x.put("a/x", "saved")
+	l, err := net.Listen("unix", filepath.Join(x.data, "s.sock"))
+	if err != nil {
+		t.Skip(err)
+	}
+	defer l.Close()
+	msg, err := x.restore(RestoreRequest{Version: x.backup()})
+	if err != nil || !strings.Contains(msg, "Cảnh báo") || !strings.Contains(msg, "s.sock") {
+		t.Fatalf("%q %v", msg, err)
+	}
+}
+
+func TestRestoreNamesMountsAlreadyReplaced(t *testing.T) {
+	x := newFlow(t, "a", "p/b")
+	x.put("a/x", "saved")
+	x.put("p/b/x", "saved")
+	ver := x.backup()
+	os.RemoveAll(filepath.Join(x.data, "p"))
+	x.put("p", "a file where the folder should be")
+	if _, err := x.restore(RestoreRequest{Version: ver}); err == nil || !strings.Contains(err.Error(), filepath.Join(x.data, "a")) {
+		t.Fatalf("%v", err)
+	}
+}
+
+// ---- recreate ----
+
+func TestRecreateKeepsOldContainerUntilNewOneRuns(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	host := x.d.inspect["HostConfig"].(map[string]any)
+	extra := map[string]any{"Mounts": []any{map[string]any{"Type": "volume", "Source": "v", "Target": "/v"}},
+		"Tmpfs": map[string]any{"/t": ""}, "DeviceRequests": []any{map[string]any{"Driver": "nvidia"}}, "ShmSize": 1 << 27,
+		"SecurityOpt": []any{"no-new-privileges"}, "Runtime": "nvidia", "Sysctls": map[string]any{"net.core.somaxconn": "1"},
+		"Memory": 1 << 28, "MemorySwap": 1 << 29, "MemoryReservation": 1 << 27}
+	for k, v := range extra {
+		host[k] = v
+	}
+	ver := x.backup()
+	for _, c := range []struct{ create, start bool }{{true, false}, {false, true}} {
+		x.d.failCreate, x.d.failStart = c.create, c.start
+		if _, err := x.restore(RestoreRequest{Version: ver, Recreate: true}); err == nil {
+			t.Fatal("must fail")
+		}
+		if len(x.d.names) != 1 || x.d.names["old"] != "app" || !x.d.running["old"] {
+			t.Fatalf("%+v: old container not put back: %v %v", c, x.d.names, x.d.running)
+		}
+	}
+	x.d.failCreate, x.d.failStart = false, false
+	if _, err := x.restore(RestoreRequest{Version: ver, Recreate: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.d.names) != 1 || x.d.names["new"] != "app" || !x.d.running["new"] {
+		t.Fatalf("%v %v", x.d.names, x.d.running)
+	}
+	got := x.d.created["HostConfig"].(map[string]any)
+	for k, v := range extra {
+		a, _ := json.Marshal(got[k])
+		b, _ := json.Marshal(v)
+		if string(a) != string(b) {
+			t.Errorf("%s = %s, want %s", k, a, b)
+		}
+	}
+}
+
+// ---- specs of older encrypted backups ----
+
+func TestLegacySpecIsSealedForCloud(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	ver := x.legacy()
+	d := x.verDir("app", ver)
+
+	// password changed since: no .enc under another password, and the plaintext is not uploaded either
+	p := x.planSync("ALL", "", "another password")
+	if len(p.noSpec) != 1 || isRegular(filepath.Join(d, specEncName)) || !strings.Contains(strings.Join(p.filters, " "), "/app/"+ver+"/"+specName) {
+		t.Fatalf("%+v", p)
+	}
+	p = x.planSync("ALL", "", "pw-of-the-backup")
+	if len(p.noSpec) != 0 || len(p.synced) != 1 || !isRegular(filepath.Join(d, specEncName)) {
+		t.Fatalf("%+v", p)
+	}
+	if f := strings.Join(p.filters, " "); f != "--exclude /app/"+ver+"/"+specName {
+		t.Fatalf("filters %s", f)
+	}
+
+	// what the Cloud has: no plaintext spec. The signed hash is the one of the plaintext.
+	os.Remove(filepath.Join(d, specName))
+	x.put("a/x", "live")
+	if _, err := x.restore(RestoreRequest{Version: ver}); err != nil {
+		t.Fatal(err)
+	}
+	x.want("a/x", "saved")
+
+	// uploaded by 2.0.5 - 2.0.8: no spec at all, the copy in the archive has the signed hash
+	enc, _ := os.ReadFile(filepath.Join(d, specEncName))
+	os.Remove(filepath.Join(d, specEncName))
+	x.put("a/x", "live")
+	if _, err := x.restore(RestoreRequest{Version: ver}); err != nil {
+		t.Fatal(err)
+	}
+	x.want("a/x", "saved")
+
+	// a spec that is there but changed is refused, not replaced by the copy in the archive
+	enc[len(enc)-1] ^= 1
+	os.WriteFile(filepath.Join(d, specEncName), enc, 0o600)
+	x.put("a/x", "live")
+	if _, err := x.restore(RestoreRequest{Version: ver}); err == nil { // one GCM chunk: reads like a wrong password
+		t.Fatal("changed .enc accepted")
+	}
+	x.want("a/x", "live")
+	os.Remove(filepath.Join(d, specEncName))
+	os.WriteFile(filepath.Join(d, specName), []byte(`{"Config":{"Image":"evil"}}`), 0o600)
+	if _, err := x.restore(RestoreRequest{Version: ver}); err == nil || !strings.Contains(err.Error(), "Chữ ký") {
+		t.Fatalf("changed plaintext: %v", err)
+	}
+	if err := sealLegacySpec(d, map[string]any{"encrypted": true, "archive_file": "appdata.tar.gz.enc"}, "pw-of-the-backup"); err == nil {
+		t.Fatal("a changed spec must not be sealed")
+	}
+}
+
+// ---- unfinished versions ----
+
+func TestOnlyCompleteVersionsAreSynced(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	x.set("encryption_enabled", true)
+	ver := x.backup()
+	d := x.verDir("app", ver)
+	if got := names(d); got != "appdata.tar.gz.enc container_spec.json.enc manifest.json" {
+		t.Fatalf("version folder: %s", got)
+	}
+	os.WriteFile(filepath.Join(d, "appdata.tar.gz"), []byte("plain"), 0o600) // beside a valid manifest
+	cut := func(v string, mark bool) string {
+		c := x.verDir("app", v)
+		os.MkdirAll(c, 0o755)
+		os.WriteFile(filepath.Join(c, specName), []byte("TOKEN=SECRET123"), 0o600)
+		os.WriteFile(filepath.Join(c, "appdata.tar.gz"), []byte("plain"), 0o600)
+		if mark {
+			os.WriteFile(filepath.Join(c, incompleteMark), nil, 0o600)
+		}
+		return c
+	}
+	marked, old := cut("29990101_000000", true), cut("29990102_000000", false)
+	p := x.planSync("app", "", "pw-of-the-backup")
+	f := strings.Join(p.filters, " ")
+	if len(p.synced) != 1 || len(p.skipped) != 2 || !strings.Contains(f, "/29990101_000000/**") ||
+		!strings.Contains(f, "/29990102_000000/**") || !strings.Contains(f, "/"+ver+"/appdata.tar.gz") {
+		t.Fatalf("%+v", p)
+	}
+	r := x.Tasks.Claim("s", "t", "", 1)
+	x.set("rclone_remote", "r:")
+	os.WriteFile(x.Cfg.RcloneConfig, []byte("[r]\ntype = alias\nremote = "+filepath.Join(x.root, "cloud")+"\n"), 0o600)
+	if ok, _ := x.SyncToCloud(r, "app", "29990101_000000", false); ok {
+		t.Fatal("an unfinished version was accepted")
+	}
+	if _, err := exec.LookPath("rclone"); err == nil { // the filters do what they should
+		if ok, msg := x.SyncToCloud(r, "ALL", "", false); !ok || !strings.Contains(msg, "29990101_000000") {
+			t.Fatal(msg)
+		}
+		if a, v := names(filepath.Join(x.root, "cloud/apps/app")), names(filepath.Join(x.root, "cloud/apps/app", ver)); a != ver ||
+			v != "appdata.tar.gz.enc container_spec.json.enc manifest.json" {
+			t.Fatalf("on the cloud: %s / %s", a, v)
+		}
+	}
+	r.Finish()
+
+	// retention: two cut-off folders must not push the only good version out
+	x.set("rclone_remote", "")
+	x.set("retention_count", 1)
+	x.ApplyRetention(t.Context(), "app", nil)
+	if _, err := os.Stat(d); err != nil {
+		t.Fatal("good version removed")
+	}
+	x.cleanIncomplete("app")
+	if _, err := os.Stat(marked); err == nil {
+		t.Fatal("marked folder still there")
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatal("a folder without the mark must be left alone")
+	}
+}
+
+func TestBackupRefusesWhatRestoreRefuses(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/1", "")
+	x.put("a/2", "")
+	defer func(n int) { extractMaxEntries = n }(extractMaxEntries)
+	extractMaxEntries = 4 // spec, folder, 2 files
+	if _, err := x.restore(RestoreRequest{Version: x.backup()}); err != nil {
+		t.Fatal(err)
+	}
+	extractMaxEntries = 3
+	r := x.Tasks.Claim("backup", "t", "", 1)
+	defer r.Finish()
+	if _, err := x.BackupApp(r, "app", true); err == nil || !strings.Contains(err.Error(), "không khôi phục được") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestRcloneEscape(t *testing.T) {
+	if got := rcloneEscape(`a[1]*?{b}\c`); got != `a\[1\]\*\?\{b\}\\c` {
+		t.Fatal(got)
+	}
+}

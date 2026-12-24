@@ -14,80 +14,6 @@ import (
 	"github.com/boystyle2010/backup-manager/internal/settings"
 )
 
-// plaintextSpecExcludes drops a plaintext container_spec.json when container_spec.json.enc is
-// already beside it, and returns rclone filters anchored to src. Only encrypted versions are
-// excluded, so an unencrypted backup still uploads its plaintext spec. A relative path (with a
-// slash, or a leading /) is required: a bare filename would hide every container_spec.json in the
-// transfer, including unencrypted ones.
-func plaintextSpecExcludes(src string) []string {
-	var filters []string
-	add := func(verDir string) {
-		if !encryptedSpecOnDisk(verDir) {
-			return
-		}
-		rel, err := filepath.Rel(src, filepath.Join(verDir, "container_spec.json"))
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return
-		}
-		filters = append(filters, "--exclude", "/"+filepath.ToSlash(rel))
-	}
-	if _, err := os.Stat(filepath.Join(src, "manifest.json")); err == nil {
-		add(src)
-		return filters
-	}
-	ents, err := os.ReadDir(src)
-	if err != nil {
-		return nil
-	}
-	sawVersion := false
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		child := filepath.Join(src, e.Name())
-		if _, err := os.Stat(filepath.Join(child, "manifest.json")); err == nil {
-			sawVersion = true
-			add(child)
-		}
-	}
-	if sawVersion {
-		return filters
-	}
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		vers, err := os.ReadDir(filepath.Join(src, e.Name()))
-		if err != nil {
-			continue
-		}
-		for _, v := range vers {
-			if !v.IsDir() {
-				continue
-			}
-			verDir := filepath.Join(src, e.Name(), v.Name())
-			if _, err := os.Stat(filepath.Join(verDir, "manifest.json")); err == nil {
-				add(verDir)
-			}
-		}
-	}
-	return filters
-}
-
-// encryptedSpecOnDisk reports whether this version's plaintext spec must stay off the cloud.
-// When the .enc sibling exists the plaintext is deleted. An older encrypted backup that only has
-// the plaintext spec is excluded from upload but the local file is kept (restore still hashes it).
-func encryptedSpecOnDisk(verDir string) bool {
-	plain := filepath.Join(verDir, "container_spec.json")
-	enc := plain + ".enc"
-	if fi, err := os.Lstat(enc); err == nil && fi.Mode().IsRegular() {
-		_ = os.Remove(plain)
-		return true
-	}
-	m, err := readManifest(filepath.Join(verDir, "manifest.json"))
-	return err == nil && truthy(m["encrypted"])
-}
-
 // tempExcludes: temporary files of restore / verify are never uploaded.
 var tempExcludes = []string{"--exclude", "decrypted_temp.*", "--exclude", "decompressed_temp.tar",
 	"--exclude", ".verify_dec*", "--exclude", "extract_tmp/**", "--exclude", "*.tmp"}
@@ -158,10 +84,16 @@ func (e *Engine) SyncToCloud(run *Run, app, ver string, progress bool) (bool, st
 			return false, msg
 		}
 	}
+	plan := e.planSync(app, ver, st.Str("encryption_password"))
+	if len(plan.synced) == 0 && len(plan.skipped) > 0 {
+		msg := "Không có bản sao lưu hoàn tất nào để đẩy lên Cloud. " + plan.warning()
+		upd(false, "Không có dữ liệu", msg, 100, "error")
+		return false, msg
+	}
 	cp := func(d string) (rclone.Result, error) {
 		args := append([]string{"copy", src, d, "--transfers", "4", "--checkers", "8", "--contimeout", "15s",
 			"--timeout", "60s", "--exclude", "cloud_index_cache.json"}, tempExcludes...)
-		args = append(args, plaintextSpecExcludes(src)...)
+		args = append(args, plan.filters...)
 		return e.rcloneTask(run, time.Hour, append(args, bwlimit(st)...)...)
 	}
 	fail := func(err error) (bool, string) {
@@ -208,27 +140,9 @@ func (e *Engine) SyncToCloud(run *Run, app, ver string, progress bool) (bool, st
 	}
 	upd(true, "Đang cập nhật danh mục Cloud...", "Lưu trạng thái đồng bộ...", 85, "running")
 	cache := e.loadCloudCache()
-	addDir := func(appDir string) {
-		vers, _ := os.ReadDir(appDir)
-		for _, v := range vers {
-			if m, err := readManifest(filepath.Join(appDir, v.Name(), "manifest.json")); err == nil {
-				cache[filepath.Base(appDir)+"/"+v.Name()] = m
-			}
-		}
-	}
-	switch {
-	case ver != "" && app != "ALL":
-		if m, err := readManifest(filepath.Join(e.verDir(app, ver), "manifest.json")); err == nil {
-			cache[app+"/"+ver] = m
-		}
-	case app != "ALL":
-		addDir(filepath.Join(e.appsDir(), app))
-	default:
-		apps, _ := os.ReadDir(e.appsDir())
-		for _, a := range apps {
-			if a.IsDir() {
-				addDir(filepath.Join(e.appsDir(), a.Name()))
-			}
+	for _, v := range plan.synced {
+		if m, err := readManifest(filepath.Join(e.verDir(v[0], v[1]), "manifest.json")); err == nil {
+			cache[v[0]+"/"+v[1]] = m
 		}
 	}
 	e.saveCloudCache(cache)
@@ -239,8 +153,12 @@ func (e *Engine) SyncToCloud(run *Run, app, ver string, progress bool) (bool, st
 			s["last_cloud_error_2"] = mirrorErr
 		}
 	})
-	upd(false, "Đẩy lên Cloud hoàn tất!", fmt.Sprintf("Đã đồng bộ [%s] lên %s", label, remote), 100, "completed")
-	return true, fmt.Sprintf("Đã đồng bộ [%s] lên %s thành công!", label, remote)
+	note := plan.warning()
+	if note != "" {
+		note = ". " + note
+	}
+	upd(false, "Đẩy lên Cloud hoàn tất!", fmt.Sprintf("Đã đồng bộ [%s] lên %s", label, remote)+note, 100, "completed")
+	return true, fmt.Sprintf("Đã đồng bộ [%s] lên %s thành công!", label, remote) + strings.TrimPrefix(note, ".")
 }
 
 // CloudSyncJob: "Push to Cloud" button.

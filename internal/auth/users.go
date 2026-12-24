@@ -35,6 +35,7 @@ type Options struct {
 	AdminPass      string
 	Disabled       bool
 	TrustedProxies string
+	ProxyHeader    string // TRUSTED_PROXY_HEADER: the one header a trusted proxy sets
 }
 
 type Store struct {
@@ -44,6 +45,8 @@ type Store struct {
 	disabled bool
 	secret   string
 	trusted  []netMatcher
+	// proxyHeader: canonical name, "" = trust no header
+	proxyHeader string
 
 	mu       sync.Mutex
 	sessions map[string]*Session // lazily loaded from .sessions.json
@@ -77,6 +80,7 @@ func New(o Options) (*Store, error) {
 		trusted: parseNetworks(o.TrustedProxies), lockFor: 300 * time.Second,
 		gates: map[string]*ipGate{}, hashSlots: make(chan struct{}, 2),
 	}
+	s.proxyHeader = proxyHeader(o.ProxyHeader, s.trusted)
 	if o.LockSeconds > 0 {
 		s.lockFor = time.Duration(o.LockSeconds) * time.Second
 	}
