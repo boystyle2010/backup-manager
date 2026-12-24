@@ -74,9 +74,12 @@ services:
       # Hoặc đặt sẵn qua biến môi trường (khi đó không đổi mật khẩu trên giao diện được):
       # ADMIN_USER: admin
       # ADMIN_PASS: changeme_strong_password
-      # Chỉ tin CF-Connecting-IP hoặc X-Real-IP từ reverse proxy này (CIDR, phân cách dấu phẩy).
-      # X-Forwarded-For bị bỏ qua. Proxy thường không gửi hai header đó thì mọi client dùng chung một khoá (IP của proxy):
+      # Sau reverse proxy: IP của proxy (CIDR, phân cách dấu phẩy) và ĐÚNG MỘT header chứa IP client.
+      # Không đặt header thì không tin header nào: mọi client dùng chung một khoá đăng nhập (IP của proxy).
+      # Proxy phải GHI ĐÈ header này, không chuyển nguyên giá trị client gửi. X-Forwarded-For không dùng được.
+      # nginx: proxy_set_header X-Real-IP $remote_addr;   Cloudflare Tunnel: CF-Connecting-IP
       # TRUSTED_PROXIES: 172.17.0.1/32
+      # TRUSTED_PROXY_HEADER: X-Real-IP
       # Thư mục được phép ghi đè khi khôi phục (mặc định như dưới):
       # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes
       # Cho phép nhúng iframe từ origin khác (Home OS cùng origin qua /proxy thì không cần):
@@ -192,7 +195,8 @@ On the first visit you create the admin account. The app controls Docker through
 | Variable | Purpose |
 |---|---|
 | `ADMIN_USER` / `ADMIN_PASS` | Set the login in the compose file instead of the first-run screen |
-| `TRUSTED_PROXIES` | CIDRs of your reverse proxy. Only then `CF-Connecting-IP` and `X-Real-IP` are used for the login rate limit. `X-Forwarded-For` is ignored, so a proxy that sets only that header shares one lock (the proxy IP) |
+| `TRUSTED_PROXIES` | CIDRs of your reverse proxy. Needed together with `TRUSTED_PROXY_HEADER` |
+| `TRUSTED_PROXY_HEADER` | The one header in which that proxy puts the client IP, e.g. `X-Real-IP` or `CF-Connecting-IP`. Default: none, so every client behind the proxy shares one login lock. The proxy must **overwrite** the header (nginx: `proxy_set_header X-Real-IP $remote_addr;`), never pass on what the client sent. `X-Forwarded-For` is not supported |
 | `RESTORE_ROOTS` | Folders a restore may write to (default `/DATA,/var/lib/docker/volumes`) |
 | `EMBED_ORIGINS` | Other origins allowed to show the app in an iframe |
 | `UPDATE_CHECK=0` | Do not check GitHub Releases for a new version (Settings → About) |
@@ -204,11 +208,15 @@ On the first visit you create the admin account. The app controls Docker through
 
 **Failed sign-ins:** 3 wrong attempts (password, 2FA code, Home OS ticket) lock that IP for 5 minutes. 3 more within
 24 hours block an unknown IP for good; it shows up in Settings → History (Security) and is sent as a notification.
-An IP that has signed in successfully before is only ever locked for 5 minutes, never blocked. In
+An IP that has signed in successfully before is only ever locked for 5 minutes, never blocked. The same goes for the
+address of a reverse proxy, because it stands for everybody behind it. In
 Settings → Security → Blocked IPs you can **Unblock** an IP, or **Trust** it (someone you know: from then on it is
 treated like your own devices). Locked out yourself? Delete `BACKUP_ROOT/.access_guard.json` and restart the container.
 
 Everything the app stores (account, sessions, 2FA, API tokens, Home OS link, settings, history, signing keys) is kept in `BACKUP_ROOT`, next to the backups, so moving or reinstalling the container keeps it. Secrets (notification tokens, link codes, API tokens) are shown once and never sent back to the browser.
+
+**Behind a reverse proxy after an update from 2.0.8 or older:** `TRUSTED_PROXIES` alone no longer trusts any header. Add
+`TRUSTED_PROXY_HEADER`, otherwise all clients share one lock.
 
 ---
 
@@ -249,6 +257,17 @@ docker exec -it backup-manager rclone config
 2. Save the `CBMKEY2:...` string in a password manager; keep the passphrase separately.
 3. On a new server, open **Settings** -> **Recovery key**, paste the key, enter the passphrase and tap **Import** to recover your cloud connection, schedules and the keys that verify your Cloud backups.
    Old `CBMKEY:` keys from earlier versions can still be imported.
+
+### Encrypted backups made before 2.0.5: clean up the Cloud
+
+Versions before 2.0.5 uploaded `container_spec.json` **unencrypted** next to an encrypted archive. It holds the
+container's environment variables, so passwords and tokens in them were readable by anyone with access to that Cloud
+folder. Updating stops new uploads but cannot take back a file that is already there:
+
+1. Run **Settings** -> **Verify**. Affected Cloud versions are marked "plaintext container_spec on cloud".
+2. Delete those versions from the Cloud (or push to the Cloud once, then delete only their `container_spec.json`: the
+   push adds the encrypted `container_spec.json.enc`). Empty the trash / old file versions of the provider too.
+3. **Change every password and token** that was in the `Env` of those containers.
 
 ---
 

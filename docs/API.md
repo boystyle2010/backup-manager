@@ -36,9 +36,11 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
   → 403 `ip_blocked`. Known IPs are only ever locked. 100 failures / 5 min from unknown IPs → all unknown IPs
   locked. Lock, block and unblock are written to History (kind `security`) and blocks are notified.
   State: `BACKUP_ROOT/.access_guard.json` (delete it to clear every block).
-  `CF-Connecting-IP` and `X-Real-IP` count only when the TCP peer is in `TRUSTED_PROXIES` and the
-  header is a single IP. `X-Forwarded-For` is ignored. A reverse proxy that does not send those two
-  headers shares one lock (every client is the proxy's address).
+  The client IP is the TCP peer. Only when the peer is in `TRUSTED_PROXIES` and `TRUSTED_PROXY_HEADER` names a header
+  (default: none), the IP in that one header counts; it must be there once and hold a single IP. The proxy must
+  overwrite it. `X-Forwarded-For` and `Forwarded` are refused. Without the header every client is the proxy's address.
+  A proxy address (in `TRUSTED_PROXIES`, or a private / loopback peer that sends forwarding headers) is only ever
+  locked, never blocked.
 
 ## Pages
 
@@ -57,15 +59,15 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `GET /api/health` | – | `{"status":"ok"}` |
 | `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, blocked, totp, can_change_password, version}` (`blocked`: this IP is blocked → the login page shows only a notice) |
 | `POST /api/auth/setup` | `{username, password}` (password ≥ 8) | `{ok:true}` + session cookie. 409 `already_configured` once an account exists |
-| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; older `xxxx-xxxx` codes still work this release) |
+| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; older `xxxx-xxxx` codes still work for now) |
 | `POST /api/auth/password` | `{current_password, new_password}` | `{ok:true}` + new cookie (only in `stored` mode) |
 | `POST /api/logout` | – | `{ok:true}`, signs out this device, clears cookie |
-| `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage, blocked_ips:[{ip, since, reason, until}], this_ip}` (`until` null = blocked, else locked until that epoch time) |
+| `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left, recovery_old}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage, blocked_ips:[{ip, since, reason, until}], this_ip}` (`until` null = blocked, else locked until that epoch time) |
 | `DELETE /api/auth/blocked-ips/{ip}?trust=1` | – | `{ok, found}` (400 `bad_ip`); unblocks (and unlocks) the IP, `trust=1` also marks it known so it is never blocked again |
 | `DELETE /api/auth/sessions/{sid}` | – | `{ok, self}` |
 | `POST /api/auth/sessions/revoke-others` | – | `{ok}` |
 | `POST /api/auth/2fa/begin` | `{password}` | `{secret, uri}` (`otpauth://totp/…`, SHA-1, 6 digits, 30 s); 400 `bad_password` |
-| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). New codes are stored as `v2:<saltHex>:<hmac-sha256>`. This release still accepts the old unsalted SHA-256 of a 32-bit code; the next release drops those |
+| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). New codes are stored as `v2:<saltHex>:<hmac-sha256>`. The old unsalted SHA-256 of a 32-bit code (v1) is still accepted; `recovery_old` counts those and the UI asks for new codes. They will be dropped in a later release |
 | `POST /api/auth/2fa/disable` | `{password, code}` | `{ok}` |
 | `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup", password}` | `{token}` (shown once; max 20). `password` is the account password (omitted when auth is disabled). 400 `bad_password` |
 | `DELETE /api/auth/tokens/{id}` | – | `{ok}` |
@@ -191,7 +193,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 |---|---|---|
 | `POST /api/backup/{app}` | – | `app` = name or `ALL` |
 | `POST /api/backup-batch` | `{app_names: [...]}` (1–500) | |
-| `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified}` | |
+| `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified, allow_missing}` | Every mount is checked before the first one is replaced. A mounted file that the backup left out by name (`.old`, `.db-wal`, …; versions up to 2.0.8) → `needs_confirm`; other missing mounts (sockets, paths gone while packing) are left as they are and named in the result. `recreate_container` renames the old container to `<app>-cbm-old-<hex>` and removes it only after the new one has started; on failure it gets its name back |
 | `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. Holds the single task slot until the purge finishes (400 with the usual busy detail if another task holds it). `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
 | `POST /api/cloud/sync-up` | `{app_name: "ALL"\|name}` | push SSD → Cloud |
 | `POST /api/cloud/pull-catalog` | `{app_name}` | refresh the Cloud catalog |
@@ -200,7 +202,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 | `POST /api/report/ack` | – | mark the last report as read |
 
 `status`: `running` · `success` · `error` · `cancelled` · `needs_confirm`
-(restore of an unsigned legacy backup: ask the user, then repeat with `allow_unverified: true`).
+(restore of an unsigned legacy backup: ask the user, then repeat with `allow_unverified: true`; or a mounted file is missing: repeat with `allow_missing: true`).
 Busy → 400.
 
 ## Backup layout & integrity
@@ -213,7 +215,8 @@ BACKUP_ROOT/
     manifest.json          {app_name, version_id, timestamp_str, image, archive_file, encrypted,
                             sha256, spec_sha256, size_mb, mounts_map[{arcname, source, destination}],
                             synced_cloud, sig}
-    container_spec.json    docker inspect of the container (0600)
+    container_spec.json    docker inspect of the container (0600); encrypted backups: container_spec.json.enc instead
+    .incomplete            only while the version is being made
     appdata.tar.gz[.enc]   one top-level dir per mount: mount_0, mount_1, ...
     appdata.tar.zst[.enc]  same, when compression = zstd (manifest "compression": "zstd")
   apps_config.json  history.json  verify_report.json  .sessions.json  .totp.json  .api_tokens.json  .homeos_link.json
@@ -222,6 +225,14 @@ BACKUP_ROOT/
 - `sig` = hex HMAC-SHA256 over the canonical JSON of
   `{app_name, version_id, archive_file, encrypted, sha256, spec_sha256, mounts_map}` (`json.dumps(sort_keys=True, separators=(",", ":"))`) with the first key in
   `.manifest_keys` (exported inside the recovery key so another machine can verify Cloud backups).
+- `manifest.json` is written last and atomically: a folder without it is unfinished. The next backup of that app removes
+  unfinished folders that have `.incomplete`. Only complete versions are uploaded, and of those only `manifest.json`, the
+  `archive_file` and the spec (`.enc` for an encrypted backup).
+- `spec_sha256` is the hash of `container_spec.json.enc` (encrypted, since 2.0.5) or of the plaintext spec (all others). For
+  an encrypted backup made before 2.0.5 the Cloud push adds an `.enc` whose **decrypted** content has the signed hash. It is
+  only made when the current password opens that archive and the spec inside it is identical, so one backup never needs
+  two passwords. With no spec file, restore uses the copy inside the archive if it has the signed hash.
+- A backup of more than 5,000,000 entries or 16 TiB is refused, because restore refuses it.
 - `.enc` archives (manifest `"encryption": "aes-256-gcm"`): header `"CBMENC1\n"`, log2 N, r, p (1 byte each),
   16-byte salt, 7-byte nonce prefix, chunk size (4 bytes BE) = 38 bytes; key = scrypt(password, salt, N, r, p, 32).
   Then 1 MiB chunks, each AES-256-GCM sealed with nonce = prefix ‖ index (4 BE) ‖ last-flag (1) and the header as

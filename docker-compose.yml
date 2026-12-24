@@ -15,9 +15,12 @@ services:
       # Hoặc đặt sẵn qua biến môi trường (khi đó không đổi mật khẩu trên giao diện được):
       # ADMIN_USER: admin
       # ADMIN_PASS: changeme_strong_password
-      # Chỉ tin CF-Connecting-IP hoặc X-Real-IP từ reverse proxy này (CIDR, phân cách dấu phẩy).
-      # X-Forwarded-For bị bỏ qua. Proxy thường không gửi hai header đó thì mọi client dùng chung một khoá (IP của proxy):
+      # Sau reverse proxy: IP của proxy (CIDR, phân cách dấu phẩy) và ĐÚNG MỘT header chứa IP client.
+      # Không đặt header thì không tin header nào: mọi client dùng chung một khoá đăng nhập (IP của proxy).
+      # Proxy phải GHI ĐÈ header này, không chuyển nguyên giá trị client gửi. X-Forwarded-For không dùng được.
+      # nginx: proxy_set_header X-Real-IP $remote_addr;   Cloudflare Tunnel: CF-Connecting-IP
       # TRUSTED_PROXIES: 172.17.0.1/32
+      # TRUSTED_PROXY_HEADER: X-Real-IP
       # Thư mục được phép ghi đè khi khôi phục (mặc định như dưới):
       # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes
       # Cho phép nhúng iframe từ origin khác (Home OS cùng origin qua /proxy thì không cần):
