@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.0.5
+_Released: 2026-12-24_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.0.4` ➡️ **`v2.0.5`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.5` (`sha256:d4a53441b918ba50e6984d35554dc886b8a804b89c33760b43b30f06824f1c5b`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** fix: fail closed on damaged auth, settings and signing keys
+- .auth.json or settings.json that is truncated, the wrong type, empty or a directory returns 503 and does not fall back to setup or defaults; /api/health stays 200 and does not name the file
+- Scheduler and retention do not start while auth or settings are damaged
+- Login lock is held across the password check, with at most two concurrent scrypts
+- Encrypted backups store container_spec.json.enc only; spec_sha256 is the ciphertext hash and the plaintext spec is not uploaded
+- Older plaintext specs still restore and verify; a damaged .manifest_keys blocks only backup, restore and verify and is repaired by importing a recovery key
+- Recovery-key import asks for the account password again unless auth is disabled
+- Self backup and self restore are refused, including a backup-scoped token
+- AppData mounts match the container name or compose project exactly
+- Archive extract goes through os.Root so a symlink cannot create a directory outside the destination
+
+---
+
 ## 2.0.4
 _Released: 2026-12-18_
 
@@ -76,28 +104,3 @@ _Released: 2026-12-16_
 - **AppManager Pro backups:** its own `app-backups/` (copies of other apps' data) and `trivy/` (scanner and its database) are no longer archived with it, and a restore leaves them in place. Shown under the app's settings as "Always skipped".
 - **About:** laid out like OmniDrive Pro: update status, version, platform, the timings of the last app start (connection, server, download, this device) and project links.
 - **Settings:** larger Back and Close buttons on every sub-page.
-
----
-
-## 2.0.0
-_Released: 2026-12-16_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v1.1.12` ➡️ **`v2.0.0`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian12`)*
-- **Rclone Engine:** `v1.76.1` *(checked against the release's SHA256SUMS)*
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.0` (`sha256:8c850286c20710f198b240441d635c08685828d1f38f111a981276204d607be3`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **New server in Go:** one static binary with the web UI built in, on a distroless image (no shell, no Python). Smaller image, starts at once. Same API and same files in `BACKUP_ROOT`: the account, 2FA, API tokens, settings, history and every backup are kept when you update.
-- **Encryption:** new backups use AES-256-GCM (a wrong password and a damaged file are told apart before anything is extracted). Older AES-256-CBC backups still restore.
-- **Sign-in protection:** 3 wrong tries lock an IP for 5 minutes; an unknown IP that keeps trying is blocked and shown in History, with a notice to contact the admin. Unblock or trust an IP in Settings → Account & security.
-- **Safer restore:** folders above each mount are resolved before the `RESTORE_ROOTS` check; restores keep file owner and mode; backups with absolute symlinks restore correctly.
-- **Safe stop:** `docker stop` or an update during a backup cancels it, starts the app again and removes partial files (`stop_grace_period: 30s` in `docker-compose.yml`).
-- **Fixes:** settings saves no longer overwrite a change made at the same moment; notification errors never show the webhook URL; tasks that hung are ended; the update check no longer slows pages while GitHub is unreachable.
-- **Web UI:** Tailwind 4 throughout, same look.
