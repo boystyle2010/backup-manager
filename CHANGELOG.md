@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.8
+_Released: 2026-12-24_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.0.7` ➡️ **`v2.0.8`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.8` (`sha256:1a9244bce3254f9e0e9b883b3a2364cdbdd501c889c28496a254fb77cde99ff6`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** fix: hold the task slot for delete and cloud refresh
+
+---
+
 ## 2.0.7
 _Released: 2026-12-24_
 
@@ -86,22 +105,3 @@ _Released: 2026-12-18_
 
 ### 🚀 What's Changed
 - **Update:** Test: OpenSSL compat no longer fails 1 run in ~60 on a wrong password
-
----
-
-## 2.0.3
-_Released: 2026-12-18_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v2.0.2` ➡️ **`v2.0.3`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian12`)*
-- **Rclone Engine:** `v1.76.1`
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.3` (`sha256:540182fad62a1073c8df13c66c48d631fd67b7b213d2a4ea8f583fa12a833780`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** feat: Allow zoom switch for the home-screen app
