@@ -274,7 +274,7 @@ func TestBackupErrorsAndBatch(t *testing.T) {
 	expect(t, s.do("POST", "/api/backup-batch", map[string]any{"app_names": "x"}), 422, "bad batch body")
 
 	st = s.run("POST", "/api/backup-batch", map[string]any{"app_names": []string{"app1", "bad"}})
-	if st["status"] != "completed" || st["detail"] != "Đã lưu 1/2 app. Bỏ qua: bad" {
+	if st["status"] != "completed" || st["detail"] != "Đã lưu 1/2 app. Lỗi: bad" {
 		t.Fatalf("batch: %v", st)
 	}
 	h := historyIs(t, s, "backup", "warning")

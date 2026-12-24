@@ -380,12 +380,83 @@ func TestDamagedConfigFailsClosed(t *testing.T) {
 	if st.StatusCode != 503 || !strings.Contains(st.detail(), ".auth.json") || !strings.Contains(st.detail(), "settings.json") {
 		t.Fatalf("status %d %s", st.StatusCode, st.body)
 	}
+	m := st.json(t)
+	codes, _ := m["codes"].([]any)
+	if m["code"] != "auth_damaged,settings_damaged" || len(codes) != 2 || codes[0] != "auth_damaged" || codes[1] != "settings_damaged" {
+		t.Fatalf("codes %v", m)
+	}
 	page := s.get("/login")
 	if page.StatusCode != 503 || !strings.Contains(string(page.body), ".auth.json") {
 		t.Fatalf("login page %d %s", page.StatusCode, page.body)
 	}
 	if !strings.Contains(s.log.String(), "scheduler and retention are not started") {
 		t.Fatalf("scheduler still started:\n%s", s.log)
+	}
+}
+
+func TestEnvIgnoresDamagedAuthFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".auth.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startOn(t, root, "ADMIN_USER=boss", "ADMIN_PASS=env-password")
+	st := s.get("/api/auth/status")
+	expect(t, st, 200, "env status despite damaged auth file")
+	if st.json(t)["mode"] != "env" {
+		t.Fatalf("status %s", st.body)
+	}
+	expect(t, s.do("POST", "/api/auth/setup", map[string]any{"username": "x", "password": "password1"}), 409, "setup stays closed")
+	expect(t, s.login("boss", "env-password", nil), 200, "env login")
+	if strings.Contains(s.log.String(), "scheduler and retention are not started") {
+		t.Fatal("env mode must still run scheduler when only .auth.json is damaged")
+	}
+}
+
+func TestDisabledIgnoresDamagedAuthFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".auth.json"), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startOn(t, root, "AUTH_DISABLED=1")
+	st := s.get("/api/auth/status")
+	expect(t, st, 200, "disabled status")
+	if st.json(t)["mode"] != "disabled" {
+		t.Fatalf("status %s", st.body)
+	}
+	expect(t, s.get("/api/auth/security"), 200, "api stays open")
+}
+
+func TestUnknownOnlySettingsAreDamaged(t *testing.T) {
+	root := t.TempDir()
+	body := []byte(`{"username":123}`)
+	if err := os.WriteFile(filepath.Join(root, "settings.json"), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startOn(t, root, "AUTH_DISABLED=1")
+	r := s.get("/api/overview")
+	if r.StatusCode != 503 {
+		t.Fatalf("overview %d %s", r.StatusCode, r.body)
+	}
+	m := r.json(t)
+	if m["code"] != "settings_damaged" {
+		t.Fatalf("code %v", m)
+	}
+	codes, _ := m["codes"].([]any)
+	if len(codes) != 1 || codes[0] != "settings_damaged" {
+		t.Fatalf("codes %v", m["codes"])
+	}
+	files, _ := m["files"].([]any)
+	if len(files) != 1 || files[0] != "settings.json" {
+		t.Fatalf("files %v", m["files"])
+	}
+	got, err := os.ReadFile(filepath.Join(root, "settings.json"))
+	if err != nil || string(got) != string(body) {
+		t.Fatalf("file changed to %q (%v)", got, err)
+	}
+	h := s.get("/api/health")
+	expect(t, h, 200, "health")
+	if strings.Contains(string(h.body), "settings") {
+		t.Fatalf("health leaked: %s", h.body)
 	}
 }
 

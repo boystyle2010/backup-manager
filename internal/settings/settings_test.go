@@ -128,6 +128,25 @@ func TestMissingSettingsAreDefaults(t *testing.T) {
 	}
 }
 
+func TestPartialSettingsKeepUnknownKeys(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"retention_count":9,"username":123}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := NewStore(dir)
+	s, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Int("retention_count", 0) != 9 || !s.Bool("ha_schedule_enabled") || s.Bool("encryption_enabled") {
+		t.Fatalf("partial merge %v", s)
+	}
+	if s["username"] != 123.0 {
+		t.Fatalf("unknown key dropped: %v", s["username"])
+	}
+}
+
 func TestDamagedSettingsStayLatched(t *testing.T) {
 	cases := []struct {
 		name string
@@ -141,6 +160,7 @@ func TestDamagedSettingsStayLatched(t *testing.T) {
 		{"string", `"x"`, false},
 		{"bad type", `{"schedule_enabled":"yes"}`, false},
 		{"bad number", `{"retention_count":"5"}`, false},
+		{"unknown only", `{"username":123}`, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

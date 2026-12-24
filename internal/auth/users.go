@@ -55,10 +55,13 @@ type Store struct {
 	lockFor  time.Duration
 
 	// authDamaged latches a bad .auth.json. It is not s.mu: CreateFirstAccount holds s.mu and calls Mode.
-	authDamaged atomic.Bool
-	gateMu      sync.Mutex
-	gates       map[string]*ipGate
-	hashSlots   chan struct{} // at most 2 concurrent scrypts
+	// The latch is ignored while ADMIN_PASS or AUTH_DISABLED is set: those modes do not read the file,
+	// so a corrupt file must not lock the break-glass login (and must not become setup either).
+	authDamaged     atomic.Bool
+	authDamageNoted atomic.Bool
+	gateMu          sync.Mutex
+	gates           map[string]*ipGate
+	hashSlots       chan struct{} // at most 2 concurrent scrypts
 
 	// OnEvent(kind, ip, info) is called after "ip_locked" / "ip_blocked" (history, notification).
 	OnEvent func(kind, ip string, info map[string]any)
@@ -118,28 +121,47 @@ type account struct {
 }
 
 // Mode is "disabled", "env", "stored", "setup" or "damaged".
-// A damaged .auth.json wins over env and AUTH_DISABLED: delete the file and restart to recover
-// (deleting it drops the account and opens setup, unless env / AUTH_DISABLED applies).
+// ADMIN_PASS (env) and AUTH_DISABLED do not consult .auth.json, so a damaged file does not change
+// those modes and cannot fall through to setup. Without them, only a missing file is setup; anything
+// else latches "damaged" until restart.
 func (s *Store) Mode() string {
+	if s.disabled {
+		return "disabled"
+	}
+	if s.envPass != "" {
+		return "env"
+	}
 	s.refreshAuth()
 	if s.authDamaged.Load() {
 		return "damaged"
 	}
-	switch {
-	case s.disabled:
-		return "disabled"
-	case s.envPass != "":
-		return "env"
-	case s.stored() != nil:
+	if s.stored() != nil {
 		return "stored"
 	}
 	return "setup"
 }
 
-// Damaged reports the .auth.json latch (and probes the file if it is not latched yet).
+// Damaged reports the .auth.json latch when that file is the account.
+// ADMIN_PASS and AUTH_DISABLED ignore it (the file is not the credential) and log once.
 func (s *Store) Damaged() bool {
+	if s.disabled || s.envPass != "" {
+		s.noteIgnoredAuthDamage()
+		return false
+	}
 	s.refreshAuth()
 	return s.authDamaged.Load()
+}
+
+func (s *Store) noteIgnoredAuthDamage() {
+	s.refreshAuth()
+	if !s.authDamaged.Load() || !s.authDamageNoted.CompareAndSwap(false, true) {
+		return
+	}
+	why := "ADMIN_PASS"
+	if s.disabled {
+		why = "AUTH_DISABLED"
+	}
+	log.Printf("[auth] .auth.json is damaged and ignored because %s is set. Login does not use that file. Fix or delete it before turning that off, or the next start will lock the app.", why)
 }
 
 // refreshAuth latches anything except a missing file or a real account object.

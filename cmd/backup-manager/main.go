@@ -48,9 +48,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("engine: %v", err)
 	}
-	// A damaged auth or settings file must not start cron or retention (they would rewrite defaults
-	// or back up with encryption off). The process stays up so /api/health is 200 and the 503 page
-	// can name the file. The latch does not clear until restart.
+	// A damaged settings file, or a damaged .auth.json when that file is the account
+	// (not while ADMIN_PASS / AUTH_DISABLED is set), must not start cron or retention.
+	// The process stays up so /api/health is 200 and the 503 page can name the file.
 	if a.Damaged() || st.Damaged() {
 		log.Print("config damaged: scheduler and retention are not started")
 	} else {

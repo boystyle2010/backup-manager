@@ -16,15 +16,29 @@ func TestDamagedAuthIsNotSetup(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, ".auth.json"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s, err := New(Options{DataDir: dir, AdminPass: "from-env"})
+		s, err := New(Options{DataDir: dir})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if s.Mode() != "damaged" || !s.Damaged() {
-			t.Fatalf("%q mode %s", body, s.Mode())
+			t.Fatalf("%q mode %s damaged %v", body, s.Mode(), s.Damaged())
 		}
 		if s.CreateFirstAccount("admin", "password1") {
 			t.Fatal("setup ran on a damaged auth file")
+		}
+		// ADMIN_PASS does not use the file: env login stays available, setup still does not.
+		env, err := New(Options{DataDir: dir, AdminPass: "from-env"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env.Mode() != "env" || env.Damaged() {
+			t.Fatalf("%q env mode %s damaged %v", body, env.Mode(), env.Damaged())
+		}
+		if env.CreateFirstAccount("admin", "password1") {
+			t.Fatal("setup ran in env mode")
+		}
+		if !env.CheckPassword("admin", "from-env") {
+			t.Fatal("env password rejected")
 		}
 	}
 	dir := t.TempDir()
@@ -35,11 +49,11 @@ func TestDamagedAuthIsNotSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Mode() != "damaged" {
-		t.Fatalf("directory mode %s", s.Mode())
+	if s.Mode() != "disabled" || s.Damaged() {
+		t.Fatalf("AUTH_DISABLED must ignore a damaged auth file: mode %s damaged %v", s.Mode(), s.Damaged())
 	}
 	s2, err := New(Options{DataDir: t.TempDir(), Disabled: true})
-	if err != nil || s2.Mode() != "disabled" {
+	if err != nil || s2.Mode() != "disabled" || s2.Damaged() {
 		t.Fatalf("missing file with AUTH_DISABLED: %v %s", err, s2.Mode())
 	}
 }

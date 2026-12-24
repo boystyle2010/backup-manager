@@ -197,10 +197,28 @@ func damagedDetail(files []string) string {
 		"Trạng thái này giữ đến khi khởi động lại."
 }
 
+func damagedCodes(files []string) []string {
+	var codes []string
+	for _, f := range files {
+		switch f {
+		case ".auth.json":
+			codes = append(codes, "auth_damaged")
+		case "settings.json":
+			codes = append(codes, "settings_damaged")
+		}
+	}
+	return codes
+}
+
 func (s *Server) writeDamaged(w http.ResponseWriter, r *http.Request, files []string) {
 	msg := damagedDetail(files)
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeJSON(w, 503, map[string]any{"detail": msg, "files": files})
+		codes := damagedCodes(files)
+		body := map[string]any{"detail": msg, "files": files, "codes": codes}
+		if len(codes) > 0 {
+			body["code"] = strings.Join(codes, ",")
+		}
+		writeJSON(w, 503, body)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

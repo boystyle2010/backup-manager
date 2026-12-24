@@ -130,7 +130,9 @@ func (st *Store) Damaged() bool {
 }
 
 // Load returns defaults only when the file is missing (ENOENT). Any other problem latches ErrDamaged.
-// A partial object (at least one key, known keys of the right type) is a valid older file.
+// A partial object is valid only when it has at least one known key of the right type (an older file).
+// A file of only unknown keys is damaged: it is not a settings document, and treating it as one would
+// silently apply defaults (encryption off).
 func (st *Store) Load() (S, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -174,20 +176,23 @@ func (st *Store) loadLocked() (S, error) {
 	return out, nil
 }
 
-// settingsTypesOK checks keys this version knows. Unknown keys are kept (forward compatible).
+// settingsTypesOK checks keys this version knows. Unknown keys are kept when at least one known key
+// is present (forward compatible). A document with no known key is not a settings file.
 // null is allowed only where the default is null (last_cloud_error). Numbers from JSON are float64.
 func settingsTypesOK(data map[string]any) bool {
 	defs := Defaults()
+	known := 0
 	for k, v := range data {
-		def, known := defs[k]
-		if !known {
+		def, ok := defs[k]
+		if !ok {
 			continue
 		}
+		known++
 		if !settingTypeOK(def, v) {
 			return false
 		}
 	}
-	return true
+	return known > 0
 }
 
 func settingTypeOK(def, v any) bool {

@@ -109,14 +109,25 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 				}
 			}
 		}
-		var warn []string
+		var over, hard []string
 		for _, s := range skipped {
-			if s["type"] == "oversize" || s["type"] == "error" {
-				warn = append(warn, s["app_name"].(string))
+			name, _ := s["app_name"].(string)
+			switch s["type"] {
+			case "oversize":
+				over = append(over, name)
+			case "error":
+				hard = append(hard, name)
 			}
 		}
-		if len(warn) > 0 {
-			detail = fmt.Sprintf("Đã lưu %d/%d app. Bỏ qua: %s", len(succeeded), total, strings.Join(warn, ", "))
+		if len(over)+len(hard) > 0 {
+			var bits []string
+			if len(over) > 0 {
+				bits = append(bits, "Bỏ qua: "+strings.Join(over, ", "))
+			}
+			if len(hard) > 0 {
+				bits = append(bits, "Lỗi: "+strings.Join(hard, ", "))
+			}
+			detail = fmt.Sprintf("Đã lưu %d/%d app. %s", len(succeeded), total, strings.Join(bits, ". "))
 			final = "warning"
 			if len(succeeded) == 0 {
 				final = "error"
@@ -127,7 +138,7 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 		}
 		e.SaveLastReport(map[string]any{
 			"report_id": reportID, "timestamp": nowS, "trigger_type": label,
-			"unread_by_admin": scheduled || len(warn) > 0 || !single, "has_warnings": len(warn) > 0,
+			"unread_by_admin": scheduled || len(over)+len(hard) > 0 || !single, "has_warnings": len(over)+len(hard) > 0,
 			"succeeded": orEmpty(succeeded), "skipped": orEmpty(skipped),
 		})
 		if s := run.State(); !single || s.Status == "running" || s.Active {
