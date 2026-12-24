@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.7
+_Released: 2026-12-24_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.0.6` ➡️ **`v2.0.7`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.7` (`sha256:6b94d7cfb5454810eb846020fc991ccf785e12fed0f0c3f5191b4483d10542ea`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** fix: close the medium-severity backup gaps
+
+---
+
 ## 2.0.6
 _Released: 2026-12-24_
 
@@ -86,23 +105,3 @@ _Released: 2026-12-18_
 
 ### 🚀 What's Changed
 - **Update:** feat: Allow zoom switch for the home-screen app
-
----
-
-## 2.0.2
-_Released: 2026-12-16_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v2.0.1` ➡️ **`v2.0.2`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian12`)*
-- **Rclone Engine:** `v1.76.1`
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.2` (`sha256:ed77113aadf8584ae46cdd7995a29c5428295b0942c6f1df4be850523356b8c0`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- Settings: the home page's Close button sits where it does on the sub-pages (no jump when opening a page)
-- Release workflow: a merge into main lists the merged commits as release notes (v2.0.1 got the generic fallback)
