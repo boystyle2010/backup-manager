@@ -19,27 +19,28 @@ import (
 // same path keeps the old inode; that residual is not repaired here.
 // Paths matched by keep are taken from the live tree (copied as symlinks, not followed) and win over
 // the archive. The caller has checked that src exists (missingMounts) before the first swap.
-func placeMount(src, dest string, keep []string) error {
+// The old tree is kept beside dest until commit, so undo can put it back when a later mount fails.
+func placeMount(src, dest string, keep []string) (swap, error) {
 	fi, err := os.Lstat(src)
 	if err != nil {
-		return err
+		return swap{}, err
 	}
 	parent := filepath.Dir(dest)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return err
+		return swap{}, err
 	}
 	stage, err := siblingName(parent, ".cbm-stage-")
 	if err != nil {
-		return err
+		return swap{}, err
 	}
 	if err := moveEntry(src, stage, fi); err != nil {
 		os.RemoveAll(stage)
-		return err
+		return swap{}, err
 	}
 	if dfi, derr := os.Lstat(dest); derr == nil && dfi.IsDir() && fi.IsDir() && len(keep) > 0 {
 		if err := overlayKept(dest, stage, ".", keep); err != nil {
 			os.RemoveAll(stage)
-			return err
+			return swap{}, err
 		}
 	}
 	return swapIn(stage, dest)
@@ -127,35 +128,63 @@ func copyTree(src, dst string) error {
 	return nil
 }
 
-// swapIn renames stage onto dest. dest is moved aside first so a failed swap can put it back.
-func swapIn(stage, dest string) error {
+// swap is one replaced mount. old is where its previous content waits ("" = dest did not exist).
+type swap struct{ dest, old string }
+
+// swapIn renames stage onto dest. dest is moved aside first so the swap can be undone.
+func swapIn(stage, dest string) (swap, error) {
 	if _, err := os.Lstat(dest); err != nil {
 		if os.IsNotExist(err) {
-			return os.Rename(stage, dest)
+			if err = os.Rename(stage, dest); err == nil {
+				return swap{dest: dest}, nil
+			}
 		}
 		os.RemoveAll(stage)
-		return err
+		return swap{}, err
 	}
 	old, err := siblingName(filepath.Dir(dest), ".cbm-old-")
 	if err != nil {
 		os.RemoveAll(stage)
-		return err
+		return swap{}, err
 	}
 	if err := os.Rename(dest, old); err != nil {
 		os.RemoveAll(stage)
-		return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", dest)
+		return swap{}, fmt.Errorf("Không thay được dữ liệu ở %s (đang bị khoá hoặc là điểm mount?): %w", dest, err)
 	}
 	if err := os.Rename(stage, dest); err != nil {
 		if rerr := os.Rename(old, dest); rerr != nil {
-			return fmt.Errorf("Không đưa được dữ liệu cũ trở lại %s: %v", dest, rerr)
+			return swap{}, fmt.Errorf("Không đưa được dữ liệu cũ trở lại %s, nó đang ở %s: %v", dest, old, rerr)
 		}
 		os.RemoveAll(stage)
+		return swap{}, err
+	}
+	return swap{dest, old}, nil
+}
+
+// undo puts the previous content back. The restored copy is only deleted once that worked.
+func (s swap) undo() error {
+	aside, err := siblingName(filepath.Dir(s.dest), ".cbm-stage-")
+	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(old); err != nil {
-		return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", old)
+	if err := os.Rename(s.dest, aside); err != nil {
+		return err
 	}
+	if s.old != "" {
+		if err := os.Rename(s.old, s.dest); err != nil {
+			return err
+		}
+	}
+	os.RemoveAll(aside)
 	return nil
+}
+
+// commit deletes the previous content.
+func (s swap) commit() error {
+	if s.old == "" {
+		return nil
+	}
+	return os.RemoveAll(s.old)
 }
 
 // moveEntry renames src to dest (which does not exist), or copies it to another filesystem.

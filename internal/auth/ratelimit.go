@@ -176,6 +176,7 @@ const (
 	strikeMemory = 24 * time.Hour
 	globalFails  = 100
 	maxKnown     = 200
+	maxBlocked   = 2000 // the oldest block is lifted first; the overall brake lets through about 16 new ones per 5 min
 )
 
 type strike struct {
@@ -285,6 +286,7 @@ func (s *Store) recordFail(ip, what string, shared bool) {
 	_, known := g.Known[ip]
 	if count >= 2 && !known && !shared && ip != "unknown" {
 		g.Blocked[ip] = blockInfo{Since: now.Unix(), Reason: what}
+		trimBlocked(g, ip)
 		delete(g.Strikes, ip)
 		kind, info = "ip_blocked", map[string]any{"reason": what}
 	} else {
@@ -322,6 +324,23 @@ func (s *Store) ClearFails(ip string) {
 		trimKnown(g)
 	}
 	s.saveGuard()
+}
+
+// trimBlocked bounds the list (it is rewritten to disk on every change). The new block always stays.
+func trimBlocked(g *guardFile, keep string) {
+	if len(g.Blocked) <= maxBlocked {
+		return
+	}
+	keys := make([]string, 0, len(g.Blocked))
+	for k := range g.Blocked {
+		if k != keep {
+			keys = append(keys, k)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return g.Blocked[keys[i]].Since < g.Blocked[keys[j]].Since })
+	for _, k := range keys[:len(g.Blocked)-maxBlocked] {
+		delete(g.Blocked, k)
+	}
 }
 
 func trimKnown(g *guardFile) {

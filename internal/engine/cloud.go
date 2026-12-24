@@ -207,7 +207,7 @@ func (e *Engine) CloudPullJob(run *Run, app string) {
 		if app != "ALL" {
 			src, dst = remote+"/apps/"+app, filepath.Join(e.appsDir(), app)
 		}
-		if err := os.MkdirAll(dst, 0o755); err != nil {
+		if err := os.MkdirAll(dst, 0o700); err != nil {
 			run.Update(false, "cloud_pull", "Lỗi tải từ Cloud", err.Error(), 100, "error")
 			return
 		}

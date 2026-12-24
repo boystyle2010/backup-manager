@@ -26,6 +26,7 @@ type flowDocker struct {
 	running               map[string]bool
 	inspect, created      map[string]any
 	failCreate, failStart bool
+	others                map[string]map[string]any // running, only listed and inspected
 }
 
 func (f *flowDocker) byName(n string) string {
@@ -44,6 +45,19 @@ func (f *flowDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	refuse := func(code int) { w.WriteHeader(code); io.WriteString(w, `{"message":"refused"}`) }
 	if parts[0] != "containers" {
 		io.WriteString(w, `[]`)
+		return
+	}
+	if parts[1] == "json" {
+		ids := []map[string]string{{"Id": f.byName("app")}}
+		for n := range f.others {
+			ids = append(ids, map[string]string{"Id": n})
+		}
+		json.NewEncoder(w).Encode(ids)
+		return
+	}
+	if o := f.others[parts[1]]; o != nil {
+		o["Id"], o["Name"], o["State"] = parts[1], "/"+parts[1], map[string]any{"Status": "running"}
+		json.NewEncoder(w).Encode(o)
 		return
 	}
 	if parts[1] == "create" {
@@ -250,15 +264,52 @@ func TestRestoreWarnsAboutSocket(t *testing.T) {
 	}
 }
 
-func TestRestoreNamesMountsAlreadyReplaced(t *testing.T) {
-	x := newFlow(t, "a", "p/b")
-	x.put("a/x", "saved")
-	x.put("p/b/x", "saved")
+func TestRestorePutsMountsBackWhenOneFails(t *testing.T) {
+	x := newFlow(t, "a", "a/in", "new", "p/b") // a/in lies inside a; new does not exist any more
+	for _, f := range []string{"a/x", "a/in/x", "new/x", "p/b/x"} {
+		x.put(f, "saved")
+	}
 	ver := x.backup()
+	x.put("a/x", "live")
+	x.put("a/in/x", "live")
+	os.RemoveAll(filepath.Join(x.data, "new"))
 	os.RemoveAll(filepath.Join(x.data, "p"))
 	x.put("p", "a file where the folder should be")
-	if _, err := x.restore(RestoreRequest{Version: ver}); err == nil || !strings.Contains(err.Error(), filepath.Join(x.data, "a")) {
-		t.Fatalf("%v", err)
+	if _, err := x.restore(RestoreRequest{Version: ver}); err == nil {
+		t.Fatal("must fail")
+	}
+	x.want("a/x", "live")
+	x.want("a/in/x", "live")
+	if got := names(x.data); got != "a p" { // nothing left behind either
+		t.Fatalf("data folder: %s", got)
+	}
+	if !x.d.running["old"] {
+		t.Fatal("container not started again")
+	}
+	os.Remove(filepath.Join(x.data, "p"))
+	if _, err := x.restore(RestoreRequest{Version: ver}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"a/x", "a/in/x", "new/x", "p/b/x"} {
+		x.want(f, "saved")
+	}
+	if got := names(x.data); got != "a new p" {
+		t.Fatalf("data folder: %s", got)
+	}
+}
+
+func TestRestoreNamesContainersThatShareData(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	ver := x.backup()
+	ct := func(src string) map[string]any {
+		return map[string]any{"Mounts": []any{map[string]any{"Type": "bind", "Source": src, "Destination": "/d"}}}
+	}
+	x.d.others = map[string]map[string]any{"same": ct(filepath.Join(x.data, "a")), "inside": ct(filepath.Join(x.data, "a/sub")),
+		"parent": ct(x.data), "similar": ct(filepath.Join(x.data, "ab"))}
+	msg, err := x.restore(RestoreRequest{Version: ver})
+	if err != nil || !strings.HasSuffix(msg, ": inside, same.") {
+		t.Fatalf("%q %v", msg, err)
 	}
 }
 
@@ -299,6 +350,26 @@ func TestRecreateKeepsOldContainerUntilNewOneRuns(t *testing.T) {
 		if string(a) != string(b) {
 			t.Errorf("%s = %s, want %s", k, a, b)
 		}
+	}
+}
+
+func TestKeepVolumes(t *testing.T) {
+	vol := func(name, dest string, rw bool) any {
+		return map[string]any{"Type": "volume", "Name": name, "Source": "/v/" + name + "/_data", "Destination": dest, "RW": rw}
+	}
+	spec := map[string]any{"Mounts": []any{vol("anon1", "/data", true), vol("anon2", "/ro", false), vol("named", "/n", true),
+		vol("anon3", "/m", true), vol("named2", "/m2", true), map[string]any{"Type": "bind", "Source": "/h", "Destination": "/h"}}}
+	named2 := map[string]any{"Type": "volume", "Source": "named2", "Target": "/m2"}
+	hc := map[string]any{"Binds": []any{"named:/n/:rw", "/h:/h"}, "Mounts": []any{map[string]any{"Type": "volume", "Target": "/m"}, named2}}
+	keepVolumes(hc, spec)
+	got, _ := json.Marshal(hc)
+	want, _ := json.Marshal(map[string]any{"Binds": []any{"named:/n/:rw", "/h:/h", "anon1:/data", "anon2:/ro:ro", "anon3:/m"}, "Mounts": []any{named2}})
+	if string(got) != string(want) {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	hc = map[string]any{}
+	if keepVolumes(hc, map[string]any{}); len(hc) != 0 {
+		t.Fatal(hc)
 	}
 }
 

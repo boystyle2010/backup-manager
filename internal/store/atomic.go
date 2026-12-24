@@ -16,7 +16,7 @@ import (
 // then fsync the directory. Rename replaces a symlink at path; it does not write through it.
 func WritePrivate(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	var rnd [8]byte
