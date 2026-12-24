@@ -2,6 +2,9 @@ package settings
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -85,7 +88,7 @@ func TestStoreConcurrentWrites(t *testing.T) {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
-			st.Update(func(s S) { s["last_cloud_sync"] = float64(i) })
+			st.Update(func(s S) { s["last_cloud_sync"] = fmt.Sprintf("t%d", i) })
 		}(i)
 		go func() {
 			defer wg.Done()
@@ -95,14 +98,101 @@ func TestStoreConcurrentWrites(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	s := st.Load()
-	if s.Int("retention_count", 0) != 7 || s["last_cloud_sync"] == nil {
+	s, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Int("retention_count", 0) != 7 || s.Str("last_cloud_sync") == "" {
 		t.Fatalf("lost a write: %v", s)
 	}
 	if _, err := st.Change(func(cur S) (S, error) { return Sanitize(map[string]any{"retention_count": 0.0}, cur) }); err == nil {
 		t.Fatal("invalid change saved")
 	}
-	if st.Load().Int("retention_count", 0) != 7 {
-		t.Fatal("a refused change was written")
+	got, err := st.Load()
+	if err != nil || got.Int("retention_count", 0) != 7 {
+		t.Fatal("a refused change was written", err)
+	}
+}
+
+func TestMissingSettingsAreDefaults(t *testing.T) {
+	st := NewStore(t.TempDir())
+	s, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Bool("schedule_enabled") || !s.Bool("ha_schedule_enabled") || s.Int("retention_count", 0) != 5 || s.Bool("encryption_enabled") {
+		t.Fatalf("defaults %v", s)
+	}
+	if st.Damaged() {
+		t.Fatal("missing file is not damaged")
+	}
+}
+
+func TestDamagedSettingsStayLatched(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		dir  bool
+	}{
+		{"truncated", "{", false},
+		{"array", "[]", false},
+		{"empty", "{}", false},
+		{"null", "null", false},
+		{"string", `"x"`, false},
+		{"bad type", `{"schedule_enabled":"yes"}`, false},
+		{"bad number", `{"retention_count":"5"}`, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			st := NewStore(dir)
+			if _, err := st.Load(); !errors.Is(err, ErrDamaged) {
+				t.Fatalf("Load err %v", err)
+			}
+			if err := st.Update(func(s S) { s["retention_count"] = 1 }); err == nil {
+				t.Fatal("Update wrote over a damaged file")
+			}
+			b, err := os.ReadFile(path)
+			if err != nil || string(b) != c.body {
+				t.Fatalf("file changed to %q (%v)", b, err)
+			}
+			// fixed on disk, still latched until restart
+			if err := os.WriteFile(path, []byte(`{"retention_count":3}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Load(); !errors.Is(err, ErrDamaged) {
+				t.Fatal("latch cleared", err)
+			}
+		})
+	}
+	t.Run("directory", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "settings.json")
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		st := NewStore(dir)
+		if _, err := st.Load(); !errors.Is(err, ErrDamaged) {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestPartialSettingsKeepDefaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"retention_count":9}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := NewStore(dir)
+	s, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Int("retention_count", 0) != 9 || s.Str("backup_mode") != "local_cloud" || s.Bool("encryption_enabled") {
+		t.Fatalf("%v", s)
 	}
 }

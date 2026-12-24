@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -95,7 +96,6 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	app, ver := req.App, req.Version
 	ctx := run.Ctx
 	verDir := e.verDir(app, ver)
-	st := e.Settings.Load()
 	var stopped string // container we stopped: started again whatever happens
 	defer func() {
 		if stopped != "" {
@@ -123,7 +123,17 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		}
 	}()
 
-	mfPath, specPath := filepath.Join(verDir, "manifest.json"), filepath.Join(verDir, "container_spec.json")
+	if e.isSelf(app) {
+		return "", userErr(400, "Không khôi phục chính Backup Manager")
+	}
+	if e.Signer.Damaged() {
+		return "", errKeysDamaged()
+	}
+	st, err := e.Settings.Load()
+	if err != nil {
+		return "", err
+	}
+	mfPath := filepath.Join(verDir, "manifest.json")
 	if _, serr := os.Stat(mfPath); req.Source == "cloud" || serr != nil {
 		remotes := st.Remotes()
 		if len(remotes) == 0 {
@@ -160,7 +170,7 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if _, err := os.Stat(mfPath); err != nil {
 		return "", userErr(404, "Không tìm thấy gói backup trên cả SSD và Cloud")
 	}
-	if _, err := os.Stat(specPath); err != nil {
+	if !hasSpecFile(verDir) {
 		return "", userErr(404, "Không tìm thấy gói backup trên cả SSD và Cloud")
 	}
 	manifest, err := readManifest(mfPath)
@@ -170,23 +180,29 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if err := safety.CheckManifestShape(manifest, app, ver); err != nil {
 		return "", userErr(400, "Gói sao lưu không hợp lệ: %s", err.Error())
 	}
-	specBytes, err := os.ReadFile(specPath)
-	if err != nil {
-		return "", err
-	}
-	spec, err := decodeObject(specBytes)
-	if err != nil {
-		return "", err
-	}
-	// origin check: a signed manifest must verify and match container_spec.json; an unsigned (older)
-	// backup only with the user's confirmation
+	hashPath := specHashPath(verDir)
+	verified := false
+	// origin check: a signed manifest must verify and match the spec file that was signed
+	// (.enc ciphertext for new encrypted backups, plaintext for older ones). An unsigned backup
+	// only with the user's confirmation.
 	if _, signed := manifest["sig"].(string); signed {
-		specSum, _ := sha256File(specPath, nil)
-		if !e.Signer.Verify(manifest) || specSum != str(manifest, "spec_sha256") {
+		specSum, _ := sha256File(hashPath, nil)
+		verified = e.Signer.Verify(manifest) && specSum == str(manifest, "spec_sha256")
+		if !verified {
 			return "", userErr(400, "Chữ ký gói sao lưu không hợp lệ: gói có thể đã bị sửa đổi. Đã từ chối khôi phục!")
 		}
 	} else if !req.AllowUnverified {
 		return "", errUnverified
+	}
+	spec, err := decodeSpecFile(hashPath, st.Str("encryption_password"))
+	if err != nil {
+		if errors.Is(err, crypt.ErrWrongPassword) {
+			return "", userErr(400, "Giải mã thất bại: Sai mật khẩu!")
+		}
+		if errors.Is(err, crypt.ErrDamaged) {
+			return "", userErr(400, "Giải mã thất bại: gói sao lưu bị hỏng hoặc bị sửa đổi")
+		}
+		return "", err
 	}
 	archive := filepath.Join(verDir, str(manifest, "archive_file"))
 	if _, err := os.Stat(archive); err != nil {
@@ -201,12 +217,32 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		return "", userErr(400, "Lỗi toàn vẹn dữ liệu: Mã SHA-256 không khớp!")
 	}
 	mounts := manifestMounts(manifest)
-	// only into RESTORE_ROOTS; every mount is checked and all refused paths are listed at once
-	var refused []string
+	aliases := []string(nil)
+	if ct, ierr := e.Docker.Inspect(ctx, app); ierr == nil {
+		aliases = composeAliases(ct.Labels())
+	} else if verified {
+		aliases = composeAliases(specLabels(spec))
+	}
+	// A listed mount that fails the owner rule is a hard error. Skipping it would report success
+	// while leaving that data unrestored.
+	var ownerRefused, refused []string
 	for _, m := range mounts {
-		if e.ShouldBackupMount(m.Source, app) && !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
+		if strings.TrimSpace(m.Source) == "" {
+			continue
+		}
+		if !e.ShouldBackupMount(m.Source, app, aliases) {
+			ownerRefused = append(ownerRefused, m.Source)
+			continue
+		}
+		if !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
 			refused = append(refused, m.Source)
 		}
+	}
+	if len(ownerRefused) > 0 {
+		if len(ownerRefused) > 10 {
+			ownerRefused = ownerRefused[:10]
+		}
+		return "", userErr(400, "Mount không thuộc ứng dụng này, đã từ chối khôi phục: %s", strings.Join(ownerRefused, ", "))
 	}
 	if len(refused) > 0 {
 		if len(refused) > 10 {
@@ -278,8 +314,11 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	// apps): left in place. Folders excluded in the app settings are cleared, as before.
 	keep := BuiltinExcludes(app, image)
 	for _, m := range mounts {
-		if !e.ShouldBackupMount(m.Source, app) || !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
+		if strings.TrimSpace(m.Source) == "" {
 			continue
+		}
+		if !e.ShouldBackupMount(m.Source, app, aliases) || !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
+			return "", userErr(400, "Mount không thuộc ứng dụng này, đã từ chối khôi phục: %s", m.Source)
 		}
 		if err := run.check(cancelMsg); err != nil {
 			return "", err
@@ -339,4 +378,63 @@ func isGCMFile(p string) bool {
 	head := make([]byte, 16)
 	n, _ := io.ReadFull(f, head)
 	return crypt.IsCBMENC(head[:n])
+}
+
+// specHashPath is the file whose bytes are manifest spec_sha256.
+// New encrypted backups hash container_spec.json.enc; older ones hash the plaintext spec.
+func specHashPath(verDir string) string {
+	enc := filepath.Join(verDir, "container_spec.json.enc")
+	if fi, err := os.Lstat(enc); err == nil && fi.Mode().IsRegular() {
+		return enc
+	}
+	return filepath.Join(verDir, "container_spec.json")
+}
+
+func hasSpecFile(verDir string) bool {
+	for _, name := range []string{"container_spec.json.enc", "container_spec.json"} {
+		if fi, err := os.Lstat(filepath.Join(verDir, name)); err == nil && fi.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeSpecFile reads the spec. An .enc file is decrypted into memory and never written back
+// next to the archive.
+func decodeSpecFile(path, password string) (map[string]any, error) {
+	var raw []byte
+	var err error
+	if strings.HasSuffix(path, ".enc") {
+		if strings.TrimSpace(password) == "" {
+			return nil, userErr(400, "Bản sao lưu này được mã hóa. Hãy nhập mật khẩu ở tab Cài đặt!")
+		}
+		f, oerr := os.Open(path)
+		if oerr != nil {
+			return nil, oerr
+		}
+		defer f.Close()
+		var buf bytes.Buffer
+		if err = crypt.Decrypt(&buf, f, password, nil); err != nil {
+			return nil, err
+		}
+		raw = buf.Bytes()
+	} else {
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return decodeObject(raw)
+}
+
+func specLabels(spec map[string]any) map[string]string {
+	cfg, _ := spec["Config"].(map[string]any)
+	raw, _ := cfg["Labels"].(map[string]any)
+	out := map[string]string{}
+	for k, v := range raw {
+		if s, ok := v.(string); ok {
+			out[k] = s
+		}
+	}
+	return out
 }

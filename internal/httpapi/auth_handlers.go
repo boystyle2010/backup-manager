@@ -56,6 +56,24 @@ func (s *Server) checkLock(w http.ResponseWriter, ip string) bool {
 	return true
 }
 
+// ipGate holds one IP across the password check and RecordFail / ClearFails.
+// release is safe to call twice; call it before failDelay so the sleep is not inside the lock.
+type ipGate struct {
+	fn   func()
+	held bool
+}
+
+func (s *Server) holdIP(ip string) *ipGate {
+	return &ipGate{fn: s.auth.Hold(ip), held: true}
+}
+
+func (g *ipGate) release() {
+	if g != nil && g.held {
+		g.held = false
+		g.fn()
+	}
+}
+
 var ipParam = regexp.MustCompile(`^[0-9A-Fa-f:.]{2,64}$`)
 
 // unblockIP lifts a block / lock; ?trust=true: the admin knows this IP, it is never blocked again.
@@ -146,12 +164,23 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
+	g := s.holdIP(ip)
+	defer g.release()
 	if !s.checkLock(w, ip) {
 		return
 	}
-	if !s.auth.CheckPassword(truncate(user, 128), truncate(pass, 512)) {
+	relHash, okHash := s.auth.AcquireHash(r.Context())
+	if !okHash {
+		g.release()
+		fail(w, 429, "too_many_attempts")
+		return
+	}
+	good := s.auth.CheckPassword(truncate(user, 128), truncate(pass, 512))
+	relHash()
+	if !good {
 		s.auth.RecordFail(ip, "login")
 		log.Printf("[auth] failed login from %s", ip)
+		g.release()
 		time.Sleep(failDelay)
 		fail(w, 401, "Sai tên đăng nhập hoặc mật khẩu")
 		return
@@ -159,17 +188,20 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// Two-step verification: password is right, now the 6-digit code (or a recovery code).
 	if s.auth.TOTPEnabled() {
 		if strings.TrimSpace(code) == "" {
+			g.release()
 			fail(w, 401, "totp_required")
 			return
 		}
 		if !s.auth.TOTPVerify(truncate(code, 20)) {
 			s.auth.RecordFail(ip, "totp")
+			g.release()
 			time.Sleep(failDelay)
 			fail(w, 401, "totp_invalid")
 			return
 		}
 	}
 	s.auth.ClearFails(ip)
+	g.release()
 	s.sessionResponse(w, r, remember)
 }
 
@@ -207,11 +239,22 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
+	g := s.holdIP(ip)
+	defer g.release()
 	if !s.checkLock(w, ip) {
 		return
 	}
-	if !s.auth.CheckPassword(s.auth.Username(), truncate(cur, 512)) {
+	relHash, okHash := s.auth.AcquireHash(r.Context())
+	if !okHash {
+		g.release()
+		fail(w, 429, "too_many_attempts")
+		return
+	}
+	good := s.auth.CheckPassword(s.auth.Username(), truncate(cur, 512))
+	relHash()
+	if !good {
 		s.auth.RecordFail(ip, "password")
+		g.release()
 		time.Sleep(failDelay)
 		fail(w, 400, "Mật khẩu hiện tại không đúng")
 		return
@@ -220,10 +263,19 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, e)
 		return
 	}
-	if err := s.auth.ChangePassword(nw); err != nil {
+	relHash, okHash = s.auth.AcquireHash(r.Context())
+	if !okHash {
+		g.release()
+		fail(w, 429, "too_many_attempts")
+		return
+	}
+	err := s.auth.ChangePassword(nw)
+	relHash()
+	if err != nil {
 		fail(w, 500, err.Error())
 		return
 	}
+	g.release()
 	// Every old session ends; this device gets a new one.
 	s.sessionResponse(w, r, true)
 }
@@ -238,13 +290,25 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // requirePassword checks the account password for sensitive changes (rate limited).
+// The IP gate is released before this returns, so the caller can Hold again (the mutex is not re-entrant).
 func (s *Server) requirePassword(w http.ResponseWriter, r *http.Request, password string) bool {
 	ip := s.clientIP(r)
+	g := s.holdIP(ip)
+	defer g.release()
 	if !s.checkLock(w, ip) {
 		return false
 	}
-	if !s.auth.CheckPassword(s.auth.Username(), truncate(password, 512)) {
+	relHash, okHash := s.auth.AcquireHash(r.Context())
+	if !okHash {
+		g.release()
+		fail(w, 429, "too_many_attempts")
+		return false
+	}
+	good := s.auth.CheckPassword(s.auth.Username(), truncate(password, 512))
+	relHash()
+	if !good {
 		s.auth.RecordFail(ip, "password")
+		g.release()
 		time.Sleep(failDelay)
 		fail(w, 400, "bad_password")
 		return false

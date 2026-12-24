@@ -1,11 +1,13 @@
 package auth
 
 import (
+	"context"
 	"log"
 	"net"
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boystyle2010/backup-manager/internal/store"
@@ -71,6 +73,58 @@ func (s *Store) ClientIP(peer string, h http.Header) string {
 		return "unknown"
 	}
 	return peer
+}
+
+// ipGate is one IP's mutex. n is how many Hold calls are using it; the map entry goes away at 0.
+type ipGate struct {
+	mu sync.Mutex
+	n  int
+}
+
+// Hold locks this IP from the moment the lock is checked until RecordFail / ClearFails.
+// Release before any artificial delay (the 500ms fail sleep), or the next attempt waits on the sleep.
+// The mutex is not re-entrant: do not call Hold again for the same IP before release.
+func (s *Store) Hold(ip string) (release func()) {
+	s.gateMu.Lock()
+	if s.gates == nil {
+		s.gates = map[string]*ipGate{}
+	}
+	g := s.gates[ip]
+	if g == nil {
+		g = &ipGate{}
+		s.gates[ip] = g
+	}
+	g.n++
+	s.gateMu.Unlock()
+	g.mu.Lock()
+	return func() {
+		g.mu.Unlock()
+		s.gateMu.Lock()
+		g.n--
+		if g.n == 0 {
+			delete(s.gates, ip)
+		}
+		s.gateMu.Unlock()
+	}
+}
+
+// AcquireHash takes one of two scrypt slots. The caller must already know the IP is not locked
+// (Hold is held, LockState was checked). Wait at most 10s, or until ctx ends. On failure the
+// caller releases the IP gate and answers 429. Do not call this while holding s.mu.
+func (s *Store) AcquireHash(ctx context.Context) (release func(), ok bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		return func() { <-s.hashSlots }, true
+	case <-timer.C:
+		return nil, false
+	case <-ctx.Done():
+		return nil, false
+	}
 }
 
 // ---------- access guard (failed sign-ins), same rules and file as app/auth.py ----------

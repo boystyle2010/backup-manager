@@ -22,7 +22,12 @@ func (s *Server) settingsRoutes() {
 		if !safeSeg(w, app) {
 			return
 		}
-		out := appSettingsJSON(s.eng.AppConfig(app), !contains(s.eng.Settings.Load().Strings("excluded_auto_apps"), app))
+		st, err := s.eng.Settings.Load()
+		if err != nil {
+			fail(w, 503, err.Error())
+			return
+		}
+		out := appSettingsJSON(s.eng.AppConfig(app), !contains(st.Strings("excluded_auto_apps"), app))
 		image := ""
 		if ct, err := s.eng.Docker.Inspect(r.Context(), app); err == nil {
 			image = ct.Image()
@@ -36,7 +41,11 @@ func (s *Server) settingsRoutes() {
 	})
 	m.HandleFunc("POST /api/apps/{app}/settings", s.saveAppSettings)
 	m.HandleFunc("POST /api/notify/test", func(w http.ResponseWriter, _ *http.Request) {
-		st := s.eng.Settings.Load()
+		st, err := s.eng.Settings.Load()
+		if err != nil {
+			fail(w, 503, err.Error())
+			return
+		}
 		if len(notify.Channels(st)) == 0 {
 			fail(w, 400, "no_channels")
 			return
@@ -71,7 +80,12 @@ func (s *Server) settingsRoutes() {
 	m.HandleFunc("POST /api/recovery-key/import", func(w http.ResponseWriter, r *http.Request) {
 		b := readBody(r)
 		key, pass := b.str("recovery_key", true, ""), b.str("passphrase", false, "")
+		accountPass := b.str("password", false, "")
 		if b.invalid(w) {
+			return
+		}
+		// Import rewrites the signing keys. Same bar as export, except AUTH_DISABLED (no password to check).
+		if s.auth.Mode() != "disabled" && !s.requirePassword(w, r, accountPass) {
 			return
 		}
 		if err := s.eng.ImportRecoveryKey(key, pass); err != nil {
@@ -143,7 +157,7 @@ func (s *Server) saveAppSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
-	s.eng.Settings.Update(func(st settings.S) {
+	if err := s.eng.Settings.Update(func(st settings.S) {
 		ex := map[string]bool{}
 		for _, x := range st.Strings("excluded_auto_apps") {
 			ex[x] = true
@@ -158,7 +172,10 @@ func (s *Server) saveAppSettings(w http.ResponseWriter, r *http.Request) {
 			list = append(list, x)
 		}
 		st["excluded_auto_apps"] = list
-	})
+	}); err != nil {
+		fail(w, 500, err.Error())
+		return
+	}
 	go s.eng.ApplyRetention(context.Background(), app, nil)
 	writeJSON(w, 200, map[string]any{"ok": true, "settings": appSettingsJSON(cfg, auto)})
 }

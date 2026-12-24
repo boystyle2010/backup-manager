@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -356,6 +357,36 @@ func TestAPITokens(t *testing.T) {
 	}
 	expect(t, s.do("DELETE", "/api/auth/tokens/"+first["id"].(string), nil, cookie(c)), 200, "revoke token")
 	expect(t, s.get("/api/health", bearer(read)), 401, "revoked token")
+}
+
+func TestDamagedConfigFailsClosed(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".auth.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "settings.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := startOn(t, root)
+	h := s.get("/api/health")
+	expect(t, h, 200, "health stays up")
+	if string(h.body) != "{\"status\":\"ok\"}\n" && !strings.Contains(string(h.body), `"status":"ok"`) {
+		t.Fatalf("health body %s", h.body)
+	}
+	if strings.Contains(string(h.body), ".auth.json") || strings.Contains(string(h.body), "settings.json") {
+		t.Fatalf("health names a damaged file: %s", h.body)
+	}
+	st := s.get("/api/auth/status")
+	if st.StatusCode != 503 || !strings.Contains(st.detail(), ".auth.json") || !strings.Contains(st.detail(), "settings.json") {
+		t.Fatalf("status %d %s", st.StatusCode, st.body)
+	}
+	page := s.get("/login")
+	if page.StatusCode != 503 || !strings.Contains(string(page.body), ".auth.json") {
+		t.Fatalf("login page %d %s", page.StatusCode, page.body)
+	}
+	if !strings.Contains(s.log.String(), "scheduler and retention are not started") {
+		t.Fatalf("scheduler still started:\n%s", s.log)
+	}
 }
 
 func homeosTicket(code string, claims map[string]any) string {

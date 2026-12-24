@@ -5,10 +5,12 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/boystyle2010/backup-manager/internal/store"
 )
@@ -103,44 +105,138 @@ func (s S) Copy() S {
 
 // ---- store ----
 
+// ErrDamaged means settings.json exists but cannot be trusted (unreadable, not a regular file,
+// truncated, wrong JSON type, empty object, or a known key with the wrong type). It stays latched
+// until the process exits: Update and Save will not replace the file with defaults.
+var ErrDamaged = errors.New("settings.json damaged")
+
 type Store struct {
-	path string
-	mu   sync.Mutex
+	path    string
+	mu      sync.Mutex
+	damaged atomic.Bool
 }
 
 func NewStore(backupRoot string) *Store {
 	return &Store{path: filepath.Join(backupRoot, "settings.json")}
 }
 
-func (st *Store) Load() S {
-	out := Defaults()
+// Damaged reports the latch, probing the file once if it is not latched yet.
+func (st *Store) Damaged() bool {
+	if st.damaged.Load() {
+		return true
+	}
+	_, err := st.Load()
+	return errors.Is(err, ErrDamaged)
+}
+
+// Load returns defaults only when the file is missing (ENOENT). Any other problem latches ErrDamaged.
+// A partial object (at least one key, known keys of the right type) is a valid older file.
+func (st *Store) Load() (S, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.loadLocked()
+}
+
+func (st *Store) loadLocked() (S, error) {
+	if st.damaged.Load() {
+		return nil, ErrDamaged
+	}
+	fi, err := os.Lstat(st.path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Defaults(), nil
+		}
+		st.damaged.Store(true)
+		return nil, ErrDamaged
+	}
+	if !fi.Mode().IsRegular() {
+		st.damaged.Store(true)
+		return nil, ErrDamaged
+	}
 	b, err := os.ReadFile(st.path)
 	if err != nil {
-		return out
+		st.damaged.Store(true)
+		return nil, ErrDamaged
 	}
 	var data map[string]any
-	if json.Unmarshal(b, &data) != nil || data == nil {
-		return out
+	if json.Unmarshal(b, &data) != nil || len(data) == 0 {
+		st.damaged.Store(true)
+		return nil, ErrDamaged
 	}
+	if !settingsTypesOK(data) {
+		st.damaged.Store(true)
+		return nil, ErrDamaged
+	}
+	out := Defaults()
 	for k, v := range data {
 		out[k] = v
 	}
-	return out
+	return out, nil
+}
+
+// settingsTypesOK checks keys this version knows. Unknown keys are kept (forward compatible).
+// null is allowed only where the default is null (last_cloud_error). Numbers from JSON are float64.
+func settingsTypesOK(data map[string]any) bool {
+	defs := Defaults()
+	for k, v := range data {
+		def, known := defs[k]
+		if !known {
+			continue
+		}
+		if !settingTypeOK(def, v) {
+			return false
+		}
+	}
+	return true
+}
+
+func settingTypeOK(def, v any) bool {
+	if def == nil {
+		_, str := v.(string)
+		return v == nil || str
+	}
+	switch def.(type) {
+	case bool:
+		_, ok := v.(bool)
+		return ok
+	case string:
+		_, ok := v.(string)
+		return ok
+	case int, int64, float64, json.Number:
+		switch v.(type) {
+		case float64, int, int64, json.Number:
+			return true
+		default:
+			return false
+		}
+	case []any:
+		_, ok := v.([]any)
+		return ok
+	default:
+		return true
+	}
 }
 
 func (st *Store) Save(s S) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	if _, err := st.loadLocked(); err != nil {
+		return err
+	}
 	return store.WriteJSON(st.path, map[string]any(s))
 }
 
 // Update loads, changes and saves under one lock (for server-managed keys such as last_cloud_sync).
-func (st *Store) Update(fn func(S)) {
+// It does not write when the file is damaged.
+func (st *Store) Update(fn func(S)) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	s := st.Load()
+	s, err := st.loadLocked()
+	if err != nil {
+		return err
+	}
 	fn(s)
-	_ = store.WriteJSON(st.path, map[string]any(s))
+	return store.WriteJSON(st.path, map[string]any(s))
 }
 
 // Change validates and saves a user edit under the same lock as Update, so a background job writing
@@ -148,7 +244,11 @@ func (st *Store) Update(fn func(S)) {
 func (st *Store) Change(fn func(cur S) (S, error)) (S, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	next, err := fn(st.Load())
+	cur, err := st.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	next, err := fn(cur)
 	if err != nil {
 		return nil, err
 	}

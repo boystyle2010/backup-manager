@@ -107,12 +107,21 @@ func (e *Engine) cloudFileIndex(run *Run, remote string) map[string]int64 {
 // what is on the Cloud (manifest + archive present, same size as on the SSD).
 func (e *Engine) Verify(run *Run, trigger string) {
 	defer run.Finish()
+	if e.Signer.Damaged() {
+		run.Update(false, "verify", "Không kiểm tra được", KeysDamagedDetail, 100, "error")
+		e.Hist.Add("verify", "error", "Kiểm tra bản sao lưu", time.Now(), KeysDamagedDetail, trigger, nil, 0)
+		return
+	}
 	started := time.Now()
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		run.Update(false, "verify", "Không kiểm tra được", err.Error(), 100, "error")
+		return
+	}
 	run.Update(true, "verify", "Đang kiểm tra bản sao lưu...", "Đọc danh sách bản lưu", 3, "running")
 	items := []map[string]any{}
 	problems := 0
-	err := func() error {
+	err = func() error {
 		var ssd []map[string]any
 		for _, b := range e.MergedBackups() {
 			if b["on_ssd"] == true {
@@ -138,7 +147,7 @@ func (e *Engine) Verify(run *Run, trigger string) {
 					return err
 				}
 				if _, signed := mf["sig"].(string); signed {
-					specSum, _ := sha256File(filepath.Join(d, "container_spec.json"), nil)
+					specSum, _ := sha256File(specHashPath(d), nil)
 					if !e.Signer.Verify(mf) || specSum != str(mf, "spec_sha256") {
 						issues = append(issues, "signature mismatch")
 					}

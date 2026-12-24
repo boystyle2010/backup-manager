@@ -98,6 +98,21 @@ func haClean() {
 
 // BackupApp backs up one app. manage = this is a single-app task (it owns the progress bar).
 func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[string]any, err error) {
+	if e.Signer.Damaged() {
+		return nil, errKeysDamaged()
+	}
+	if e.isSelf(app) {
+		return nil, userErr(400, "Không sao lưu chính Backup Manager")
+	}
+	st, err := e.Settings.Load()
+	if err != nil {
+		return nil, err
+	}
+	// Encryption on with an empty password must fail before any version directory, stop or hook.
+	// Not a SkipError: the batch must not treat it as "too big, continue quietly".
+	if st.Bool("encryption_enabled") && strings.TrimSpace(st.Str("encryption_password")) == "" {
+		return nil, userErr(400, "Mã hoá đang bật nhưng mật khẩu trống. Đã từ chối trước khi tạo bản sao lưu.")
+	}
 	if err := run.check("Đã hủy tiến trình sao lưu"); err != nil {
 		return nil, err
 	}
@@ -109,7 +124,6 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	if err != nil {
 		return nil, err
 	}
-	st := e.Settings.Load()
 	cfg := e.AppConfig(app)
 	maxGB := st.Float("max_app_size_gb", 10)
 	minFreeGB := st.Float("min_free_ssd_gb", 5)
@@ -126,10 +140,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	}
 	upd("Đang kiểm tra dung lượng "+app+"...", "Đo kích thước AppData & kiểm tra giới hạn SSD", 10)
 	mounts := ct.Mounts()
+	aliases := composeAliases(ct.Labels())
 	excludes := excludesFor(app, ct.Image(), cfg.Excludes)
 	var est int64
 	for _, m := range mounts {
-		if !e.ShouldBackupMount(m.Source, app) {
+		if !e.ShouldBackupMount(m.Source, app, aliases) {
 			continue
 		}
 		if _, err := os.Stat(m.Source); err != nil {
@@ -212,7 +227,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	if app == "homeassistant" && (st["ha_auto_clean"] == nil || st.Bool("ha_auto_clean")) {
 		haClean()
 	}
-	backedUp, err := e.writeArchive(run, archive, useZstd, specFile, mounts, app, excludes, limit, minFree, maxGB, minFreeGB)
+	backedUp, err := e.writeArchive(run, archive, useZstd, specFile, mounts, app, aliases, excludes, limit, minFree, maxGB, minFreeGB)
 	if err != nil {
 		return nil, err
 	}
@@ -230,10 +245,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	}
 
 	final, encrypted := archive, false
-	if st.Bool("encryption_enabled") && st.Str("encryption_password") != "" {
+	password := st.Str("encryption_password")
+	if st.Bool("encryption_enabled") {
 		upd("Đang mã hóa "+app+"...", "Mã hóa AES-256-GCM", 65)
 		final = archive + ".enc"
-		if err := encryptFile(archive, final, st.Str("encryption_password"), func() error { return run.check(cancelMsg) }); err != nil {
+		if err := encryptFile(archive, final, password, func() error { return run.check(cancelMsg) }); err != nil {
 			if isCancel(err) {
 				return nil, err
 			}
@@ -258,7 +274,24 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	} else if rawMB > 0 {
 		sizeMB = 0.01
 	}
-	specSum, err := sha256File(specFile, nil)
+	// New encrypted backups: spec_sha256 is the ciphertext of container_spec.json.enc, and the
+	// plaintext sibling is removed before any sync. Older encrypted backups keep a plaintext spec
+	// (their spec_sha256 is that file) and are left on disk.
+	specHashFile := specFile
+	if encrypted {
+		encSpec := specFile + ".enc"
+		if err := encryptFile(specFile, encSpec, password, func() error { return run.check(cancelMsg) }); err != nil {
+			if isCancel(err) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("Mã hóa container_spec thất bại, đã hủy bản sao lưu: %s", cut(err.Error(), 200))
+		}
+		if err := os.Remove(specFile); err != nil {
+			return nil, err
+		}
+		specHashFile = encSpec
+	}
+	specSum, err := sha256File(specHashFile, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +309,9 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		"mounts_map": backedUp, "synced_cloud": false,
 	}
 	// HMAC signature: a manifest / container_spec changed on the Cloud is refused at restore
-	manifest["sig"] = e.Signer.Sign(manifest)
+	if manifest["sig"] = e.Signer.Sign(manifest); manifest["sig"] == "" {
+		return nil, errKeysDamaged()
+	}
 	mfPath := filepath.Join(target, "manifest.json")
 	if err := writeJSON(mfPath, manifest); err != nil {
 		return nil, err
@@ -318,7 +353,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 }
 
 func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile string, mounts []docker.Mount, app string,
-	excludes []string, limit, minFree int64, maxGB, minFreeGB float64) ([]any, error) {
+	aliases []string, excludes []string, limit, minFree int64, maxGB, minFreeGB float64) ([]any, error) {
 	w, err := newArchiveWriter(archive, useZstd)
 	if err != nil {
 		return nil, err
@@ -352,7 +387,7 @@ func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile s
 		if err := run.check("Đã hủy tiến trình sao lưu"); err != nil {
 			return fail(err)
 		}
-		if !e.ShouldBackupMount(m.Source, app) {
+		if !e.ShouldBackupMount(m.Source, app, aliases) {
 			continue
 		}
 		if _, err := os.Stat(m.Source); err != nil {

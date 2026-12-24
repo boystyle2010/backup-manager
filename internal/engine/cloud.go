@@ -14,6 +14,80 @@ import (
 	"github.com/boystyle2010/backup-manager/internal/settings"
 )
 
+// plaintextSpecExcludes drops a plaintext container_spec.json when container_spec.json.enc is
+// already beside it, and returns rclone filters anchored to src. Only encrypted versions are
+// excluded, so an unencrypted backup still uploads its plaintext spec. A relative path (with a
+// slash, or a leading /) is required: a bare filename would hide every container_spec.json in the
+// transfer, including unencrypted ones.
+func plaintextSpecExcludes(src string) []string {
+	var filters []string
+	add := func(verDir string) {
+		if !encryptedSpecOnDisk(verDir) {
+			return
+		}
+		rel, err := filepath.Rel(src, filepath.Join(verDir, "container_spec.json"))
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return
+		}
+		filters = append(filters, "--exclude", "/"+filepath.ToSlash(rel))
+	}
+	if _, err := os.Stat(filepath.Join(src, "manifest.json")); err == nil {
+		add(src)
+		return filters
+	}
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		return nil
+	}
+	sawVersion := false
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		child := filepath.Join(src, e.Name())
+		if _, err := os.Stat(filepath.Join(child, "manifest.json")); err == nil {
+			sawVersion = true
+			add(child)
+		}
+	}
+	if sawVersion {
+		return filters
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		vers, err := os.ReadDir(filepath.Join(src, e.Name()))
+		if err != nil {
+			continue
+		}
+		for _, v := range vers {
+			if !v.IsDir() {
+				continue
+			}
+			verDir := filepath.Join(src, e.Name(), v.Name())
+			if _, err := os.Stat(filepath.Join(verDir, "manifest.json")); err == nil {
+				add(verDir)
+			}
+		}
+	}
+	return filters
+}
+
+// encryptedSpecOnDisk reports whether this version's plaintext spec must stay off the cloud.
+// When the .enc sibling exists the plaintext is deleted. An older encrypted backup that only has
+// the plaintext spec is excluded from upload but the local file is kept (restore still hashes it).
+func encryptedSpecOnDisk(verDir string) bool {
+	plain := filepath.Join(verDir, "container_spec.json")
+	enc := plain + ".enc"
+	if fi, err := os.Lstat(enc); err == nil && fi.Mode().IsRegular() {
+		_ = os.Remove(plain)
+		return true
+	}
+	m, err := readManifest(filepath.Join(verDir, "manifest.json"))
+	return err == nil && truthy(m["encrypted"])
+}
+
 // tempExcludes: temporary files of restore / verify are never uploaded.
 var tempExcludes = []string{"--exclude", "decrypted_temp.*", "--exclude", "decompressed_temp.tar",
 	"--exclude", ".verify_dec*", "--exclude", "extract_tmp/**", "--exclude", "*.tmp"}
@@ -41,7 +115,10 @@ func (e *Engine) rcloneTask(run *Run, timeout time.Duration, args ...string) (rc
 
 // SyncToCloud uploads ALL, one app, or one version (ver != "") to the primary remote and the mirror.
 func (e *Engine) SyncToCloud(run *Run, app, ver string, progress bool) (bool, string) {
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		return false, err.Error()
+	}
 	remote := st.Remote()
 	if remote == "" {
 		return false, "Chưa nhập đường dẫn Rclone Remote"
@@ -84,6 +161,7 @@ func (e *Engine) SyncToCloud(run *Run, app, ver string, progress bool) (bool, st
 	cp := func(d string) (rclone.Result, error) {
 		args := append([]string{"copy", src, d, "--transfers", "4", "--checkers", "8", "--contimeout", "15s",
 			"--timeout", "60s", "--exclude", "cloud_index_cache.json"}, tempExcludes...)
+		args = append(args, plaintextSpecExcludes(src)...)
 		return e.rcloneTask(run, time.Hour, append(args, bwlimit(st)...)...)
 	}
 	fail := func(err error) (bool, string) {
@@ -194,7 +272,12 @@ func allOr(app string) string {
 func (e *Engine) CloudPullJob(run *Run, app string) {
 	defer run.Finish()
 	started := time.Now()
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		run.Update(false, "cloud_pull", "Lỗi tải từ Cloud", err.Error(), 100, "error")
+		e.Hist.Add("cloud_pull", "error", fmt.Sprintf("Tải từ Cloud (%s)", allOr(app)), started, err.Error(), "manual", nil, 0)
+		return
+	}
 	remote := st.Remote()
 	label := "Tất cả ứng dụng"
 	if app != "ALL" {
@@ -250,7 +333,10 @@ func (e *Engine) purgeCloud(target string) {
 
 // DeleteBackup removes one version (or ALL of an app) from ssd, cloud or both.
 func (e *Engine) DeleteBackup(app, ver, target string) string {
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		st = nil
+	}
 	appDir := filepath.Join(e.appsDir(), app)
 	cloudOK := st.Remote() != "" && len(e.Rclone.Remotes()) > 0
 	defer e.InvalidateSizes()
@@ -297,8 +383,12 @@ func (e *Engine) DeleteBackup(app, ver, target string) string {
 
 // CloudApps lists the app folders on the primary remote (or the cache when it cannot be listed).
 func (e *Engine) CloudApps(ctx context.Context) []string {
-	remote := e.Settings.Load().Remote()
 	out := []string{}
+	st, err := e.Settings.Load()
+	if err != nil {
+		return out
+	}
+	remote := st.Remote()
 	if remote == "" || len(e.Rclone.Remotes()) == 0 {
 		return out
 	}
@@ -323,7 +413,10 @@ func (e *Engine) CloudApps(ctx context.Context) []string {
 
 // CloudTest lists the remote folder and asks for the quota (rclone about; not every backend has it).
 func (e *Engine) CloudTest(ctx context.Context, which int) (map[string]any, error) {
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		return nil, err
+	}
 	key := "rclone_remote"
 	if which != 1 {
 		key = "rclone_remote_2"

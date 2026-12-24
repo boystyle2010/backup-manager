@@ -31,7 +31,8 @@ func (s *Server) cloudRoutes() {
 		if b.invalid(w) || !safeSeg(w, app) {
 			return
 		}
-		if s.eng.Settings.Load().Remote() == "" || len(s.eng.Rclone.Remotes()) == 0 {
+		st, err := s.eng.Settings.Load()
+		if err != nil || st.Remote() == "" || len(s.eng.Rclone.Remotes()) == 0 {
 			fail(w, 400, "Chưa cấu hình kết nối Cloud (rclone.conf)")
 			return
 		}

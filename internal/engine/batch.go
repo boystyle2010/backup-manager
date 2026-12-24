@@ -37,7 +37,10 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 			}
 			if t.Auto {
 				label = "Sao lưu tự động theo lịch trình (Auto Cron)"
-				st := e.Settings.Load()
+				st, lerr := e.Settings.Load()
+				if lerr != nil {
+					return lerr
+				}
 				excluded := map[string]bool{}
 				for _, x := range st.Strings("excluded_auto_apps") {
 					excluded[x] = true
@@ -168,7 +171,10 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 	if final == "cancelled" {
 		return
 	}
-	st := e.Settings.Load()
+	st, lerr := e.Settings.Load()
+	if lerr != nil {
+		return
+	}
 	lines := []string{fmt.Sprintf("%s: %d (%s MB)", notify.T(st, "saved"), len(succeeded), pyFloat(roundN(totalMB, 1)))}
 	if len(bad) > 0 {
 		var parts []string

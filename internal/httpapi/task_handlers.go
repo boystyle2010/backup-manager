@@ -62,6 +62,9 @@ func (s *Server) taskRoutes() {
 	m.HandleFunc("DELETE /api/backup/{app}/{ver}", s.deleteBackup)
 	m.HandleFunc("POST /api/restore", s.restore)
 	m.HandleFunc("POST /api/verify/run", func(w http.ResponseWriter, _ *http.Request) {
+		if s.refuseKeys(w) {
+			return
+		}
 		run := s.eng.Tasks.Claim("verify", "Đang kiểm tra bản sao lưu...", "Đang chuẩn bị...", 2)
 		if run == nil {
 			fail(w, 400, busyMsg)
@@ -88,7 +91,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Docker: "+err.Error())
 		return
 	}
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		fail(w, 503, err.Error())
+		return
+	}
 	ssd, cloud, all := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	backups := make([]map[string]any, 0, len(merged))
 	for _, b := range merged {
@@ -148,7 +155,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) backupApp(w http.ResponseWriter, r *http.Request) {
 	app := r.PathValue("app")
-	if !safeSeg(w, app) {
+	if !safeSeg(w, app) || s.refuseSelf(w, app) || s.refuseKeys(w) {
 		return
 	}
 	run := s.eng.Tasks.Claim("backup", "Khởi tạo sao lưu ("+app+")...", "Đang chuẩn bị...", 5)
@@ -180,8 +187,13 @@ func (s *Server) backupBatch(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Chưa chọn ứng dụng nào!")
 		return
 	}
-	if !safeSeg(w, names...) {
+	if !safeSeg(w, names...) || s.refuseKeys(w) {
 		return
+	}
+	for _, n := range names {
+		if s.refuseSelf(w, n) {
+			return
+		}
 	}
 	detail := ""
 	for i, n := range names {
@@ -215,12 +227,28 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"status": s.eng.DeleteBackup(app, ver, target), "target": target})
 }
 
+func (s *Server) refuseSelf(w http.ResponseWriter, app string) bool {
+	if !s.eng.IsSelf(app) {
+		return false
+	}
+	fail(w, 400, "Không sao lưu hoặc khôi phục chính Backup Manager")
+	return true
+}
+
+func (s *Server) refuseKeys(w http.ResponseWriter) bool {
+	if !s.eng.Signer.Damaged() {
+		return false
+	}
+	fail(w, 503, engine.KeysDamagedDetail)
+	return true
+}
+
 func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	b := readBody(r)
 	req := engine.RestoreRequest{App: b.str("app_name", true, ""), Version: b.str("version_id", true, ""),
 		Source: b.str("source", false, "ssd"), Recreate: b.boolean("recreate_container", false),
 		AllowUnverified: b.boolean("allow_unverified", false)}
-	if b.invalid(w) || !safeSeg(w, req.App, req.Version) {
+	if b.invalid(w) || !safeSeg(w, req.App, req.Version) || s.refuseSelf(w, req.App) || s.refuseKeys(w) {
 		return
 	}
 	if req.Source != "ssd" && req.Source != "cloud" {

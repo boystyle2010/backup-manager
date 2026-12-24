@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -53,6 +54,12 @@ type Store struct {
 	guard    *guardFile
 	lockFor  time.Duration
 
+	// authDamaged latches a bad .auth.json. It is not s.mu: CreateFirstAccount holds s.mu and calls Mode.
+	authDamaged atomic.Bool
+	gateMu      sync.Mutex
+	gates       map[string]*ipGate
+	hashSlots   chan struct{} // at most 2 concurrent scrypts
+
 	// OnEvent(kind, ip, info) is called after "ip_locked" / "ip_blocked" (history, notification).
 	OnEvent func(kind, ip string, info map[string]any)
 }
@@ -65,6 +72,7 @@ func New(o Options) (*Store, error) {
 		dir: o.DataDir, envUser: o.AdminUser, envPass: o.AdminPass, disabled: o.Disabled,
 		nonces: map[string]int64{}, fails: map[string][]time.Time{},
 		trusted: parseNetworks(o.TrustedProxies), lockFor: 300 * time.Second,
+		gates: map[string]*ipGate{}, hashSlots: make(chan struct{}, 2),
 	}
 	if o.LockSeconds > 0 {
 		s.lockFor = time.Duration(o.LockSeconds) * time.Second
@@ -109,8 +117,14 @@ type account struct {
 	Created int64       `json:"created,omitempty"`
 }
 
-// Mode is "disabled", "env", "stored" or "setup".
+// Mode is "disabled", "env", "stored", "setup" or "damaged".
+// A damaged .auth.json wins over env and AUTH_DISABLED: delete the file and restart to recover
+// (deleting it drops the account and opens setup, unless env / AUTH_DISABLED applies).
 func (s *Store) Mode() string {
+	s.refreshAuth()
+	if s.authDamaged.Load() {
+		return "damaged"
+	}
 	switch {
 	case s.disabled:
 		return "disabled"
@@ -122,7 +136,54 @@ func (s *Store) Mode() string {
 	return "setup"
 }
 
+// Damaged reports the .auth.json latch (and probes the file if it is not latched yet).
+func (s *Store) Damaged() bool {
+	s.refreshAuth()
+	return s.authDamaged.Load()
+}
+
+// refreshAuth latches anything except a missing file or a real account object.
+// Only ENOENT is "no account" (setup). {}, truncated JSON, a directory, a symlink or a wrong type is damaged.
+func (s *Store) refreshAuth() {
+	if s.authDamaged.Load() {
+		return
+	}
+	p := s.path(".auth.json")
+	fi, err := os.Lstat(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return
+		}
+		s.authDamaged.Store(true)
+		return
+	}
+	if !fi.Mode().IsRegular() {
+		s.authDamaged.Store(true)
+		return
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		s.authDamaged.Store(true)
+		return
+	}
+	var raw map[string]any
+	if json.Unmarshal(b, &raw) != nil || len(raw) == 0 {
+		s.authDamaged.Store(true)
+		return
+	}
+	user, uOK := raw["user"].(string)
+	hash, hOK := raw["hash"].(string)
+	salt, sOK := raw["salt"].(string)
+	if !uOK || !hOK || !sOK || user == "" || hash == "" || salt == "" {
+		s.authDamaged.Store(true)
+	}
+}
+
 func (s *Store) stored() *account {
+	s.refreshAuth()
+	if s.authDamaged.Load() {
+		return nil
+	}
 	var a account
 	if store.ReadJSON(s.path(".auth.json"), &a) != nil || a.User == "" || a.Hash == "" || a.Salt == "" {
 		return nil
@@ -164,6 +225,9 @@ func (s *Store) CheckPassword(username, password string) bool {
 		return uok && pok
 	case "stored":
 		a := s.stored()
+		if a == nil {
+			return false
+		}
 		uok := subtle.ConstantTimeCompare(u, []byte(strings.ToLower(a.User))) == 1
 		h, err := hashPassword(password, a.Salt)
 		pok := err == nil && subtle.ConstantTimeCompare([]byte(h), []byte(a.Hash)) == 1
@@ -172,17 +236,30 @@ func (s *Store) CheckPassword(username, password string) bool {
 	return false
 }
 
-// CreateFirstAccount only succeeds while no account exists.
+// CreateFirstAccount only succeeds while no account exists. The password is hashed outside s.mu.
 func (s *Store) CreateFirstAccount(username, password string) bool {
+	if s.Mode() != "setup" {
+		return false
+	}
+	salt := randHex(16)
+	h, err := hashPassword(password, salt)
+	if err != nil {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Mode() != "setup" {
 		return false
 	}
-	return s.saveAccount(username, password, 1) == nil
+	return s.writeAccount(username, salt, h, 1) == nil
 }
 
 func (s *Store) ChangePassword(newPassword string) error {
+	salt := randHex(16)
+	h, err := hashPassword(newPassword, salt)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.stored()
@@ -193,21 +270,19 @@ func (s *Store) ChangePassword(newPassword string) error {
 	if a.Ver == "" {
 		ver = 1
 	}
-	if err := s.saveAccount(a.User, newPassword, ver+1); err != nil {
+	if err := s.writeAccount(a.User, salt, h, ver+1); err != nil {
 		return err
 	}
 	s.sessions = map[string]*Session{}
 	return s.saveSessions()
 }
 
-func (s *Store) saveAccount(username, password string, ver int64) error {
-	salt := randHex(16)
-	h, err := hashPassword(password, salt)
-	if err != nil {
-		return err
+func (s *Store) writeAccount(username, salt, hash string, ver int64) error {
+	if s.authDamaged.Load() {
+		return fmt.Errorf("auth file damaged")
 	}
 	return store.WriteJSON(s.path(".auth.json"), account{
-		User: strings.TrimSpace(username), Salt: salt, Hash: h,
+		User: strings.TrimSpace(username), Salt: salt, Hash: hash,
 		Ver: json.Number(fmt.Sprint(ver)), Created: time.Now().Unix(),
 	})
 }

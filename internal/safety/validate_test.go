@@ -3,6 +3,8 @@ package safety
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -56,6 +58,39 @@ func TestSignerAndRecoveryKey(t *testing.T) {
 	data, err := DecryptRecoveryKey(key, "pass phrase")
 	if err != nil || len(data["manifest_keys"].([]any)) != 1 {
 		t.Fatalf("%v %v", data, err)
+	}
+}
+
+func TestDamagedKeysAreNotRotated(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, ".manifest_keys")
+	orig := []byte(`{"no":"keys"}`)
+	if err := os.WriteFile(p, orig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSigner(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Damaged() {
+		t.Fatal("want damaged")
+	}
+	if s.Sign(map[string]any{"app_name": "a"}) != "" || s.Verify(map[string]any{"sig": "00"}) {
+		t.Fatal("damaged signer still signed")
+	}
+	b, err := os.ReadFile(p)
+	if err != nil || string(b) != string(orig) {
+		t.Fatalf("key file overwritten: %s", b)
+	}
+	if err := s.AddKeys([]any{"abcd"}); !errors.Is(err, ErrKeysDamaged) {
+		t.Fatal(err)
+	}
+	good := strings.Repeat("ab", 32)
+	if err := s.AddKeys([]any{good}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Damaged() || len(s.Keys()) != 1 || s.Keys()[0] != good {
+		t.Fatalf("import did not repair: damaged=%v keys=%v", s.Damaged(), s.Keys())
 	}
 }
 

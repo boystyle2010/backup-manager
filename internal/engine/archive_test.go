@@ -98,3 +98,22 @@ func TestExtractRefusesEscapes(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractSymlinkDoesNotCreateOutside(t *testing.T) {
+	outside := t.TempDir()
+	var buf bytes.Buffer
+	w := newTarW(&buf)
+	w.link("l", outside)
+	w.file("l/pwned/x")
+	w.Close()
+	out := t.TempDir()
+	if err := extract(&buf, out, func() error { return nil }); err == nil {
+		t.Fatal("symlink escape accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(outside, "pwned")); err == nil {
+		t.Fatal("extract created a directory outside dest")
+	}
+	if _, err := os.Lstat(filepath.Join(out, "l")); err != nil {
+		t.Fatal("the symlink itself should still be extracted")
+	}
+}

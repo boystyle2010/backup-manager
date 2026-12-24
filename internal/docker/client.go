@@ -127,6 +127,32 @@ func (c Container) NetworkMode() string {
 	return "default"
 }
 
+// Labels are Config.Labels (docker inspect). Values that are not strings are skipped.
+func (c Container) Labels() map[string]string {
+	cfg, _ := c["Config"].(map[string]any)
+	if cfg == nil {
+		return nil
+	}
+	return stringMap(cfg["Labels"])
+}
+
+func stringMap(v any) map[string]string {
+	switch m := v.(type) {
+	case map[string]string:
+		return m
+	case map[string]any:
+		out := make(map[string]string, len(m))
+		for k, val := range m {
+			if s, ok := val.(string); ok {
+				out[k] = s
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
 // Mount is one entry of "Mounts".
 type Mount struct{ Type, Source, Destination string }
 

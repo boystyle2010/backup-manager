@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"context"
+	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -117,6 +118,14 @@ func isUnsafe(method string) bool {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	s.securityHeaders(w.Header(), r)
+	// /api/health is not failed closed: Docker HEALTHCHECK and CasaOS only accept 200.
+	// Token checks still apply (a bad bearer token is 401, including on health).
+	if path != "/api/health" {
+		if files := s.damagedFiles(); len(files) > 0 {
+			s.writeDamaged(w, r, files)
+			return
+		}
+	}
 	api := strings.HasPrefix(path, "/api/")
 	// A blocked IP gets nothing but health / status (the login page then explains why).
 	if api && path != "/api/health" && path != "/api/auth/status" && s.auth.LockState(s.clientIP(r)) == "blocked" {
@@ -167,3 +176,34 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clientIP(r *http.Request) string { return s.auth.ClientIP(peerIP(r), r.Header) }
+
+// damagedFiles is .auth.json and/or settings.json. .manifest_keys is not here: a bad key file
+// only blocks backup, restore and verify.
+func (s *Server) damagedFiles() []string {
+	var files []string
+	if s.auth.Damaged() {
+		files = append(files, ".auth.json")
+	}
+	if s.eng.Settings.Damaged() {
+		files = append(files, "settings.json")
+	}
+	return files
+}
+
+func damagedDetail(files []string) string {
+	return "Cấu hình hỏng (" + strings.Join(files, ", ") + "). Sửa file hoặc xoá rồi khởi động lại tiến trình. " +
+		"Xoá .auth.json sẽ mất tài khoản và mở màn hình tạo tài khoản mới. " +
+		"Xoá settings.json trở về mặc định (mã hoá tắt, giữ 5 bản). " +
+		"Trạng thái này giữ đến khi khởi động lại."
+}
+
+func (s *Server) writeDamaged(w http.ResponseWriter, r *http.Request, files []string) {
+	msg := damagedDetail(files)
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeJSON(w, 503, map[string]any{"detail": msg, "files": files})
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(503)
+	_, _ = w.Write([]byte("<!doctype html><meta charset=utf-8><title>Backup Manager</title><p>" + html.EscapeString(msg) + "</p>"))
+}

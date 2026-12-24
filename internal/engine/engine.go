@@ -93,6 +93,12 @@ func isCancel(err error) bool {
 
 func isNoSpace(err error) bool { return errors.Is(err, syscall.ENOSPC) }
 
+// KeysDamagedDetail is the API/task text when .manifest_keys cannot be read.
+// Do not tell the user to delete it: a missing file mints a new key and old signatures stop verifying.
+const KeysDamagedDetail = "keys_damaged: file .manifest_keys bị hỏng. Sửa file hoặc nhập khoá khôi phục. Đừng xoá file này — thiếu file sẽ tạo khoá mới và chữ ký cũ hết hiệu lực."
+
+func errKeysDamaged() error { return &UserError{503, KeysDamagedDetail} }
+
 // ---- small helpers ----
 
 // readManifest reads a manifest.json, keeping numbers as written (json.Number).
@@ -175,10 +181,11 @@ func logf(format string, a ...any) { log.Printf(format, a...) }
 
 // notifyEvent sends a notification in the background when the user's rule allows it.
 func (e *Engine) notifyEvent(level, titleKey, message, event string, extra map[string]any) {
-	st := e.Settings.Load()
-	if notify.ShouldSend(st, level) {
-		go notify.Send(st, notify.T(st, titleKey), message, level, event, extra)
+	st, err := e.Settings.Load()
+	if err != nil || !notify.ShouldSend(st, level) {
+		return
 	}
+	go notify.Send(st, notify.T(st, titleKey), message, level, event, extra)
 }
 
 // Notify is notifyEvent for other packages (the HTTP layer: blocked IPs).

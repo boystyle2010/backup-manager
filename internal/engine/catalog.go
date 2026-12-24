@@ -45,7 +45,10 @@ func (e *Engine) saveCloudCache(c map[string]map[string]any) {
 
 // RefreshCloudCache lists the manifests on the primary remote and updates the cache.
 func (e *Engine) RefreshCloudCache(ctx context.Context) map[string]map[string]any {
-	remote := e.Settings.Load().Remote()
+	remote := ""
+	if st, err := e.Settings.Load(); err == nil {
+		remote = st.Remote()
+	}
 	if remote == "" || len(e.Rclone.Remotes()) == 0 {
 		return e.loadCloudCache()
 	}
@@ -152,7 +155,8 @@ func (e *Engine) MergedBackups() []map[string]any {
 var ignoredMountSources = []string{"/var/run/docker.sock", "/etc/localtime", "/etc/timezone", "/run/dbus", "/dev", "/sys", "/proc"}
 
 // ShouldBackupMount: which mounts of an app hold its data (not system paths, not other apps' AppData).
-func (e *Engine) ShouldBackupMount(source, app string) bool {
+// aliases are extra AppData owners, usually the compose project name (one path segment, no slash).
+func (e *Engine) ShouldBackupMount(source, app string, aliases []string) bool {
 	src := strings.TrimRight(source, "/")
 	br := strings.TrimRight(e.Cfg.BackupRoot, "/")
 	switch src {
@@ -162,14 +166,12 @@ func (e *Engine) ShouldBackupMount(source, app string) bool {
 	if strings.HasPrefix(src, br+"/") {
 		return false
 	}
-	// never back up / overwrite another app's AppData folder
+	// never back up / overwrite another app's AppData folder. The folder name must be this container
+	// or its compose project — "backup" must not match "backup-manager".
 	if app != "" && strings.HasPrefix(src, AppDataDir+"/") {
 		parts := strings.Split(src, "/")
-		if len(parts) >= 4 {
-			owner, a := strings.ToLower(parts[3]), strings.ToLower(app)
-			if owner != a && !strings.Contains(owner, a) && !strings.Contains(a, owner) {
-				return false
-			}
+		if len(parts) >= 4 && !mountOwned(parts[3], app, aliases) {
+			return false
 		}
 	}
 	for _, ig := range ignoredMountSources {
@@ -180,9 +182,35 @@ func (e *Engine) ShouldBackupMount(source, app string) bool {
 	return true
 }
 
+// mountOwned is an exact path segment: the container name, or a compose project alias.
+func mountOwned(owner, app string, aliases []string) bool {
+	if owner == app {
+		return true
+	}
+	for _, a := range aliases {
+		if a != "" && owner == a {
+			return true
+		}
+	}
+	return false
+}
+
+// composeAliases is com.docker.compose.project when it is a single safe path segment.
+// A value with a slash is ignored (it is not a folder name under AppData).
+func composeAliases(labels map[string]string) []string {
+	p := labels["com.docker.compose.project"]
+	if p == "" || p == "." || p == ".." || strings.ContainsAny(p, "/\\\x00") {
+		return nil
+	}
+	return []string{p}
+}
+
 func (e *Engine) isSelf(name string) bool {
 	return name == e.Cfg.SelfContainer || name == "backup-manager" || name == "casaos-backup-manager"
 }
+
+// IsSelf reports whether name is this Backup Manager container (backup and restore both refuse it).
+func (e *Engine) IsSelf(name string) bool { return e.isSelf(name) }
 
 // DiscoverContainers lists the apps (all containers except this one) with their data mounts.
 func (e *Engine) DiscoverContainers(ctx context.Context, merged []map[string]any) ([]map[string]any, error) {
@@ -197,8 +225,9 @@ func (e *Engine) DiscoverContainers(ctx context.Context, merged []map[string]any
 			continue
 		}
 		mounts := []map[string]any{}
+		aliases := composeAliases(c.Labels())
 		for _, m := range c.Mounts() {
-			if e.ShouldBackupMount(m.Source, name) {
+			if e.ShouldBackupMount(m.Source, name, aliases) {
 				mounts = append(mounts, map[string]any{"type": m.Type, "source": m.Source, "destination": m.Destination})
 			}
 		}

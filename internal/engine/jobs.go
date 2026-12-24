@@ -48,7 +48,10 @@ func (e *Engine) ReloadScheduler() {
 	if e.Sched == nil {
 		return
 	}
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		return
+	}
 	var jobs []schedule.Job
 	if st.Bool("schedule_enabled") && st.Str("schedule") != "" {
 		jobs = append(jobs, schedule.Job{ID: "auto_backup_all", Expr: st.Str("schedule"), Run: func() {
@@ -97,12 +100,16 @@ func (e *Engine) ExportRecoveryKey(passphrase string) (string, error) {
 	for _, k := range e.Signer.Keys() {
 		keys = append(keys, k)
 	}
+	st, err := e.Settings.Load()
+	if err != nil {
+		return "", err
+	}
 	apps := map[string]any{}
 	for k, v := range e.LoadAppsConfig() {
 		apps[k] = v
 	}
 	return safety.EncryptRecoveryKey(map[string]any{
-		"rclone_conf": conf, "settings": map[string]any(e.Settings.Load()), "manifest_keys": keys, "apps_config": apps,
+		"rclone_conf": conf, "settings": map[string]any(st), "manifest_keys": keys, "apps_config": apps,
 	}, passphrase)
 }
 
@@ -120,7 +127,11 @@ func (e *Engine) ImportRecoveryKey(raw, passphrase string) error {
 	}
 	var newSettings settings.S
 	if s, ok := data["settings"].(map[string]any); ok {
-		if newSettings, err = settings.Sanitize(s, e.Settings.Load()); err != nil {
+		cur, lerr := e.Settings.Load()
+		if lerr != nil {
+			return lerr
+		}
+		if newSettings, err = settings.Sanitize(s, cur); err != nil {
 			return err
 		}
 	}

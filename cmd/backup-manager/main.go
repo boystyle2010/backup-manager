@@ -48,9 +48,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("engine: %v", err)
 	}
-	eng.Sched = schedule.New()
-	eng.ReloadScheduler()
-	go eng.EnforceAllRetentions()
+	// A damaged auth or settings file must not start cron or retention (they would rewrite defaults
+	// or back up with encryption off). The process stays up so /api/health is 200 and the 503 page
+	// can name the file. The latch does not clear until restart.
+	if a.Damaged() || st.Damaged() {
+		log.Print("config damaged: scheduler and retention are not started")
+	} else {
+		eng.Sched = schedule.New()
+		eng.ReloadScheduler()
+		go eng.EnforceAllRetentions()
+	}
 
 	var webFS fs.FS = web.FS
 	if cfg.WebRoot != "" {
@@ -71,7 +78,9 @@ func main() {
 	<-stop
 	// docker stop / image update: no new tasks, cancel the running one and let it clean up (restart
 	// the app it stopped, remove temp files) before exiting. docker-compose.yml gives 30 s.
-	eng.Sched.Stop()
+	if eng.Sched != nil {
+		eng.Sched.Stop()
+	}
 	if !eng.Tasks.Shutdown(25 * time.Second) {
 		log.Print("shutdown: the running task did not finish its cleanup in time")
 	}

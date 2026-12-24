@@ -44,7 +44,11 @@ func (e *Engine) ApplyRetention(ctx context.Context, app string, st settings.S) 
 		return
 	}
 	if st == nil {
-		st = e.Settings.Load()
+		loaded, lerr := e.Settings.Load()
+		if lerr != nil {
+			return
+		}
+		st = loaded
 	}
 	appDir := filepath.Join(e.appsDir(), app)
 	var ssd []string
@@ -142,7 +146,10 @@ func (e *Engine) EnforceAllRetentions() {
 			logf("[RETENTION CLEANUP ERROR] %v", r)
 		}
 	}()
-	st := e.Settings.Load()
+	st, err := e.Settings.Load()
+	if err != nil {
+		return
+	}
 	apps := map[string]bool{}
 	if ents, err := os.ReadDir(e.appsDir()); err == nil {
 		for _, d := range ents {
