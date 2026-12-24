@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/boystyle2010/backup-manager/internal/docker"
@@ -16,6 +18,51 @@ import (
 var recreateHostKeys = []string{"Binds", "PortBindings", "RestartPolicy", "Devices", "CapAdd", "CapDrop", "ExtraHosts",
 	"Mounts", "Tmpfs", "DeviceRequests", "ShmSize", "SecurityOpt", "Runtime", "Sysctls",
 	"Memory", "MemorySwap", "MemoryReservation", "MemorySwappiness"}
+
+// keepVolumes attaches the volumes that HostConfig does not name: anonymous ones (VOLUME in the image,
+// "-v /path", a volume mount without a source) are only in the "Mounts" of inspect. Without this the new
+// container gets a fresh empty volume while the restored data sits in the old one.
+func keepVolumes(hc, spec map[string]any) {
+	binds, _ := hc["Binds"].([]any)
+	named := map[string]bool{} // container paths that already have a source
+	for _, b := range binds {
+		if parts := strings.Split(fmt.Sprint(b), ":"); len(parts) > 1 {
+			named[path.Clean(parts[1])] = true
+		}
+	}
+	var mounts []any // without the volume entries that have no source: they come back as binds
+	list, _ := hc["Mounts"].([]any)
+	for _, x := range list {
+		m, _ := x.(map[string]any)
+		if str(m, "Type") == "volume" && str(m, "Source") == "" {
+			continue
+		}
+		named[path.Clean(str(m, "Target"))] = true
+		mounts = append(mounts, x)
+	}
+	add := []any{}
+	all, _ := spec["Mounts"].([]any)
+	for _, x := range all {
+		m, _ := x.(map[string]any)
+		name, dest := str(m, "Name"), str(m, "Destination")
+		if str(m, "Type") != "volume" || name == "" || dest == "" || named[path.Clean(dest)] {
+			continue
+		}
+		b := name + ":" + dest
+		if rw, ok := m["RW"].(bool); ok && !rw {
+			b += ":ro"
+		}
+		add = append(add, b)
+	}
+	if len(add) == 0 {
+		return
+	}
+	hc["Binds"] = append(append([]any{}, binds...), add...)
+	delete(hc, "Mounts")
+	if len(mounts) > 0 {
+		hc["Mounts"] = mounts
+	}
+}
 
 // parkedName is a free name for the old container while its replacement is created.
 func (e *Engine) parkedName(ctx context.Context, app string) (string, error) {

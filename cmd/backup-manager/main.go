@@ -32,10 +32,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" { // Docker HEALTHCHECK (the image has no curl)
 		os.Exit(healthcheck(cfg.Addr))
 	}
-	if err := os.MkdirAll(cfg.AppsDir(), 0o755); err != nil {
+	if err := privateDirs(cfg); err != nil {
 		log.Fatalf("BACKUP_ROOT: %v", err)
 	}
-	_ = os.MkdirAll(filepath.Dir(cfg.RcloneConfig), 0o755)
 
 	a, err := auth.New(auth.Options{DataDir: cfg.BackupRoot, AdminUser: cfg.AdminUser, AdminPass: cfg.AdminPass,
 		Disabled: cfg.AuthDisabled, TrustedProxies: cfg.TrustedProxy, ProxyHeader: cfg.ProxyHeader, LockSeconds: cfg.LockSeconds})
@@ -87,6 +86,20 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// privateDirs creates the folders that hold secrets as 0700. apps/ belongs to this app alone, so an
+// older 0755 one is tightened too: files that rclone pulls from the Cloud are 0644. BACKUP_ROOT and the
+// rclone folder keep their mode when they exist, the user may share them (the secrets in them are 0600).
+func privateDirs(cfg config.Config) error {
+	if err := os.MkdirAll(cfg.AppsDir(), 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(cfg.AppsDir(), 0o700); err != nil {
+		log.Printf("cannot make %s private: %v", cfg.AppsDir(), err) // e.g. a network share
+	}
+	_ = os.MkdirAll(filepath.Dir(cfg.RcloneConfig), 0o700)
+	return nil
 }
 
 // healthcheck asks the running server for /api/health: 0 = healthy.

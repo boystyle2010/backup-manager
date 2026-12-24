@@ -165,7 +165,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	now := time.Now()
 	ver := now.Format("20060102_150405")
 	target := e.verDir(app, ver)
-	if err := os.MkdirAll(target, 0o755); err != nil {
+	if err := os.MkdirAll(target, 0o700); err != nil {
 		return nil, err
 	}
 	mark := filepath.Join(target, incompleteMark)

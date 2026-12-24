@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -62,6 +63,7 @@ func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) 
 			hc[k] = v
 		}
 	}
+	keepVolumes(hc, spec)
 	priv, _ := host["Privileged"].(bool)
 	hc["Privileged"] = priv
 	body := map[string]any{"Image": image, "HostConfig": hc, "Tty": false, "OpenStdin": false, "StdinOnce": false,
@@ -141,7 +143,7 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		if len(remotes) == 0 {
 			return "", userErr(400, "Chưa cấu hình Rclone Remote để tải từ Cloud")
 		}
-		if err := os.MkdirAll(verDir, 0o755); err != nil {
+		if err := os.MkdirAll(verDir, 0o700); err != nil {
 			return "", err
 		}
 		lastErr, ok := "", false
@@ -328,23 +330,31 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if err != nil {
 		return "", err
 	}
-	var placed []string
+	// All or nothing: when one mount fails, the ones before it get their old content back.
+	var done []swap
 	for _, m := range mounts {
 		if strings.TrimSpace(m.Source) == "" || missing[m.Arcname] {
 			continue
 		}
 		if !e.ShouldBackupMount(m.Source, app, aliases) || !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
-			return "", userErr(400, "Mount không thuộc ứng dụng này, đã từ chối khôi phục: %s", m.Source)
+			return "", undoSwaps(userErr(400, "Mount không thuộc ứng dụng này, đã từ chối khôi phục: %s", m.Source), done)
 		}
 		if err := run.check(cancelMsg); err != nil {
-			return "", partlyPlaced(err, placed)
+			return "", undoSwaps(err, done)
 		}
-		if err := placeMount(filepath.Join(tmp, m.Arcname), m.Source, keep); err != nil {
-			return "", partlyPlaced(err, placed)
+		s, err := placeMount(filepath.Join(tmp, m.Arcname), m.Source, keep)
+		if err != nil {
+			return "", undoSwaps(err, done)
 		}
-		placed = append(placed, m.Source)
+		done = append(done, s)
 	}
-	note := missingNote(mounts, missing)
+	note := missingNote(mounts, missing) + e.sharedNote(ctx, app, done)
+	for _, s := range done {
+		if err := s.commit(); err != nil { // the restored data is in place: only space is lost
+			logf("[restore] could not delete the old data of %s: %v", app, err)
+			note += " Cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay: " + s.old + "."
+		}
+	}
 	e.InvalidateSizes()
 	label := "SSD"
 	if req.Source == "cloud" {
@@ -427,16 +437,57 @@ func missingNote(mounts []mountEntry, missing map[string]bool) string {
 	return " Cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy: " + strings.Join(kept, ", ") + "."
 }
 
-// partlyPlaced says which mounts already hold the restored data when a later one failed.
-func partlyPlaced(err error, placed []string) error {
-	if len(placed) == 0 {
+// undoSwaps puts back what was replaced before err, last one first (a mount can lie inside another).
+func undoSwaps(err error, done []swap) error {
+	var stuck []string
+	for i := len(done) - 1; i >= 0; i-- {
+		if uerr := done[i].undo(); uerr != nil {
+			logf("[restore] could not put back %s: %v", done[i].dest, uerr)
+			at := done[i].dest
+			if done[i].old != "" {
+				at += " (dữ liệu cũ: " + done[i].old + ")"
+			}
+			stuck = append(stuck, at)
+		}
+	}
+	if len(stuck) == 0 {
 		return err
 	}
-	msg := " (các mount đã đổi sang dữ liệu khôi phục: " + strings.Join(placed, ", ") + ")"
+	msg := err.Error() + ". Chưa trả lại được dữ liệu cũ cho: " + strings.Join(stuck, ", ")
 	if isCancel(err) {
-		return &CancelError{err.Error() + msg}
+		return &CancelError{msg}
 	}
-	return fmt.Errorf("%w%s", err, msg)
+	return errors.New(msg)
+}
+
+// sharedNote names the other running containers that bind-mount a replaced path (or something in it).
+// They keep the old directory until they are restarted. A mount of a parent folder sees the new one.
+func (e *Engine) sharedNote(ctx context.Context, app string, done []swap) string {
+	all, err := e.Docker.List(ctx)
+	if err != nil {
+		logf("[restore] cannot look for containers that share data with %s: %v", app, err)
+		return ""
+	}
+	var names []string
+	for _, ct := range all {
+		if ct.Name() == app || ct.Status() != "running" {
+			continue
+		}
+		shares := false
+		for _, m := range ct.Mounts() {
+			for _, s := range done {
+				shares = shares || m.Source == s.dest || strings.HasPrefix(m.Source, strings.TrimRight(s.dest, "/")+"/")
+			}
+		}
+		if shares {
+			names = append(names, ct.Name())
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return " Cần khởi động lại vì dùng chung dữ liệu vừa khôi phục: " + strings.Join(names, ", ") + "."
 }
 
 type mountEntry struct{ Arcname, Source string }

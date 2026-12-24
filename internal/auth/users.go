@@ -71,7 +71,7 @@ type Store struct {
 }
 
 func New(o Options) (*Store, error) {
-	if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
+	if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
 		return nil, err
 	}
 	s := &Store{

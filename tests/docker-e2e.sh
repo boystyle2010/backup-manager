@@ -16,9 +16,9 @@ echo "hello" | sudo tee /DATA/AppData/e2e-app/data.txt >/dev/null
 echo "rows" | sudo tee /DATA/AppData/e2e-app/db/table >/dev/null
 sudo chown -R 999:998 /DATA/AppData/e2e-app/db && sudo chmod 700 /DATA/AppData/e2e-app/db
 
-docker run -d --name e2e-app -v /DATA/AppData/e2e-app:/config busybox:stable sleep 1d >/dev/null
+docker run -d --name e2e-app -v /DATA/AppData/e2e-app:/config -v /anon busybox:stable sleep 1d >/dev/null
 docker run -d --name bm-e2e -p 18095:8095 -e AUTH_DISABLED=1 -e BACKUP_ROOT=/DATA/Backups \
-  -v /var/run/docker.sock:/var/run/docker.sock -v /DATA:/DATA "$IMAGE" >/dev/null
+  -v /var/run/docker.sock:/var/run/docker.sock -v /DATA:/DATA -v /var/lib/docker/volumes:/var/lib/docker/volumes "$IMAGE" >/dev/null
 for i in $(seq 1 40); do curl -fsS "$BASE/api/health" >/dev/null 2>&1 && break; sleep 1; done
 
 wait_task() {
@@ -34,6 +34,7 @@ need() { echo "$1" | grep -q "$2" || { echo "expected $2 in: $1" >&2; exit 1; };
 curl -fsS "${H[@]}" -X POST "$BASE/api/settings" -d '{"min_free_ssd_gb": 0, "backup_mode": "local"}' >/dev/null
 curl -fsS "${H[@]}" -X POST "$BASE/api/apps/e2e-app/settings" -d '{"pre_cmd": "echo dumped > /config/dump.sql", "stop_during_backup": true}' >/dev/null
 need "$(curl -fsS "$BASE/api/overview")" '"name":"e2e-app"'
+docker exec e2e-app sh -c 'echo anon > /anon/f'
 
 curl -fsS "${H[@]}" -X POST "$BASE/api/backup/e2e-app" >/dev/null
 need "$(wait_task)" '"status":"completed"'
@@ -61,6 +62,18 @@ need "$(wait_task)" '"status":"completed"'
 check
 [ "$(docker inspect -f '{{.State.Running}}' e2e-app)" = true ]
 [ "$(docker inspect -f '{{.Id}}' e2e-app)" != "$OLD_ID" ]
+# the anonymous volume is attached again, not replaced by an empty one
+[ "$(docker exec e2e-app cat /anon/f)" = anon ]
+
+# as on a new machine: container and volume are gone, both come back
+docker rm -f -v e2e-app >/dev/null
+VOL=$(sudo python3 -c 'import json,sys; print([m["Name"] for m in json.load(open(sys.argv[1]))["Mounts"] if m["Type"]=="volume"][0])' "/DATA/Backups/apps/e2e-app/$VER/container_spec.json")
+docker volume rm "$VOL" >/dev/null 2>&1 || true
+curl -fsS "${H[@]}" -X POST "$BASE/api/restore" -d "{\"app_name\": \"e2e-app\", \"version_id\": \"$VER\", \"recreate_container\": true}" >/dev/null
+need "$(wait_task)" '"status":"completed"'
+check
+[ "$(docker exec e2e-app cat /anon/f)" = anon ]
+docker volume inspect "$VOL" >/dev/null
 
 curl -fsS "${H[@]}" -X POST "$BASE/api/verify/run" >/dev/null
 need "$(wait_task)" '"status":"completed"'

@@ -53,8 +53,10 @@
 
   var RULES = [
     [/^đã dừng, chưa thay đổi dữ liệu nào: bản sao lưu này không chứa (.+) \(file bị bỏ qua.*$/i, 'Stopped, nothing was changed: this snapshot does not contain $1 (left out by file name when it was made). Confirm to restore the rest and keep the current file.'],
-    [/^đã phục hồi\s*\[(.+)\]\s*từ\s+(.+)\s*\(bản\s+(.+?)\)\s*thành công! Cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy: (.+)\.$/i, 'Restored [$1] from $2 ($3). Warning: not in the snapshot, left as it is: $4'],
-    [/^đã tái tạo & phục hồi\s*\[(.+)\]\s*từ\s+(.+)\s*\(bản\s+(.+?)\)\s*thành công! Cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy: (.+)\.$/i, 'Recreated & restored [$1] from $2 ($3). Warning: not in the snapshot, left as it is: $4'],
+    [/^cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy:\s*(.+)$/i, 'Warning: not in the snapshot, left as it is: $1'],
+    [/^cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay:\s*(.+)$/i, 'Warning: old data was not fully deleted, delete it by hand: $1'],
+    [/^cần khởi động lại vì dùng chung dữ liệu vừa khôi phục:\s*(.+)$/i, 'Restart these, they share the restored data: $1'],
+    [/^chưa xoá được container cũ (.+), hãy xoá tay\.$/i, 'The old container $1 was not removed, delete it by hand.'],
     [/^không tạo lại được container, đã giữ container cũ:\s*(.+)$/i, 'Could not recreate the container, the old one was kept: $1'],
     [/^đã đồng bộ\s*\[(.+)\]\s*lên\s+(.+?)\. Không đẩy bản chưa hoàn tất: (.+?)\.$/i, 'Synced [$1] to $2. Unfinished versions not uploaded: $3'],
     [/^chưa đồng bộ$/i, 'Never synced'], [/^chưa có$/i, 'None'],
@@ -131,6 +133,8 @@
     server: function (lang, txt) {
       if (!txt || typeof txt !== 'string' || lang === 'vi') return txt || '';
       var s = txt.trim();
+      var parts = s.split(/ (?=Cảnh báo: |Cần khởi động lại vì |Chưa xoá được container cũ )/); // result + notes
+      if (parts.length > 1) return parts.map(function (p) { return window.CBM_I18N.server(lang, p); }).join('. ').replace(/\.\. /g, '. ');
       for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(s)) return s.replace(RULES[i][0], RULES[i][1]);
       return s;
     },

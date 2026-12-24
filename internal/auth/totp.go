@@ -19,7 +19,7 @@ import (
 // .totp.json: {enabled, secret, last_step, since, recovery:[v2 hashes]} or {pending, pending_at}.
 // recovery entries are "v2:<saltHex>:<hmacHex>" (HMAC-SHA256). The old unsalted SHA-256
 // hex of a 32-bit code (v1) is still accepted; TOTPStatus counts those so the UI can ask for new codes
-// before v1 is dropped.
+// before v1 is dropped in 2.1.0.
 type totpFile struct {
 	Enabled   bool     `json:"enabled,omitempty"`
 	Secret    string   `json:"secret,omitempty"`

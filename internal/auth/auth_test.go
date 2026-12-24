@@ -294,6 +294,19 @@ func TestSharedProxyIsNotBlocked(t *testing.T) {
 	}
 }
 
+func TestBlockedListIsBounded(t *testing.T) {
+	s := newStore(t, Options{})
+	for i := 0; i < maxBlocked; i++ {
+		s.g().Blocked[fmt.Sprintf("10.0.%d.%d", i/250, i%250)] = blockInfo{Since: int64(i + 1), Reason: "login"}
+	}
+	for i := 0; i < 2*lockFails; i++ {
+		s.RecordFail("9.9.9.9", "login")
+	}
+	if len(s.g().Blocked) != maxBlocked || s.LockState("9.9.9.9") != "blocked" || s.LockState("10.0.0.0") != "" || s.LockState("10.0.0.1") != "blocked" {
+		t.Fatalf("%d blocked", len(s.g().Blocked))
+	}
+}
+
 func TestValidateNewCredentials(t *testing.T) {
 	cases := map[[2]string]string{
 		{"admin", "password1"}:  "",

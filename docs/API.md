@@ -40,7 +40,7 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
   (default: none), the IP in that one header counts; it must be there once and hold a single IP. The proxy must
   overwrite it. `X-Forwarded-For` and `Forwarded` are refused. Without the header every client is the proxy's address.
   A proxy address (in `TRUSTED_PROXIES`, or a private / loopback peer that sends forwarding headers) is only ever
-  locked, never blocked.
+  locked, never blocked. At most 2000 IPs stay blocked; the oldest block is lifted first.
 
 ## Pages
 
@@ -59,7 +59,7 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `GET /api/health` | – | `{"status":"ok"}` |
 | `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, blocked, totp, can_change_password, version}` (`blocked`: this IP is blocked → the login page shows only a notice) |
 | `POST /api/auth/setup` | `{username, password}` (password ≥ 8) | `{ok:true}` + session cookie. 409 `already_configured` once an account exists |
-| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; older `xxxx-xxxx` codes still work for now) |
+| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; older `xxxx-xxxx` codes still work until 2.1.0) |
 | `POST /api/auth/password` | `{current_password, new_password}` | `{ok:true}` + new cookie (only in `stored` mode) |
 | `POST /api/logout` | – | `{ok:true}`, signs out this device, clears cookie |
 | `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left, recovery_old}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage, blocked_ips:[{ip, since, reason, until}], this_ip}` (`until` null = blocked, else locked until that epoch time) |
@@ -67,7 +67,7 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `DELETE /api/auth/sessions/{sid}` | – | `{ok, self}` |
 | `POST /api/auth/sessions/revoke-others` | – | `{ok}` |
 | `POST /api/auth/2fa/begin` | `{password}` | `{secret, uri}` (`otpauth://totp/…`, SHA-1, 6 digits, 30 s); 400 `bad_password` |
-| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). New codes are stored as `v2:<saltHex>:<hmac-sha256>`. The old unsalted SHA-256 of a 32-bit code (v1) is still accepted; `recovery_old` counts those and the UI asks for new codes. They will be dropped in a later release |
+| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). New codes are stored as `v2:<saltHex>:<hmac-sha256>`. The old unsalted SHA-256 of a 32-bit code (v1) is still accepted; `recovery_old` counts those and the UI asks for new codes. They will be dropped in 2.1.0 |
 | `POST /api/auth/2fa/disable` | `{password, code}` | `{ok}` |
 | `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup", password}` | `{token}` (shown once; max 20). `password` is the account password (omitted when auth is disabled). 400 `bad_password` |
 | `DELETE /api/auth/tokens/{id}` | – | `{ok}` |
@@ -193,7 +193,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 |---|---|---|
 | `POST /api/backup/{app}` | – | `app` = name or `ALL` |
 | `POST /api/backup-batch` | `{app_names: [...]}` (1–500) | |
-| `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified, allow_missing}` | Every mount is checked before the first one is replaced. A mounted file that the backup left out by name (`.old`, `.db-wal`, …; versions up to 2.0.8) → `needs_confirm`; other missing mounts (sockets, paths gone while packing) are left as they are and named in the result. `recreate_container` renames the old container to `<app>-cbm-old-<hex>` and removes it only after the new one has started; on failure it gets its name back |
+| `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified, allow_missing}` | Every mount is checked before the first one is replaced. A mounted file that the backup left out by name (`.old`, `.db-wal`, …; versions up to 2.0.8) → `needs_confirm`; other missing mounts (sockets, paths gone while packing) are left as they are and named in the result. `recreate_container` renames the old container to `<app>-cbm-old-<hex>` and removes it only after the new one has started; on failure it gets its name back. Anonymous volumes are attached again. If a mount cannot be replaced, the ones before it get their old data back; the result names other running containers that share a restored path and need a restart |
 | `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. Holds the single task slot until the purge finishes (400 with the usual busy detail if another task holds it). `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
 | `POST /api/cloud/sync-up` | `{app_name: "ALL"\|name}` | push SSD → Cloud |
 | `POST /api/cloud/pull-catalog` | `{app_name}` | refresh the Cloud catalog |
@@ -225,6 +225,7 @@ BACKUP_ROOT/
 - `sig` = hex HMAC-SHA256 over the canonical JSON of
   `{app_name, version_id, archive_file, encrypted, sha256, spec_sha256, mounts_map}` (`json.dumps(sort_keys=True, separators=(",", ":"))`) with the first key in
   `.manifest_keys` (exported inside the recovery key so another machine can verify Cloud backups).
+- `apps/` is 0700 (tightened at start). `BACKUP_ROOT` and the rclone folder are created 0700; existing ones keep their mode.
 - `manifest.json` is written last and atomically: a folder without it is unfinished. The next backup of that app removes
   unfinished folders that have `.incomplete`. Only complete versions are uploaded, and of those only `manifest.json`, the
   `archive_file` and the spec (`.enc` for an encrypted backup).

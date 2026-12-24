@@ -81,7 +81,7 @@
   "unsignedWarn": "Bản sao lưu này tạo bởi phiên bản cũ, chưa có chữ ký xác thực nên không kiểm tra được gói có bị sửa trên Cloud hay không.",
   "unsignedConfirm": "Tôi tin nguồn của bản sao lưu này",
   "missingConfirm": "Khôi phục phần còn lại, giữ nguyên file đang có",
-  "recOld": "Còn {n} mã dự phòng dạng cũ. Phiên bản sau sẽ ngừng nhận các mã này: hãy tắt rồi bật lại xác thực 2 bước để lấy mã mới.",
+  "recOld": "Còn {n} mã dự phòng dạng cũ. Từ bản 2.1.0 sẽ ngừng nhận các mã này: hãy tắt rồi bật lại xác thực 2 bước để lấy mã mới.",
   "startRestore": "Khôi phục",
   "deleteTitle": "Xoá bản sao lưu",
   "deleteScope": "Phạm vi",

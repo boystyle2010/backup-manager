@@ -82,7 +82,7 @@ func TestPlaceMountKeepsExcluded(t *testing.T) {
 		"sub/other.txt":          "gone after restore",
 	})
 	os.Symlink("/etc", filepath.Join(dest, "link")) // removed like any other entry
-	if err := placeMount(src, dest, []string{"app-backups", "trivy"}); err != nil {
+	if err := placeNow(src, dest, []string{"app-backups", "trivy"}); err != nil {
 		t.Fatal(err)
 	}
 	got := readTree(t, dest)
@@ -111,7 +111,7 @@ func TestPlaceMountReplaces(t *testing.T) {
 		src, dest := filepath.Join(dir, "src"), filepath.Join(dir, "dest")
 		writeTree(t, src, map[string]string{"a": "archived"})
 		writeTree(t, dest, map[string]string{"a": "live", "b": "stale"})
-		if err := placeMount(src, dest, ex); err != nil {
+		if err := placeNow(src, dest, ex); err != nil {
 			t.Fatal(err)
 		}
 		if got := readTree(t, dest); !reflect.DeepEqual(got, map[string]string{"a": "archived"}) {
@@ -128,7 +128,7 @@ func TestPlaceMountKeptLink(t *testing.T) {
 	writeTree(t, src, map[string]string{"app-backups/evil": "archived"})
 	os.MkdirAll(dest, 0o755)
 	os.Symlink(outside, filepath.Join(dest, "app-backups"))
-	if err := placeMount(src, dest, []string{"app-backups"}); err != nil {
+	if err := placeNow(src, dest, []string{"app-backups"}); err != nil {
 		t.Fatal(err)
 	}
 	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
@@ -146,7 +146,7 @@ func TestPlaceMountChangesInode(t *testing.T) {
 	writeTree(t, src, map[string]string{"a": "new", "app-backups/x": "archived"})
 	writeTree(t, dest, map[string]string{"a": "old", "app-backups/x": "live"})
 	before := inodeOf(t, dest)
-	if err := placeMount(src, dest, []string{"app-backups"}); err != nil {
+	if err := placeNow(src, dest, []string{"app-backups"}); err != nil {
 		t.Fatal(err)
 	}
 	if inodeOf(t, dest) == before {
@@ -168,4 +168,13 @@ func inodeOf(t *testing.T, p string) uint64 {
 		t.Fatal("no stat")
 	}
 	return st.Ino
+}
+
+// placeNow is placeMount without a way back.
+func placeNow(src, dest string, keep []string) error {
+	s, err := placeMount(src, dest, keep)
+	if err != nil {
+		return err
+	}
+	return s.commit()
 }
