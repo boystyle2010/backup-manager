@@ -78,9 +78,10 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 
 ## Data
 
-`GET /api/overview?refresh_cloud=<bool>` → when a task is already running, `refresh_cloud` does not
-start another rclone listing: the cached catalog is returned and `cloud_refresh_busy` is true.
-A refresh cats at most 64 unknown manifests; the rest wait for the next refresh.
+`GET /api/overview?refresh_cloud=<bool>` → `refresh_cloud` takes the single task slot while it
+lists the remote (same slot as backup, restore, delete, retention). If that slot is busy, or this
+request loses the race, the cached catalog is returned and `cloud_refresh_busy` is true. The overview
+itself still returns 200. A refresh cats at most 64 unknown manifests; the rest wait for the next refresh.
 
 ```jsonc
 {
@@ -191,7 +192,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 | `POST /api/backup/{app}` | – | `app` = name or `ALL` |
 | `POST /api/backup-batch` | `{app_names: [...]}` (1–500) | |
 | `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified}` | |
-| `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
+| `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. Holds the single task slot until the purge finishes (400 with the usual busy detail if another task holds it). `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
 | `POST /api/cloud/sync-up` | `{app_name: "ALL"\|name}` | push SSD → Cloud |
 | `POST /api/cloud/pull-catalog` | `{app_name}` | refresh the Cloud catalog |
 | `GET /api/task-status` | – | `{active, task_type, title, detail, progress, status, updated_at}` |

@@ -18,11 +18,14 @@ import (
 // The directory inode changes (the old tree is not reused). A second container that bind-mounts the
 // same path keeps the old inode; that residual is not repaired here.
 // Paths matched by keep are taken from the live tree (copied as symlinks, not followed) and win over
-// the archive. A missing src is an empty or missing mount at backup time, not an error.
+// the archive. A missing src is not an error. An empty directory is still a tar entry, so a
+// normal empty mount is present and is swapped. Missing src means the path vanished while it
+// was packed, or that entry was stripped out of the archive. Failing here would leave earlier
+// mounts already swapped and then restart the container on a partial tree. The live dest stays.
 func placeMount(src, dest string, keep []string) error {
 	fi, err := os.Lstat(src)
 	if err != nil {
-		return nil // not in the archive (the mount was empty or missing at backup time)
+		return nil // not in the archive: leave the live dest (see comment above)
 	}
 	parent := filepath.Dir(dest)
 	if err := os.MkdirAll(parent, 0o755); err != nil {

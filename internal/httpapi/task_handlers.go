@@ -82,11 +82,19 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	e := s.eng
 	cloudBusy := false
 	if queryBool(r, "refresh_cloud") {
-		if e.Tasks.State().Active {
-			cloudBusy = true // keep the cache; do not fail the overview
+		// Take the single task slot so a backup cannot start under the listing, and a second
+		// refresh cannot cat the same manifests. Busy (or lost the race) keeps the cache and
+		// does not fail the overview.
+		run := e.Tasks.Claim("cloud_refresh", "Đang quét Cloud...", "", 0)
+		if run == nil {
+			cloudBusy = true
 		} else {
-			e.RefreshCloudCache(r.Context())
-			e.InvalidateSizes()
+			func() {
+				defer run.Finish()
+				e.RefreshCloudCache(r.Context())
+				e.InvalidateSizes()
+				run.Update(false, "cloud_refresh", "Đã quét Cloud", "", 100, "completed")
+			}()
 		}
 	}
 	total, used, free := engine.Disk(s.cfg.BackupRoot)
@@ -230,7 +238,31 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "target không hợp lệ")
 		return
 	}
-	writeJSON(w, 200, map[string]string{"status": s.eng.DeleteBackup(app, ver, target), "target": target})
+	// Same single-task slot as backup and retention. A delete must not remove a version that
+	// is still being written or uploaded. The status is this response, not a background job.
+	title := "Đang xoá bản sao lưu..."
+	if ver == "ALL" {
+		title = "Đang xoá mọi bản sao lưu..."
+	}
+	run := s.eng.Tasks.Claim("delete", title, app+"/"+ver, 0)
+	if run == nil {
+		fail(w, 400, busyMsg)
+		return
+	}
+	defer run.Finish()
+	status := s.eng.DeleteBackup(app, ver, target)
+	taskStatus := "completed"
+	detail := "Đã xoá bản sao lưu"
+	switch status {
+	case "deleted_all":
+		detail = "Đã xoá mọi bản sao lưu"
+	case "half_deleted":
+		taskStatus, detail = "error", "Chỉ xoá được một phía"
+	case "delete_failed":
+		taskStatus, detail = "error", "Không xoá được"
+	}
+	run.Update(false, "delete", title, detail, 100, taskStatus)
+	writeJSON(w, 200, map[string]string{"status": status, "target": target})
 }
 
 func (s *Server) refuseSelf(w http.ResponseWriter, app string) bool {
