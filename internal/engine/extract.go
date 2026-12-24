@@ -13,11 +13,10 @@ import (
 )
 
 // Restore ceiling, separate from max_app_size_gb (that setting is allowed up to 10000 GiB).
-// A backup this app creates still restores. Hostile archives stop here.
-const (
-	extractMaxEntries = 5_000_000
-	extractMaxBytes   = int64(16) << 40 // 16 TiB
-)
+// writeArchive applies the same ceiling, so a backup this app creates still restores.
+const extractMaxBytes = int64(16) << 40 // 16 TiB
+
+var extractMaxEntries = 5_000_000 // lowered in tests
 
 func checkExtractBudget(entries *int, used *int64, size int64) error {
 	if *entries >= extractMaxEntries {

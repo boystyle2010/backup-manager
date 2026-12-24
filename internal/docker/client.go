@@ -208,6 +208,11 @@ func (c *Client) Start(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", "/containers/"+url.PathEscape(id)+"/start", nil, nil, nil)
 }
 
+// Rename gives a container another name. The daemon refuses a name that is in use (409).
+func (c *Client) Rename(ctx context.Context, id, name string) error {
+	return c.do(ctx, "POST", "/containers/"+url.PathEscape(id)+"/rename", url.Values{"name": {name}}, nil, nil)
+}
+
 func (c *Client) Remove(ctx context.Context, id string) error {
 	return c.do(ctx, "DELETE", "/containers/"+url.PathEscape(id), url.Values{"force": {"1"}}, nil, nil)
 }

@@ -72,6 +72,16 @@ func testRead(run *Run, archive string, manifest map[string]any, st settings.S) 
 	return "", nil
 }
 
+func specProblem(err error) string {
+	switch {
+	case errors.Is(err, errSpecMismatch):
+		return "signature mismatch"
+	case errors.Is(err, errSpecMissing):
+		return "container_spec missing"
+	}
+	return readProblem(err)
+}
+
 func readProblem(err error) string {
 	switch {
 	case errors.Is(err, crypt.ErrWrongPassword):
@@ -152,9 +162,10 @@ func (e *Engine) Verify(run *Run, trigger string) {
 					return err
 				}
 				if _, signed := mf["sig"].(string); signed {
-					specSum, _ := sha256File(specHashPath(d), nil)
-					if !e.Signer.Verify(mf) || specSum != str(mf, "spec_sha256") {
+					if !e.Signer.Verify(mf) {
 						issues = append(issues, "signature mismatch")
+					} else if _, _, err := findSignedSpec(d, mf, st.Str("encryption_password")); err != nil {
+						issues = append(issues, specProblem(err))
 					}
 				} else {
 					notes = append(notes, "unsigned (older version)")
@@ -245,6 +256,14 @@ func (e *Engine) Verify(run *Run, trigger string) {
 					}
 					if len(arch) == 0 {
 						issues = append(issues, "archive missing")
+					}
+					_, plainSpec := files[specName]
+					_, encSpec := files[specEncName]
+					if !plainSpec && !encSpec {
+						issues = append(issues, "container_spec missing")
+					}
+					if plainSpec && len(arch) > 0 && strings.HasSuffix(arch[len(arch)-1], ".enc") {
+						issues = append(issues, "plaintext container_spec on cloud") // from before 2.0.5: secrets in the open
 					}
 					for _, f := range arch {
 						if fi, err := os.Stat(filepath.Join(e.verDir(app, ver), f)); err == nil && fi.Size() != files[f] {

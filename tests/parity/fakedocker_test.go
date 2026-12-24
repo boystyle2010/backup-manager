@@ -189,6 +189,16 @@ func (d *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			c.Status = "running"
 			d.log = append(d.log, "start "+c.Name)
 			w.WriteHeader(204)
+		case r.Method == "POST" && action == "rename":
+			name := r.URL.Query().Get("name")
+			for _, o := range d.ctrs { // d.mu is held: byName would deadlock
+				if o.Name == name {
+					writeJ(w, 409, map[string]string{"message": "Conflict. The container name is already in use"})
+					return
+				}
+			}
+			c.Name = name
+			w.WriteHeader(204)
 		case r.Method == "DELETE" && action == "":
 			delete(d.ctrs, c.ID)
 			d.log = append(d.log, "remove "+c.Name)

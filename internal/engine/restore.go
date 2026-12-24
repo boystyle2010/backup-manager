@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,8 +18,9 @@ import (
 // ErrUnverified: an unsigned (older) backup needs the user's confirmation (HTTP 409).
 var errUnverified = &UserError{409, "Bản sao lưu này chưa có chữ ký xác thực (tạo bởi phiên bản cũ). Hãy xác nhận để khôi phục."}
 
-// recreate creates and starts the container from container_spec.json.
-func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) error {
+// recreate creates and starts the container from container_spec.json. id is set once it was created,
+// also when starting it failed.
+func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) (id string, err error) {
 	cfg, _ := spec["Config"].(map[string]any)
 	host, _ := spec["HostConfig"].(map[string]any)
 	if cfg == nil {
@@ -37,7 +37,7 @@ func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) 
 	if net != "bridge" && net != "host" && net != "none" && net != "default" && !strings.HasPrefix(net, "container:") {
 		names, err := e.Docker.NetworkNames(ctx)
 		if err != nil {
-			return err
+			return "", err
 		}
 		found := false
 		for _, n := range names {
@@ -45,19 +45,19 @@ func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) 
 		}
 		if !found {
 			if err := e.Docker.NetworkCreate(ctx, net); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
 	if ok, err := e.Docker.ImageExists(ctx, image); err != nil {
-		return err
+		return "", err
 	} else if !ok {
 		if err := e.Docker.Pull(ctx, image); err != nil {
-			return err
+			return "", err
 		}
 	}
 	hc := map[string]any{"NetworkMode": net}
-	for _, k := range []string{"Binds", "PortBindings", "RestartPolicy", "Devices", "CapAdd", "CapDrop", "ExtraHosts"} {
+	for _, k := range recreateHostKeys {
 		if v, ok := host[k]; ok && v != nil {
 			hc[k] = v
 		}
@@ -78,17 +78,19 @@ func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) 
 		}
 		body["ExposedPorts"] = ports
 	}
-	id, err := e.Docker.Create(ctx, app, body)
+	id, err = e.Docker.Create(ctx, app, body)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return e.Docker.Start(ctx, id)
+	return id, e.Docker.Start(ctx, id)
 }
 
 // RestoreRequest of POST /api/restore.
 type RestoreRequest struct {
 	App, Version, Source      string
 	Recreate, AllowUnverified bool
+	// AllowMissing: go on although a mounted file is not in the archive (the live file stays).
+	AllowMissing bool
 }
 
 // Restore puts one snapshot back. Returns the success message or an error (UserError for the user).
@@ -170,9 +172,6 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if _, err := os.Stat(mfPath); err != nil {
 		return "", userErr(404, "Không tìm thấy gói backup trên cả SSD và Cloud")
 	}
-	if !hasSpecFile(verDir) {
-		return "", userErr(404, "Không tìm thấy gói backup trên cả SSD và Cloud")
-	}
 	manifest, err := readManifest(mfPath)
 	if err != nil {
 		return "", err
@@ -180,33 +179,45 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if err := safety.CheckManifestShape(manifest, app, ver); err != nil {
 		return "", userErr(400, "Gói sao lưu không hợp lệ: %s", err.Error())
 	}
-	hashPath := specHashPath(verDir)
-	verified := false
-	// origin check: a signed manifest must verify and match the spec file that was signed
-	// (.enc ciphertext for new encrypted backups, plaintext for older ones). An unsigned backup
-	// only with the user's confirmation.
-	if _, signed := manifest["sig"].(string); signed {
-		specSum, _ := sha256File(hashPath, nil)
-		verified = e.Signer.Verify(manifest) && specSum == str(manifest, "spec_sha256")
-		if !verified {
-			return "", userErr(400, "Chữ ký gói sao lưu không hợp lệ: gói có thể đã bị sửa đổi. Đã từ chối khôi phục!")
-		}
-	} else if !req.AllowUnverified {
-		return "", errUnverified
-	}
-	spec, err := decodeSpecFile(hashPath, st.Str("encryption_password"))
-	if err != nil {
-		if errors.Is(err, crypt.ErrWrongPassword) {
-			return "", userErr(400, "Giải mã thất bại: Sai mật khẩu!")
-		}
-		if errors.Is(err, crypt.ErrDamaged) {
-			return "", userErr(400, "Giải mã thất bại: gói sao lưu bị hỏng hoặc bị sửa đổi")
-		}
-		return "", err
-	}
 	archive := filepath.Join(verDir, str(manifest, "archive_file"))
 	if _, err := os.Stat(archive); err != nil {
 		return "", userErr(404, "File dữ liệu nén không tồn tại")
+	}
+	verified := false
+	pwd := st.Str("encryption_password")
+	// origin check: a signed manifest must verify and match its spec (see findSignedSpec). An unsigned
+	// backup only with the user's confirmation.
+	var rawSpec []byte
+	if _, signed := manifest["sig"].(string); signed {
+		if !e.Signer.Verify(manifest) {
+			return "", errBadSignature()
+		}
+		var encPath string
+		if rawSpec, encPath, err = findSignedSpec(verDir, manifest, pwd); err == nil && encPath != "" {
+			rawSpec, err = decryptSpec(encPath, pwd)
+		}
+		verified = err == nil
+	} else if !req.AllowUnverified {
+		return "", errUnverified
+	} else {
+		rawSpec, err = anySpec(verDir, manifest, pwd)
+	}
+	switch {
+	case err == nil:
+	case errors.Is(err, errSpecMismatch):
+		return "", errBadSignature()
+	case errors.Is(err, errSpecMissing):
+		return "", userErr(404, "Gói backup thiếu container_spec")
+	case errors.Is(err, crypt.ErrWrongPassword):
+		return "", userErr(400, "Giải mã thất bại: Sai mật khẩu!")
+	case errors.Is(err, crypt.ErrDamaged):
+		return "", userErr(400, "Giải mã thất bại: gói sao lưu bị hỏng hoặc bị sửa đổi")
+	default:
+		return "", err
+	}
+	spec, err := decodeObject(rawSpec)
+	if err != nil {
+		return "", err
 	}
 	run.Update(true, "restore", fmt.Sprintf("Kiểm tra toàn vẹn [%s]...", app), "Xác thực mã băm SHA-256", 50, "running")
 	sum, err := sha256File(archive, func() error { return run.check("Đã hủy tiến trình") })
@@ -253,7 +264,6 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 			strings.Join(refused, ", "), strings.Join(e.Cfg.RestoreRoots, ", "))
 	}
 	encrypted := truthy(manifest["encrypted"])
-	pwd := st.Str("encryption_password")
 	if encrypted {
 		if pwd == "" {
 			return "", userErr(400, "Bản sao lưu này được mã hóa. Hãy nhập mật khẩu ở tab Cài đặt!")
@@ -313,20 +323,28 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	// built-in excludes are the app's own data kept outside the backup (AppManager's backups of other
 	// apps): left in place. Folders excluded in the app settings are cleared, as before.
 	keep := BuiltinExcludes(app, image)
+	// Every mount is looked at before the first one is swapped, so stopping here changes nothing.
+	missing, err := missingMounts(tmp, mounts, req.AllowMissing)
+	if err != nil {
+		return "", err
+	}
+	var placed []string
 	for _, m := range mounts {
-		if strings.TrimSpace(m.Source) == "" {
+		if strings.TrimSpace(m.Source) == "" || missing[m.Arcname] {
 			continue
 		}
 		if !e.ShouldBackupMount(m.Source, app, aliases) || !safety.SafeRestoreTarget(m.Source, e.Cfg.BackupRoot, e.Cfg.RestoreRoots) {
 			return "", userErr(400, "Mount không thuộc ứng dụng này, đã từ chối khôi phục: %s", m.Source)
 		}
 		if err := run.check(cancelMsg); err != nil {
-			return "", err
+			return "", partlyPlaced(err, placed)
 		}
 		if err := placeMount(filepath.Join(tmp, m.Arcname), m.Source, keep); err != nil {
-			return "", err
+			return "", partlyPlaced(err, placed)
 		}
+		placed = append(placed, m.Source)
 	}
+	note := missingNote(mounts, missing)
 	e.InvalidateSizes()
 	label := "SSD"
 	if req.Source == "cloud" {
@@ -339,22 +357,86 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 			}
 			stopped = ""
 		}
-		msg = fmt.Sprintf("Đã phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver)
+		msg = fmt.Sprintf("Đã phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver) + note
 		run.Update(false, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
 		return msg, nil
 	}
 	if existing != nil {
-		stopped = ""
-		if err := e.Docker.Remove(ctx, existing.ID()); err != nil {
-			return "", err
+		warn, err := e.replaceContainer(ctx, app, existing.ID(), spec)
+		if err != nil {
+			return "", err // the old container has its name back; the deferred start brings it up again
 		}
-	}
-	if err := e.recreate(ctx, app, spec); err != nil {
+		stopped = ""
+		if warn != "" {
+			note += " " + warn
+		}
+	} else if id, err := e.recreate(ctx, app, spec); err != nil {
+		if id != "" { // a container that cannot start would block the next try with its name
+			_ = e.Docker.Remove(context.Background(), id)
+		}
 		return "", err
 	}
-	msg = fmt.Sprintf("Đã tái tạo & phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver)
+	msg = fmt.Sprintf("Đã tái tạo & phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver) + note
 	run.Update(false, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
 	return msg, nil
+}
+
+// missingMounts finds the mounts of the manifest that the archive does not hold (by arcname).
+// A mounted file with a name that backups before this version left out (.old, .db-wal, ...) stops the
+// restore: the user believes it was backed up. Anything else only gives a warning (missingNote): a
+// socket has nothing to restore, and a path that was gone while packing has no copy to put back.
+func missingMounts(tmp string, mounts []mountEntry, allow bool) (map[string]bool, error) {
+	missing := map[string]bool{}
+	var files []string
+	for _, m := range mounts {
+		if strings.TrimSpace(m.Source) == "" {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(tmp, m.Arcname)); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		missing[m.Arcname] = true
+		if isIgnoredFile(filepath.Base(m.Source)) && !isSocketOrDir(m.Source) {
+			files = append(files, m.Source)
+		}
+	}
+	if len(files) > 0 && !allow {
+		return nil, userErr(409, "Đã dừng, chưa thay đổi dữ liệu nào: bản sao lưu này không chứa %s (file bị bỏ qua theo tên lúc sao lưu). "+
+			"Xác nhận nếu vẫn muốn khôi phục phần còn lại và giữ nguyên file đang có.", strings.Join(files, ", "))
+	}
+	return missing, nil
+}
+
+func isSocketOrDir(p string) bool {
+	fi, err := os.Lstat(p)
+	return err == nil && (fi.IsDir() || fi.Mode()&os.ModeSocket != 0)
+}
+
+func missingNote(mounts []mountEntry, missing map[string]bool) string {
+	var kept []string
+	for _, m := range mounts {
+		if missing[m.Arcname] {
+			kept = append(kept, m.Source)
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	return " Cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy: " + strings.Join(kept, ", ") + "."
+}
+
+// partlyPlaced says which mounts already hold the restored data when a later one failed.
+func partlyPlaced(err error, placed []string) error {
+	if len(placed) == 0 {
+		return err
+	}
+	msg := " (các mount đã đổi sang dữ liệu khôi phục: " + strings.Join(placed, ", ") + ")"
+	if isCancel(err) {
+		return &CancelError{err.Error() + msg}
+	}
+	return fmt.Errorf("%w%s", err, msg)
 }
 
 type mountEntry struct{ Arcname, Source string }
@@ -380,51 +462,8 @@ func isGCMFile(p string) bool {
 	return crypt.IsCBMENC(head[:n])
 }
 
-// specHashPath is the file whose bytes are manifest spec_sha256.
-// New encrypted backups hash container_spec.json.enc; older ones hash the plaintext spec.
-func specHashPath(verDir string) string {
-	enc := filepath.Join(verDir, "container_spec.json.enc")
-	if fi, err := os.Lstat(enc); err == nil && fi.Mode().IsRegular() {
-		return enc
-	}
-	return filepath.Join(verDir, "container_spec.json")
-}
-
-func hasSpecFile(verDir string) bool {
-	for _, name := range []string{"container_spec.json.enc", "container_spec.json"} {
-		if fi, err := os.Lstat(filepath.Join(verDir, name)); err == nil && fi.Mode().IsRegular() {
-			return true
-		}
-	}
-	return false
-}
-
-// decodeSpecFile reads the spec. An .enc file is decrypted into memory and never written back
-// next to the archive.
-func decodeSpecFile(path, password string) (map[string]any, error) {
-	var raw []byte
-	var err error
-	if strings.HasSuffix(path, ".enc") {
-		if strings.TrimSpace(password) == "" {
-			return nil, userErr(400, "Bản sao lưu này được mã hóa. Hãy nhập mật khẩu ở tab Cài đặt!")
-		}
-		f, oerr := os.Open(path)
-		if oerr != nil {
-			return nil, oerr
-		}
-		defer f.Close()
-		var buf bytes.Buffer
-		if err = crypt.Decrypt(&buf, f, password, nil); err != nil {
-			return nil, err
-		}
-		raw = buf.Bytes()
-	} else {
-		raw, err = os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return decodeObject(raw)
+func errBadSignature() error {
+	return userErr(400, "Chữ ký gói sao lưu không hợp lệ: gói có thể đã bị sửa đổi. Đã từ chối khôi phục!")
 }
 
 func specLabels(spec map[string]any) map[string]string {

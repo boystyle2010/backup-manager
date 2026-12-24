@@ -46,9 +46,13 @@
       <div class="flex gap-2"><svg class="w-4 h-4 shrink-0 mt-0.5"><use href="#i-shield"/></svg><span x-text="t('unsignedWarn')"></span></div>
       <label class="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" x-model="rs.allowUnverified" class="w-4 h-4 accent-amber-500" /><span x-text="t('unsignedConfirm')"></span></label>
     </div>
+    <div x-show="rs.missing" class="rounded-2xl border chip-amber p-3 text-[12.5px] leading-snug space-y-2">
+      <div class="flex gap-2"><svg class="w-4 h-4 shrink-0 mt-0.5"><use href="#i-warn"/></svg><span class="min-w-0 break-words" x-text="tr(rs.missing)"></span></div>
+      <label class="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" x-model="rs.allowMissing" class="w-4 h-4 accent-amber-500" /><span x-text="t('missingConfirm')"></span></label>
+    </div>
     <div class="grid grid-cols-2 gap-2.5">
       <button type="button" @click="rs.open = false" class="glass-btn h-11 rounded-2xl text-[14px] font-bold" x-text="t('cancel')"></button>
-      <button type="button" @click="confirmRestore()" :disabled="rs.snap && !rs.snap.signed && !rs.allowUnverified" class="glass-btn-success h-11 rounded-2xl text-[14px] font-bold" x-text="t('startRestore')"></button>
+      <button type="button" @click="confirmRestore()" :disabled="(rs.snap && !rs.snap.signed && !rs.allowUnverified) || (rs.missing && !rs.allowMissing)" class="glass-btn-success h-11 rounded-2xl text-[14px] font-bold" x-text="t('startRestore')"></button>
     </div>
   </div>
 </div>
