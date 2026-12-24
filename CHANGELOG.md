@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.9
+_Released: 2026-12-24_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.0.8` ➡️ **`v2.0.9`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.9` (`sha256:e8787f0821694342bf363814bc9a0358cd451a1c52e3cd80c1788a9b4ab369ee`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- docs: proxy header, Cloud cleanup of plaintext specs, backup layout
+- fix: trust one configured proxy header and never block a proxy for good
+- fix: keep every backup restorable and restores reversible
+
+---
+
 ## 2.0.8
 _Released: 2026-12-24_
 
@@ -86,22 +107,3 @@ _Released: 2026-12-24_
 - Self backup and self restore are refused, including a backup-scoped token
 - AppData mounts match the container name or compose project exactly
 - Archive extract goes through os.Root so a symlink cannot create a directory outside the destination
-
----
-
-## 2.0.4
-_Released: 2026-12-18_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v2.0.3` ➡️ **`v2.0.4`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
-- **Rclone Engine:** `v1.76.1`
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.4` (`sha256:b770b895a839d6b1752a1ff3888ef7cf2a4088c4dddf2542c78a8fb21a4043df`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** Test: OpenSSL compat no longer fails 1 run in ~60 on a wrong password
