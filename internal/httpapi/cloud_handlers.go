@@ -65,7 +65,10 @@ func (s *Server) cloudRoutes() {
 		}
 		writeJSON(w, 200, out)
 	})
-	m.HandleFunc("GET /api/rclone/config", func(w http.ResponseWriter, _ *http.Request) {
+	m.HandleFunc("GET /api/rclone/config", func(w http.ResponseWriter, r *http.Request) {
+		if !s.confirmAccount(w, r, r.Header.Get("X-Cbm-Password")) {
+			return
+		}
 		writeJSON(w, 200, map[string]any{"config_text": s.eng.RcloneConf(), "path": s.cfg.RcloneConfig})
 	})
 	m.HandleFunc("POST /api/rclone/config", func(w http.ResponseWriter, r *http.Request) {

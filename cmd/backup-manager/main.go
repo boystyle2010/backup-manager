@@ -56,7 +56,7 @@ func main() {
 	} else {
 		eng.Sched = schedule.New()
 		eng.ReloadScheduler()
-		go eng.EnforceAllRetentions()
+		go eng.ScheduleRetention()
 	}
 
 	var webFS fs.FS = web.FS

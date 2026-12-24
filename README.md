@@ -74,7 +74,8 @@ services:
       # Hoặc đặt sẵn qua biến môi trường (khi đó không đổi mật khẩu trên giao diện được):
       # ADMIN_USER: admin
       # ADMIN_PASS: changeme_strong_password
-      # Chỉ tin X-Forwarded-For từ reverse proxy này (CIDR, phân cách dấu phẩy) — dùng cho giới hạn đăng nhập sai:
+      # Chỉ tin CF-Connecting-IP hoặc X-Real-IP từ reverse proxy này (CIDR, phân cách dấu phẩy).
+      # X-Forwarded-For bị bỏ qua. Proxy thường không gửi hai header đó thì mọi client dùng chung một khoá (IP của proxy):
       # TRUSTED_PROXIES: 172.17.0.1/32
       # Thư mục được phép ghi đè khi khôi phục (mặc định như dưới):
       # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes
@@ -191,7 +192,7 @@ On the first visit you create the admin account. The app controls Docker through
 | Variable | Purpose |
 |---|---|
 | `ADMIN_USER` / `ADMIN_PASS` | Set the login in the compose file instead of the first-run screen |
-| `TRUSTED_PROXIES` | CIDRs of your reverse proxy; only then `X-Forwarded-For` is used for the login rate limit |
+| `TRUSTED_PROXIES` | CIDRs of your reverse proxy. Only then `CF-Connecting-IP` and `X-Real-IP` are used for the login rate limit. `X-Forwarded-For` is ignored, so a proxy that sets only that header shares one lock (the proxy IP) |
 | `RESTORE_ROOTS` | Folders a restore may write to (default `/DATA,/var/lib/docker/volumes`) |
 | `EMBED_ORIGINS` | Other origins allowed to show the app in an iframe |
 | `UPDATE_CHECK=0` | Do not check GitHub Releases for a new version (Settings → About) |

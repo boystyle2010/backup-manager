@@ -192,7 +192,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			fail(w, 401, "totp_required")
 			return
 		}
-		if !s.auth.TOTPVerify(truncate(code, 20)) {
+		// Recovery codes are 33 characters (16 hex, a dash, 16 hex). 20 cut them off.
+		if !s.auth.TOTPVerify(truncate(code, 80)) {
 			s.auth.RecordFail(ip, "totp")
 			g.release()
 			time.Sleep(failDelay)
@@ -287,6 +288,15 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: auth.SessionCookie, Value: "", MaxAge: -1, Path: cookiePath(r),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: time.Unix(0, 0)})
 	writeJSON(w, 200, ok)
+}
+
+// confirmAccount re-checks the account password. AUTH_DISABLED has no password; the check is skipped
+// so data tests and a login-less install keep working. Env mode still uses CheckPassword.
+func (s *Server) confirmAccount(w http.ResponseWriter, r *http.Request, password string) bool {
+	if s.auth.Mode() == "disabled" {
+		return true
+	}
+	return s.requirePassword(w, r, password)
 }
 
 // requirePassword checks the account password for sensitive changes (rate limited).

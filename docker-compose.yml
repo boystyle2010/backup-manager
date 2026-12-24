@@ -15,7 +15,8 @@ services:
       # Hoặc đặt sẵn qua biến môi trường (khi đó không đổi mật khẩu trên giao diện được):
       # ADMIN_USER: admin
       # ADMIN_PASS: changeme_strong_password
-      # Chỉ tin X-Forwarded-For từ reverse proxy này (CIDR, phân cách dấu phẩy) — dùng cho giới hạn đăng nhập sai:
+      # Chỉ tin CF-Connecting-IP hoặc X-Real-IP từ reverse proxy này (CIDR, phân cách dấu phẩy).
+      # X-Forwarded-For bị bỏ qua. Proxy thường không gửi hai header đó thì mọi client dùng chung một khoá (IP của proxy):
       # TRUSTED_PROXIES: 172.17.0.1/32
       # Thư mục được phép ghi đè khi khôi phục (mặc định như dưới):
       # RESTORE_ROOTS: /DATA,/var/lib/docker/volumes

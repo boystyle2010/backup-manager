@@ -1,6 +1,6 @@
 // Settings → Cloud (connection test, quota, rclone.conf). Mixed into settingsPage() (settings.js).
 CBM_SETTINGS_PART(() => ({
-  rclone: { open: false, text: '', path: '' },
+  rclone: { open: false, text: '', path: '', pw: '' },
   ct: { 1: null, 2: null, busy: 0 },
 
   // ---------- cloud test / quota ----------
@@ -14,10 +14,16 @@ CBM_SETTINGS_PART(() => ({
 
   // ---------- rclone ----------
   async toggleRcloneEditor() {
-    this.rclone.open = !this.rclone.open;
-    if (this.rclone.open) {
-      try { const r = await CBM_API('api/rclone/config'); this.rclone.text = r.config_text; this.rclone.path = r.path; } catch (e) { this.showToast(e.message, 'error'); }
-    } else { this.rclone.text = ''; }
+    if (this.rclone.open) { this.rclone.open = false; this.rclone.text = ''; return; }
+    if (this.data.auth && this.data.auth.mode !== 'disabled' && !this.rclone.pw) {
+      this.showToast(this.t('needAccountPw'), 'error'); return;
+    }
+    const headers = {};
+    if (this.rclone.pw) headers['X-Cbm-Password'] = this.rclone.pw;
+    try {
+      const r = await CBM_API('api/rclone/config', { headers });
+      this.rclone.text = r.config_text; this.rclone.path = r.path; this.rclone.open = true;
+    } catch (e) { this.showToast(e.message, 'error'); }
   },
   async saveRclone() {
     try {

@@ -320,31 +320,55 @@ func (e *Engine) CloudPullJob(run *Run, app string) {
 	e.Hist.Add("cloud_pull", status, fmt.Sprintf("Tải từ Cloud (%s)", allOr(app)), started, s.Detail, "manual", nil, 0)
 }
 
-// purgeCloud removes a folder on a remote (two tries; "directory not found" is fine).
-func (e *Engine) purgeCloud(target string) {
+// purgeCloud removes a folder on a remote (two tries; "directory not found" is success).
+func (e *Engine) purgeCloud(target string) error {
+	var last error
 	for i := 0; i < 2; i++ {
 		res, err := e.Rclone.Run(context.Background(), 60*time.Second, "purge", target, "--contimeout", "15s", "--timeout", "45s")
 		if err == nil && (res.Code == 0 || strings.Contains(strings.ToLower(res.Stderr), "directory not found")) {
-			return
+			return nil
 		}
-		time.Sleep(time.Second)
+		if err != nil {
+			last = err
+		} else {
+			msg := strings.TrimSpace(res.Stderr)
+			if msg == "" {
+				msg = "cloud purge failed"
+			}
+			last = fmt.Errorf("%s", msg)
+		}
+		if i == 0 {
+			time.Sleep(time.Second)
+		}
 	}
+	if last == nil {
+		last = fmt.Errorf("cloud purge failed")
+	}
+	return last
 }
 
 // DeleteBackup removes one version (or ALL of an app) from ssd, cloud or both.
+// Cloud that is not configured is a no-op success. Both sides ok → deleted / deleted_all.
+// One side ok and the other failed → half_deleted. Every requested side failed → delete_failed.
+// The cloud purge runs in this call (ALL is not fired in the background).
 func (e *Engine) DeleteBackup(app, ver, target string) string {
 	st, err := e.Settings.Load()
 	if err != nil {
 		st = nil
 	}
 	appDir := filepath.Join(e.appsDir(), app)
-	cloudOK := st.Remote() != "" && len(e.Rclone.Remotes()) > 0
+	cloudConfigured := st != nil && st.Remote() != "" && len(e.Rclone.Remotes()) > 0
 	defer e.InvalidateSizes()
+	wantSSD := target == "ssd" || target == "both"
+	wantCloud := target == "cloud" || target == "both"
+	ssdOK, cloudOK := true, true
 	if ver == "ALL" {
-		if target == "ssd" || target == "both" {
-			os.RemoveAll(appDir)
+		if wantSSD {
+			if err := os.RemoveAll(appDir); err != nil {
+				ssdOK = false
+			}
 		}
-		if target == "cloud" || target == "both" {
+		if wantCloud {
 			cache := e.loadCloudCache()
 			for k := range cache {
 				if strings.HasPrefix(k, app+"/") {
@@ -352,33 +376,62 @@ func (e *Engine) DeleteBackup(app, ver, target string) string {
 				}
 			}
 			e.saveCloudCache(cache)
-			if cloudOK {
+			if cloudConfigured {
 				for _, r := range st.Remotes() {
-					go e.Rclone.Run(context.Background(), 60*time.Second, "purge", r+"/apps/"+app, "--contimeout", "10s", "--timeout", "30s")
+					if err := e.purgeCloud(r + "/apps/" + app); err != nil {
+						cloudOK = false
+					}
 				}
 			}
 		}
-		return "deleted_all"
+		return deleteResult(wantSSD, wantCloud, ssdOK, cloudOK, true)
 	}
-	if target == "ssd" || target == "both" {
-		if _, err := os.Stat(filepath.Join(appDir, ver)); err == nil {
-			os.RemoveAll(filepath.Join(appDir, ver))
-			if left, err := os.ReadDir(appDir); err == nil && len(left) == 0 {
-				os.RemoveAll(appDir)
+	if wantSSD {
+		p := filepath.Join(appDir, ver)
+		if _, err := os.Stat(p); err == nil {
+			if err := os.RemoveAll(p); err != nil {
+				ssdOK = false
+			} else if left, rerr := os.ReadDir(appDir); rerr == nil && len(left) == 0 {
+				if err := os.RemoveAll(appDir); err != nil {
+					ssdOK = false
+				}
+			} else if rerr != nil {
+				ssdOK = false
 			}
+		} else if !os.IsNotExist(err) {
+			ssdOK = false
 		}
 	}
-	if target == "cloud" || target == "both" {
+	if wantCloud {
 		cache := e.loadCloudCache()
 		delete(cache, app+"/"+ver)
 		e.saveCloudCache(cache)
-		if cloudOK {
+		if cloudConfigured {
 			for _, r := range st.Remotes() {
-				e.purgeCloud(r + "/apps/" + app + "/" + ver)
+				if err := e.purgeCloud(r + "/apps/" + app + "/" + ver); err != nil {
+					cloudOK = false
+				}
 			}
 		}
 	}
-	return "deleted"
+	return deleteResult(wantSSD, wantCloud, ssdOK, cloudOK, false)
+}
+
+func deleteResult(wantSSD, wantCloud, ssdOK, cloudOK, all bool) string {
+	ssdFail := wantSSD && !ssdOK
+	cloudFail := wantCloud && !cloudOK
+	switch {
+	case !ssdFail && !cloudFail && all:
+		return "deleted_all"
+	case !ssdFail && !cloudFail:
+		return "deleted"
+	case ssdFail && cloudFail:
+		return "delete_failed"
+	case wantSSD && wantCloud:
+		return "half_deleted"
+	default:
+		return "delete_failed"
+	}
 }
 
 // CloudApps lists the app folders on the primary remote (or the cache when it cannot be listed).

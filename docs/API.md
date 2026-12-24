@@ -36,7 +36,9 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
   → 403 `ip_blocked`. Known IPs are only ever locked. 100 failures / 5 min from unknown IPs → all unknown IPs
   locked. Lock, block and unblock are written to History (kind `security`) and blocks are notified.
   State: `BACKUP_ROOT/.access_guard.json` (delete it to clear every block).
-  `X-Forwarded-For` / `X-Real-IP` count only when the peer is in `TRUSTED_PROXIES`.
+  `CF-Connecting-IP` and `X-Real-IP` count only when the TCP peer is in `TRUSTED_PROXIES` and the
+  header is a single IP. `X-Forwarded-For` is ignored. A reverse proxy that does not send those two
+  headers shares one lock (every client is the proxy's address).
 
 ## Pages
 
@@ -55,7 +57,7 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `GET /api/health` | – | `{"status":"ok"}` |
 | `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, blocked, totp, can_change_password, version}` (`blocked`: this IP is blocked → the login page shows only a notice) |
 | `POST /api/auth/setup` | `{username, password}` (password ≥ 8) | `{ok:true}` + session cookie. 409 `already_configured` once an account exists |
-| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code `xxxx-xxxx` |
+| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; older `xxxx-xxxx` codes still work this release) |
 | `POST /api/auth/password` | `{current_password, new_password}` | `{ok:true}` + new cookie (only in `stored` mode) |
 | `POST /api/logout` | – | `{ok:true}`, signs out this device, clears cookie |
 | `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage, blocked_ips:[{ip, since, reason, until}], this_ip}` (`until` null = blocked, else locked until that epoch time) |
@@ -63,12 +65,12 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `DELETE /api/auth/sessions/{sid}` | – | `{ok, self}` |
 | `POST /api/auth/sessions/revoke-others` | – | `{ok}` |
 | `POST /api/auth/2fa/begin` | `{password}` | `{secret, uri}` (`otpauth://totp/…`, SHA-1, 6 digits, 30 s); 400 `bad_password` |
-| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × "xxxx-xxxx"]}` (shown once, stored as sha256) |
+| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). New codes are stored as `v2:<saltHex>:<hmac-sha256>`. This release still accepts the old unsalted SHA-256 of a 32-bit code; the next release drops those |
 | `POST /api/auth/2fa/disable` | `{password, code}` | `{ok}` |
-| `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup"}` | `{token}` (shown once; max 20) |
+| `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup", password}` | `{token}` (shown once; max 20). `password` is the account password (omitted when auth is disabled). 400 `bad_password` |
 | `DELETE /api/auth/tokens/{id}` | – | `{ok}` |
 | `POST /api/auth/homeos-link` | `{password}` | `{code}` — "Sign-in from Home OS" link code `hos_…` (shown once; a new one replaces the old) |
-| `DELETE /api/auth/homeos-link` | – | `{ok}` |
+| `DELETE /api/auth/homeos-link` | `{password}` | `{ok}`. `password` is the account password (omitted when auth is disabled) |
 | `GET /api/auth/homeos?ticket=&next=` | – (public) | 302 to `next` with a new session cookie, or to `/login?rd=next` when the ticket is bad. Ticket (signed by Home OS, same format as AppManager Pro): `v1.<b64url JSON {iss:"homeos", user, iat, exp, nonce}>.<b64url HMAC-SHA256(code, "v1." + JSON part)>`, `exp − iat ≤ 120 s`, each nonce once. `next` must be a path in this app (no `//`, `\`, `/api/`) |
 
 Credential modes: `ADMIN_PASS` env → `env`; else `BACKUP_ROOT/.auth.json` (scrypt) → `stored`;
@@ -76,7 +78,9 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 
 ## Data
 
-`GET /api/overview?refresh_cloud=<bool>` →
+`GET /api/overview?refresh_cloud=<bool>` → when a task is already running, `refresh_cloud` does not
+start another rclone listing: the cached catalog is returned and `cloud_refresh_busy` is true.
+A refresh cats at most 64 unknown manifests; the rest wait for the next refresh.
 
 ```jsonc
 {
@@ -98,7 +102,8 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
   "verify": {"at", "status", "checked", "problems", "trigger"},        // last verification, without items
   "apps_config": {"<app>": { /* per-app settings, only apps that differ from the defaults */ }},
   "notify_channels": ["telegram", "ntfy", "discord", "webhook"],     // configured ones
-  "zstd_available": true
+  "zstd_available": true,
+  "cloud_refresh_busy": false
 }
 ```
 
@@ -106,7 +111,10 @@ else `setup` (first run creates the account); `AUTH_DISABLED=1` → `disabled`.
 
 ## Settings
 
-`POST /api/settings` — partial update; only these keys are accepted, anything else is ignored:
+`POST /api/settings` — partial update; only these keys are accepted, anything else is ignored.
+Changing `encryption_enabled`, or sending a new `encryption_password`, also requires `password`
+(the account password). A schedule-only save does not. Skipped when auth is disabled.
+`encryption_password: null` keeps the stored password and does not ask again.
 
 | Key | Type / rule |
 |---|---|
@@ -141,14 +149,17 @@ Stored in `BACKUP_ROOT/apps_config.json`; `auto` edits `excluded_auto_apps`.
 
 → `{"status":"saved","settings":{...public settings}}`, 400 `{detail}` on a bad value.
 
-`GET /api/rclone/config` → `{config_text, path}` · `POST /api/rclone/config` `{config_text}` (≤ 256 KB) → `{status, remotes}`.
+`GET /api/rclone/config` → `{config_text, path}`. Header `X-Cbm-Password` is the account password
+(not required when auth is disabled). `POST /api/rclone/config` `{config_text}` (≤ 256 KB) → `{status, remotes}`.
 
 ### Recovery key
 
-- `POST /api/recovery-key/export` `{passphrase}` (≥ 8) → `{recovery_key}`
+- `POST /api/recovery-key/export` `{passphrase, password}` (`passphrase` ≥ 8) → `{recovery_key}`.
+  `password` is the account password (omitted when auth is disabled).
   Format `CBMKEY2:` + base64url(`salt[16] | nonce[12] | AES-256-GCM(ciphertext)`), key = scrypt(passphrase, salt, n=2^15, r=8, p=1),
   AAD = `CBMKEY2:`. Plaintext JSON: `{rclone_conf, settings, manifest_keys}` (settings include the archive encryption password).
-- `POST /api/recovery-key/import` `{recovery_key, passphrase}` → `{status:"restored", remotes}`.
+- `POST /api/recovery-key/import` `{recovery_key, passphrase, password}` → `{status:"restored", remotes}`.
+  `password` is the account password (omitted when auth is disabled).
   Legacy `CBMKEY:` (unencrypted base64) is still accepted.
 
 ### Updates
@@ -180,7 +191,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 | `POST /api/backup/{app}` | – | `app` = name or `ALL` |
 | `POST /api/backup-batch` | `{app_names: [...]}` (1–500) | |
 | `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified}` | |
-| `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL` |
+| `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
 | `POST /api/cloud/sync-up` | `{app_name: "ALL"\|name}` | push SSD → Cloud |
 | `POST /api/cloud/pull-catalog` | `{app_name}` | refresh the Cloud catalog |
 | `GET /api/task-status` | – | `{active, task_type, title, detail, progress, status, updated_at}` |

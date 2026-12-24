@@ -60,6 +60,15 @@ func TestTamper(t *testing.T) {
 	}
 }
 
+func TestRejectsOtherScryptParams(t *testing.T) {
+	enc := roundTrip(t, 8)
+	enc[8] = 20 // log2N outside the allow-list; must fail before scrypt.Key
+	err := Decrypt(&bytes.Buffer{}, bytes.NewReader(enc), "pw", nil)
+	if err == nil || err.Error() != "unsupported parameters" {
+		t.Fatalf("huge N: %v", err)
+	}
+}
+
 // Files written by the openssl binary (the format of backups made before CBMENC1).
 func TestOpenSSLCompat(t *testing.T) {
 	if _, err := exec.LookPath("openssl"); err != nil {

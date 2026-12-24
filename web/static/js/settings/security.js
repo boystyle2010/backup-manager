@@ -1,7 +1,7 @@
 // Settings → Security (password, 2FA, Home OS link, blocked IPs, devices, API tokens, sign out). Mixed into settingsPage() (settings.js).
 CBM_SETTINGS_PART(() => ({
   pw: { current: '', next: '', confirm: '', busy: false },
-  sec: { data: null, pw: '', code: '', setup: null, codes: null, disablePw: '', disableCode: '', busy: false, tokName: '', tokScope: 'backup', newToken: '', hosPw: '', hosCode: '' },
+  sec: { data: null, pw: '', code: '', setup: null, codes: null, disablePw: '', disableCode: '', busy: false, tokName: '', tokPw: '', tokScope: 'backup', newToken: '', hosPw: '', hosCode: '' },
 
   // ---------- security: devices, 2FA, API tokens ----------
   async loadSecurity() {
@@ -77,13 +77,19 @@ CBM_SETTINGS_PART(() => ({
     } catch (e) { this.showToast(this.errText(e), 'error'); } finally { this.sec.busy = false; }
   },
   async removeHomeos() {
+    if (this.data.auth && this.data.auth.mode !== 'disabled' && !this.sec.hosPw) { this.showToast(this.t('needAccountPw'), 'error'); return; }
     if (!confirm(this.t('hosRemoveConfirm'))) return;
-    try { await CBM_API('api/auth/homeos-link', { method: 'DELETE' }); await this.loadSecurity(); } catch (e) { this.showToast(this.errText(e), 'error'); }
+    try {
+      await CBM_API('api/auth/homeos-link', { method: 'DELETE', body: { password: this.sec.hosPw } });
+      this.sec.hosPw = '';
+      await this.loadSecurity();
+    } catch (e) { this.showToast(this.errText(e), 'error'); }
   },
   async createToken() {
+    if (this.data.auth && this.data.auth.mode !== 'disabled' && !this.sec.tokPw) { this.showToast(this.t('needAccountPw'), 'error'); return; }
     try {
-      const r = await CBM_API('api/auth/tokens', { method: 'POST', body: { name: this.sec.tokName.trim(), scope: this.sec.tokScope } });
-      this.sec.newToken = r.token; this.sec.tokName = '';
+      const r = await CBM_API('api/auth/tokens', { method: 'POST', body: { name: this.sec.tokName.trim(), scope: this.sec.tokScope, password: this.sec.tokPw } });
+      this.sec.newToken = r.token; this.sec.tokName = ''; this.sec.tokPw = '';
       await this.loadSecurity();
     } catch (e) { this.showToast(this.errText(e), 'error'); }
   },

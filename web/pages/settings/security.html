@@ -175,11 +175,12 @@
       </template>
       <div class="ios-row gap-2">
         <input type="text" x-model="sec.tokName" maxlength="40" :placeholder="t('tokName')" class="glass-input flex-1 min-w-0 h-10 px-3 text-[14px]" />
+        <input type="password" x-show="data.auth && data.auth.mode !== 'disabled'" x-model="sec.tokPw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-28 min-w-0 h-10 px-3 text-[14px]" />
         <select x-model="sec.tokScope" class="glass-input h-10 pl-3 text-[12.5px] font-semibold">
           <option value="backup" x-text="t('scope_backup')"></option>
           <option value="read" x-text="t('scope_read')"></option>
         </select>
-        <button type="button" @click="createToken()" :disabled="!sec.tokName.trim()" class="glass-btn-primary icon-btn shrink-0" :aria-label="t('tokCreate')"><svg><use href="#i-plus"/></svg></button>
+        <button type="button" @click="createToken()" :disabled="!sec.tokName.trim() || (data.auth.mode !== 'disabled' && !sec.tokPw)" class="glass-btn-primary icon-btn shrink-0" :aria-label="t('tokCreate')"><svg><use href="#i-plus"/></svg></button>
       </div>
       <template x-if="sec.newToken">
         <div class="ios-row !block space-y-2">

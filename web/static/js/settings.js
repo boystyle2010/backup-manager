@@ -37,6 +37,7 @@ window.settingsPage = function () {
     homeScroll: 0,
     saving: false,
     showPw: false,
+    encAccountPw: '',
     data: { version: '', auth: { mode: 'stored', user: '', can_change_password: false }, containers: [], settings: {}, rclone: { configured: false, remotes: [] } },
     base: {},
     form: { excluded_auto_apps: [], encryption_password: '' },
@@ -145,10 +146,16 @@ window.settingsPage = function () {
       const body = {};
       for (const k of keys) body[k] = SECRETS.includes(k) ? (this.secrets[k] || '') : this.form[k];
       for (const k of NUMERIC) if (k in body) body[k] = Number(body[k]);
+      const enc = keys.includes('encryption_enabled') || keys.includes('encryption_password');
+      if (enc && this.data.auth && this.data.auth.mode !== 'disabled') {
+        if (!this.encAccountPw) { this.showToast(this.t('needAccountPw'), 'error'); return false; }
+        body.password = this.encAccountPw;
+      }
       this.saving = true;
       try {
         const out = await CBM_API('api/settings', { method: 'POST', body });
         this.data.settings = out.settings;
+        this.encAccountPw = '';
         this.resetForm();
         if (!quiet) this.showToast(this.t('saved'));
         return true;

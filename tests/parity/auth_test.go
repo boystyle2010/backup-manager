@@ -127,7 +127,7 @@ func TestLogin(t *testing.T) {
 func TestAccessGuard(t *testing.T) {
 	s := start(t, "LOGIN_LOCK_SECONDS=2", "TRUSTED_PROXIES=127.0.0.1")
 	c := s.setup("admin", "password1")
-	from := func(ip string) opt { return header("X-Forwarded-For", ip) }
+	from := func(ip string) opt { return header("X-Real-IP", ip) }
 	login := func(ip, pw string) resp {
 		return s.do("POST", "/api/login", map[string]any{"username": "admin", "password": pw}, from(ip))
 	}
@@ -147,6 +147,12 @@ func TestAccessGuard(t *testing.T) {
 	}
 	if sec["this_ip"] != "127.0.0.1" {
 		t.Errorf("this_ip %v", sec["this_ip"])
+	}
+	if ip := s.get("/api/auth/security", cookie(c), header("X-Forwarded-For", stranger)).json(t)["this_ip"]; ip != "127.0.0.1" {
+		t.Fatalf("xff ignored: %v", ip)
+	}
+	if ip := s.get("/api/auth/security", cookie(c), header("X-Real-IP", "not-an-ip")).json(t)["this_ip"]; ip != "127.0.0.1" {
+		t.Fatalf("non-ip header: %v", ip)
 	}
 	time.Sleep(2200 * time.Millisecond)
 	for i := 0; i < 3; i++ {
@@ -294,7 +300,7 @@ func TestTwoStepVerification(t *testing.T) {
 	r = s.do("POST", "/api/auth/2fa/confirm", map[string]any{"code": code(step - 1)}, cookie(c))
 	expect(t, r, 200, "confirm")
 	rec := r.json(t)["recovery_codes"].([]any)
-	if len(rec) != 8 || !regexp.MustCompile(`^[0-9a-f]{4}-[0-9a-f]{4}$`).MatchString(rec[0].(string)) {
+	if len(rec) != 8 || !regexp.MustCompile(`^[0-9a-f]{16}-[0-9a-f]{16}$`).MatchString(rec[0].(string)) {
 		t.Fatalf("recovery codes %v", rec)
 	}
 	if s.get("/api/auth/status").json(t)["totp"] != true {
@@ -328,8 +334,8 @@ func TestAPITokens(t *testing.T) {
 	c := s.setup("admin", "password1")
 	expect(t, s.do("POST", "/api/auth/tokens", map[string]any{"name": "", "scope": "read"}, cookie(c)), 400, "empty name")
 	expect(t, s.do("POST", "/api/auth/tokens", map[string]any{"name": "x", "scope": "admin"}, cookie(c)), 400, "bad scope")
-	read := s.do("POST", "/api/auth/tokens", map[string]any{"name": "HA", "scope": "read"}, cookie(c)).json(t)["token"].(string)
-	backup := s.do("POST", "/api/auth/tokens", map[string]any{"name": "cron"}, cookie(c)).json(t)["token"].(string)
+	read := s.do("POST", "/api/auth/tokens", map[string]any{"name": "HA", "scope": "read", "password": "password1"}, cookie(c)).json(t)["token"].(string)
+	backup := s.do("POST", "/api/auth/tokens", map[string]any{"name": "cron", "password": "password1"}, cookie(c)).json(t)["token"].(string)
 	if !strings.HasPrefix(read, "cbm_") {
 		t.Fatal(read)
 	}
@@ -460,6 +466,45 @@ func TestUnknownOnlySettingsAreDamaged(t *testing.T) {
 	}
 }
 
+func TestAccountPasswordForSecrets(t *testing.T) {
+	s := start(t, "LOGIN_LOCK_SECONDS=2")
+	c := s.setup("admin", "password1")
+	ck := cookie(c)
+	expect(t, s.do("POST", "/api/settings", map[string]any{"schedule_enabled": true, "schedule": "15 4 * * *"}, ck), 200, "schedule needs no password")
+	expect(t, s.do("POST", "/api/settings", map[string]any{"encryption_enabled": true, "encryption_password": "secret-pass", "password": "password1"}, ck), 200, "encryption with password")
+	expect(t, s.do("POST", "/api/settings", map[string]any{"retention_count": 4}, ck), 200, "retention still needs no password")
+	expect(t, s.do("POST", "/api/recovery-key/export", map[string]any{"passphrase": "long enough", "password": "password1"}, ck), 200, "export")
+	expect(t, s.get("/api/rclone/config", ck, header("X-Cbm-Password", "password1")), 200, "rclone with password")
+	expect(t, s.do("POST", "/api/auth/tokens", map[string]any{"name": "n", "scope": "read", "password": "password1"}, ck), 200, "token")
+	expect(t, s.do("POST", "/api/auth/homeos-link", map[string]any{"password": "password1"}, ck), 200, "link")
+	expect(t, s.do("DELETE", "/api/auth/homeos-link", map[string]any{"password": "password1"}, ck), 200, "unlink")
+	bad := func(name string) {
+		t.Helper()
+		var r resp
+		switch name {
+		case "encryption":
+			r = s.do("POST", "/api/settings", map[string]any{"encryption_password": "other-pass"}, ck)
+		case "export":
+			r = s.do("POST", "/api/recovery-key/export", map[string]any{"passphrase": "long enough"}, ck)
+		case "rclone":
+			r = s.get("/api/rclone/config", ck)
+		case "unlink":
+			r = s.do("DELETE", "/api/auth/homeos-link", nil, ck)
+		default:
+			r = s.do("POST", "/api/auth/tokens", map[string]any{"name": "x", "scope": "read"}, ck)
+		}
+		if r.StatusCode != 400 || r.detail() != "bad_password" {
+			t.Fatalf("%s without password: %d %s", name, r.StatusCode, r.body)
+		}
+	}
+	bad("encryption")
+	bad("export")
+	bad("rclone") // third failure locks the IP; this response is still 400
+	time.Sleep(2200 * time.Millisecond)
+	bad("unlink")
+	bad("token")
+}
+
 func homeosTicket(code string, claims map[string]any) string {
 	b, _ := json.Marshal(claims)
 	p := base64.RawURLEncoding.EncodeToString(b)
@@ -494,7 +539,7 @@ func TestHomeOSSignIn(t *testing.T) {
 	if r.Header.Get("Location") != "/" {
 		t.Fatalf("open redirect: %q", r.Header.Get("Location"))
 	}
-	expect(t, s.do("DELETE", "/api/auth/homeos-link", nil, cookie(c)), 200, "unlink")
+	expect(t, s.do("DELETE", "/api/auth/homeos-link", map[string]any{"password": "password1"}, cookie(c)), 200, "unlink")
 	if s.get("/api/auth/security", cookie(c)).json(t)["homeos"].(map[string]any)["enabled"] != false {
 		t.Fatal("link still enabled")
 	}

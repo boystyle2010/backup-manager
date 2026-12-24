@@ -11,6 +11,9 @@
   window.CBM_API = async function (path, opts) {
     opts = opts || {};
     var init = { method: opts.method || 'GET', headers: { 'X-CBM-CSRF': '1' }, credentials: 'same-origin' };
+    if (opts.headers) {
+      Object.keys(opts.headers).forEach(function (k) { init.headers[k] = opts.headers[k]; });
+    }
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);

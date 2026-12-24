@@ -94,7 +94,7 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 	if !s.checkLock(w, ip) {
 		return
 	}
-	if s.auth.TOTPEnabled() && !s.auth.TOTPVerify(truncate(code, 20)) {
+	if s.auth.TOTPEnabled() && !s.auth.TOTPVerify(truncate(code, 80)) {
 		s.auth.RecordFail(ip, "totp")
 		fail(w, 400, "totp_invalid")
 		return
@@ -161,7 +161,12 @@ func (s *Server) homeosLinkCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]string{"code": s.auth.HomeOSCreate()})
 }
 
-func (s *Server) homeosLinkRemove(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) homeosLinkRemove(w http.ResponseWriter, r *http.Request) {
+	b := readBody(r)
+	pw := b.str("password", false, "")
+	if b.invalid(w) || !s.confirmAccount(w, r, pw) {
+		return
+	}
 	s.auth.HomeOSRemove()
 	writeJSON(w, 200, ok)
 }
@@ -169,11 +174,15 @@ func (s *Server) homeosLinkRemove(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	b := readBody(r)
 	name, scope := strings.TrimSpace(b.str("name", true, "")), b.str("scope", false, "backup")
+	pw := b.str("password", false, "")
 	if b.invalid(w) {
 		return
 	}
 	if name == "" || len([]rune(name)) > 40 || (scope != "read" && scope != "backup") {
 		fail(w, 400, "bad_token_request")
+		return
+	}
+	if !s.confirmAccount(w, r, pw) {
 		return
 	}
 	tok, err := s.auth.CreateToken(name, scope)

@@ -139,6 +139,55 @@ func (e *Engine) ApplyRetention(ctx context.Context, app string, st settings.S) 
 	e.InvalidateSizes()
 }
 
+// ScheduleRetention remembers that retention must run. A pass is never dropped: if the single
+// task claim is busy, one background loop runs it once the claim is free. If the claim is free,
+// the pass runs on this goroutine so a settings save finishes before it returns. BackupApp's own
+// ApplyRetention stays inside the backup claim and must not call this.
+func (e *Engine) ScheduleRetention() {
+	e.retMu.Lock()
+	e.retDirty = true
+	if e.retLoop {
+		e.retMu.Unlock()
+		return
+	}
+	e.retLoop = true
+	e.retMu.Unlock()
+	if e.Tasks.State().Active {
+		go e.retentionLoop()
+		return
+	}
+	e.retentionLoop()
+}
+
+func (e *Engine) retentionLoop() {
+	for {
+		if !e.Tasks.WaitIdle() {
+			e.retMu.Lock()
+			e.retLoop = false
+			e.retMu.Unlock()
+			return
+		}
+		e.retMu.Lock()
+		if !e.retDirty {
+			e.retLoop = false
+			e.retMu.Unlock()
+			return
+		}
+		e.retDirty = false
+		e.retMu.Unlock()
+		run := e.Tasks.Claim("retention", "Đang dọn bản sao lưu cũ...", "", 0)
+		if run == nil {
+			e.retMu.Lock()
+			e.retDirty = true
+			e.retMu.Unlock()
+			continue
+		}
+		e.EnforceAllRetentions()
+		run.Update(false, "retention", "Đã dọn bản sao lưu cũ", "", 100, "completed")
+		run.Finish()
+	}
+}
+
 // EnforceAllRetentions applies the rules to every app on the SSD and in the Cloud cache.
 func (e *Engine) EnforceAllRetentions() {
 	defer func() {

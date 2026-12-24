@@ -2,6 +2,7 @@ package engine
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -10,6 +11,25 @@ import (
 	"strings"
 	"time"
 )
+
+// Restore ceiling, separate from max_app_size_gb (that setting is allowed up to 10000 GiB).
+// A backup this app creates still restores. Hostile archives stop here.
+const (
+	extractMaxEntries = 5_000_000
+	extractMaxBytes   = int64(16) << 40 // 16 TiB
+)
+
+func checkExtractBudget(entries *int, used *int64, size int64) error {
+	if *entries >= extractMaxEntries {
+		return errors.New("archive exceeds entry limit")
+	}
+	if size < 0 || size > extractMaxBytes || *used > extractMaxBytes-size {
+		return errors.New("archive exceeds restore size limit")
+	}
+	*entries++
+	*used += size
+	return nil
+}
 
 // ---- extracting ----
 
@@ -35,6 +55,8 @@ func extract(r io.Reader, dest string, check func() error) error {
 	asRoot := os.Geteuid() == 0
 	var dirs []dirMeta
 	tr := tar.NewReader(r)
+	var entries int
+	var used int64
 	for n := 0; ; n++ {
 		if n%64 == 0 {
 			if err := check(); err != nil {
@@ -55,6 +77,9 @@ func extract(r io.Reader, dest string, check func() error) error {
 				continue
 			}
 			return fmt.Errorf("unsafe name in archive: %q", h.Name)
+		}
+		if err := checkExtractBudget(&entries, &used, h.Size); err != nil {
+			return err
 		}
 		parent := path.Dir(clean)
 		if parent != "." {

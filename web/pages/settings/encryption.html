@@ -13,6 +13,9 @@
           <button type="button" @click="showPw = !showPw" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-subtle"><svg class="w-4 h-4"><use :href="showPw ? '#i-eye-off' : '#i-eye'"/></svg></button>
         </label>
       </div>
+      <div class="ios-row" x-show="data.auth && data.auth.mode !== 'disabled'">
+        <input type="password" x-model="encAccountPw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-full h-10 px-3 text-[14px]" />
+      </div>
     </div>
     <div class="ios-foot" x-text="t('encFoot')"></div>
   </div>

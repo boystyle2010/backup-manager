@@ -55,18 +55,19 @@ func ipIn(ip string, nets []netMatcher) bool {
 	return false
 }
 
-// ClientIP trusts CF-Connecting-IP / X-Real-IP / X-Forwarded-For only from TRUSTED_PROXIES.
+// ClientIP trusts CF-Connecting-IP and X-Real-IP only when the TCP peer is in TRUSTED_PROXIES
+// and the header value is one IP (net.ParseIP). X-Forwarded-For is ignored. A reverse proxy that
+// does not send those two headers shares one lock: every client is the proxy's own address.
 func (s *Store) ClientIP(peer string, h http.Header) string {
 	if peer != "" && ipIn(peer, s.trusted) {
-		fwd := h.Get("Cf-Connecting-Ip")
-		if fwd == "" {
-			fwd = h.Get("X-Real-Ip")
-		}
-		if fwd == "" {
-			fwd = strings.Split(h.Get("X-Forwarded-For"), ",")[0]
-		}
-		if fwd = strings.TrimSpace(fwd); fwd != "" {
-			return truncRunes(fwd, 64)
+		for _, key := range []string{"Cf-Connecting-Ip", "X-Real-Ip"} {
+			fwd := strings.TrimSpace(h.Get(key))
+			if fwd == "" {
+				continue
+			}
+			if ip := net.ParseIP(fwd); ip != nil {
+				return ip.String()
+			}
 		}
 	}
 	if peer == "" {

@@ -134,6 +134,32 @@ func (r *Run) Finish() {
 	})
 }
 
+// WaitIdle blocks until no task is running and the previous task has finished cleanup.
+// False once Shutdown has refused new work, so a waiter does not spin until process death.
+func (t *Tasks) WaitIdle() bool {
+	for {
+		t.mu.Lock()
+		if t.closed {
+			t.mu.Unlock()
+			return false
+		}
+		done := t.done
+		active := t.st.Active
+		t.mu.Unlock()
+		if !active && done == nil {
+			return true
+		}
+		if done == nil {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		select {
+		case <-done:
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
 func (t *Tasks) State() TaskState {
 	t.mu.Lock()
 	defer t.mu.Unlock()

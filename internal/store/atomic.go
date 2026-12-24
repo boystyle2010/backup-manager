@@ -3,19 +3,28 @@
 package store
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
-// WritePrivate writes data to path through "<path>.tmp" + rename, mode 0600
-// (same as _write_private in app/auth.py).
+// WritePrivate writes data to path atomically, mode 0600. The temp file name is random
+// (a pre-planted symlink at "<path>.tmp" is not followed): O_EXCL|O_NOFOLLOW, then rename,
+// then fsync the directory. Rename replaces a symlink at path; it does not write through it.
 func WritePrivate(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "."+filepath.Base(path)+"."+hex.EncodeToString(rnd[:])+".tmp")
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
@@ -33,8 +42,23 @@ func WritePrivate(path string, data []byte) error {
 		os.Remove(tmp)
 		return err
 	}
+	if err := syncDir(dir); err != nil {
+		return err
+	}
 	_ = os.Chmod(path, 0o600)
 	return nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // WriteJSON marshals v and writes it with WritePrivate.

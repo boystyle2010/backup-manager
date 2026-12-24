@@ -290,9 +290,11 @@ window.backupManager = function () {
       if (!g || !vid || this.del.busy) return;
       this.del.busy = true;
       try {
-        await CBM_API(`api/backup/${encodeURIComponent(g.app_name)}/${encodeURIComponent(vid)}?target=${target}`, { method: 'DELETE' });
+        const r = await CBM_API(`api/backup/${encodeURIComponent(g.app_name)}/${encodeURIComponent(vid)}?target=${target}`, { method: 'DELETE' });
         this.del.open = false;
-        this.showToast(vid === 'ALL' ? this.t('deletedAll') + g.app_name : this.t('deleted'));
+        if (r.status === 'half_deleted') this.showToast(this.t('halfDeleted'), 'error');
+        else if (r.status === 'delete_failed') this.showToast(this.t('deleteFailed'), 'error');
+        else this.showToast(vid === 'ALL' ? this.t('deletedAll') + g.app_name : this.t('deleted'));
         await this.load(false);
       } catch (e) { this.showToast(e.message, 'error'); } finally { this.del.busy = false; }
     }

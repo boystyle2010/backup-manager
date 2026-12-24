@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -10,106 +12,148 @@ import (
 	"syscall"
 )
 
-// placeMount replaces dest with the extracted copy at src (a folder or a file). The old data is
-// removed first; restore stops if that fails (a link left inside could redirect the copy).
-// Paths matched by keep are left where they are (e.g. AppManager's own app-backups, never archived):
-// the rest of dest is removed and src is merged in around them.
+// placeMount replaces dest with the extracted copy at src (a folder or a file).
+// The caller has already stopped the container that uses dest. Stop failure must not reach here:
+// dest is only renamed after the new tree is staged beside it, so a staging error leaves dest as it was.
+// The directory inode changes (the old tree is not reused). A second container that bind-mounts the
+// same path keeps the old inode; that residual is not repaired here.
+// Paths matched by keep are taken from the live tree (copied as symlinks, not followed) and win over
+// the archive. A missing src is an empty or missing mount at backup time, not an error.
 func placeMount(src, dest string, keep []string) error {
 	fi, err := os.Lstat(src)
 	if err != nil {
 		return nil // not in the archive (the mount was empty or missing at backup time)
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	parent := filepath.Dir(dest)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
-	if dfi, err := os.Lstat(dest); err == nil {
-		if dfi.IsDir() && fi.IsDir() && len(keep) > 0 {
-			kept, err := clearExcept(dest, ".", keep)
-			if err != nil {
-				return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", dest)
-			}
-			if kept {
-				return mergeInto(src, dest)
-			}
-			if err := os.Remove(dest); err != nil {
-				return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", dest)
-			}
-		} else if dfi.IsDir() {
-			os.RemoveAll(dest)
-		} else {
-			os.Remove(dest)
+	stage, err := siblingName(parent, ".cbm-stage-")
+	if err != nil {
+		return err
+	}
+	if err := moveEntry(src, stage, fi); err != nil {
+		os.RemoveAll(stage)
+		return err
+	}
+	if dfi, derr := os.Lstat(dest); derr == nil && dfi.IsDir() && fi.IsDir() && len(keep) > 0 {
+		if err := overlayKept(dest, stage, ".", keep); err != nil {
+			os.RemoveAll(stage)
+			return err
 		}
 	}
-	if _, err := os.Lstat(dest); err == nil {
-		return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", dest)
-	}
-	return moveEntry(src, dest, fi)
+	return swapIn(stage, dest)
 }
 
-// clearExcept removes everything under root/rel except the paths matched by excludes. It reports
-// whether anything was kept (the folders on the way to a kept path stay too).
-func clearExcept(root, rel string, excludes []string) (bool, error) {
-	entries, err := os.ReadDir(filepath.Join(root, rel))
-	if err != nil {
-		return false, err
+func siblingName(dir, prefix string) (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
 	}
-	kept := false
+	return filepath.Join(dir, prefix+hex.EncodeToString(b[:])), nil
+}
+
+// overlayKept copies live kept paths onto stage, replacing the archived copy of those paths.
+// A kept symlink is copied as a symlink. Failure leaves dest untouched (the caller deletes stage).
+func overlayKept(live, stage, rel string, keep []string) error {
+	entries, err := os.ReadDir(filepath.Join(live, rel))
+	if err != nil {
+		return err
+	}
 	for _, d := range entries {
 		r := d.Name()
 		if rel != "." {
 			r = rel + "/" + d.Name()
 		}
-		p := filepath.Join(root, r)
-		if PathExcluded(r, excludes) {
-			kept = true
-			continue
-		}
-		if d.IsDir() { // not a link: ReadDir reports links as links
-			k, err := clearExcept(root, r, excludes)
-			if err != nil {
-				return false, err
-			}
-			if k {
-				kept = true
-				continue
-			}
-			if err := os.Remove(p); err != nil {
-				return false, err
+		livePath := filepath.Join(live, r)
+		stagePath := filepath.Join(stage, r)
+		if PathExcluded(r, keep) {
+			if err := replaceWithCopy(livePath, stagePath); err != nil {
+				return err
 			}
 			continue
 		}
-		if err := os.Remove(p); err != nil {
-			return false, err
-		}
-	}
-	return kept, nil
-}
-
-// mergeInto moves the entries of the folder src into the folder dest. An entry dest already has is a
-// kept (excluded) path or a folder on the way to one: folders are merged, anything else stays as is.
-func mergeInto(src, dest string) error {
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, d := range entries {
-		s, t := filepath.Join(src, d.Name()), filepath.Join(dest, d.Name())
-		tfi, err := os.Lstat(t)
-		if err == nil {
-			if tfi.IsDir() && d.IsDir() {
-				if err := mergeInto(s, t); err != nil {
-					return err
-				}
-			}
-			continue // the current copy of a kept path wins over an older archived one
-		}
-		fi, err := os.Lstat(s)
+		info, err := os.Lstat(livePath)
 		if err != nil {
 			return err
 		}
-		if err := moveEntry(s, t, fi); err != nil {
+		if info.IsDir() {
+			if err := os.MkdirAll(stagePath, 0o755); err != nil {
+				return err
+			}
+			if err := overlayKept(live, stage, r, keep); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func replaceWithCopy(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		if err := os.RemoveAll(dst); err != nil {
 			return err
 		}
+	}
+	return copyTree(src, dst)
+}
+
+// copyTree copies a file, symlink or directory. Symlinks are not followed.
+func copyTree(src, dst string) error {
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if err := copyEntry(src, dst, fi); err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return nil
+	}
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, d := range ents {
+		if err := copyTree(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name())); err != nil {
+			return err
+		}
+	}
+	_ = os.Chmod(dst, fi.Mode()&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))
+	_ = os.Chtimes(dst, fi.ModTime(), fi.ModTime())
+	return nil
+}
+
+// swapIn renames stage onto dest. dest is moved aside first so a failed swap can put it back.
+func swapIn(stage, dest string) error {
+	if _, err := os.Lstat(dest); err != nil {
+		if os.IsNotExist(err) {
+			return os.Rename(stage, dest)
+		}
+		os.RemoveAll(stage)
+		return err
+	}
+	old, err := siblingName(filepath.Dir(dest), ".cbm-old-")
+	if err != nil {
+		os.RemoveAll(stage)
+		return err
+	}
+	if err := os.Rename(dest, old); err != nil {
+		os.RemoveAll(stage)
+		return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", dest)
+	}
+	if err := os.Rename(stage, dest); err != nil {
+		if rerr := os.Rename(old, dest); rerr != nil {
+			return fmt.Errorf("Không đưa được dữ liệu cũ trở lại %s: %v", dest, rerr)
+		}
+		os.RemoveAll(stage)
+		return err
+	}
+	if err := os.RemoveAll(old); err != nil {
+		return fmt.Errorf("Không xoá hết được dữ liệu cũ ở %s (đang bị khoá?)", old)
 	}
 	return nil
 }

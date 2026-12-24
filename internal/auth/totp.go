@@ -3,8 +3,10 @@ package auth
 import (
 	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
@@ -14,7 +16,9 @@ import (
 )
 
 // Two-step verification (RFC 6238, SHA-1, 6 digits, 30 s) with 8 one-time recovery codes.
-// .totp.json: {enabled, secret, last_step, since, recovery:[sha256]} or {pending, pending_at}.
+// .totp.json: {enabled, secret, last_step, since, recovery:[v2 hashes]} or {pending, pending_at}.
+// recovery entries are "v2:<saltHex>:<hmacHex>" (HMAC-SHA256). This release still accepts the old
+// unsalted SHA-256 hex of a 32-bit code. The next release drops those v1 hashes.
 type totpFile struct {
 	Enabled   bool     `json:"enabled,omitempty"`
 	Secret    string   `json:"secret,omitempty"`
@@ -64,8 +68,8 @@ func (s *Store) TOTPConfirm(code string) []string {
 	codes := make([]string, 8)
 	hashes := make([]string, 8)
 	for i := range codes {
-		codes[i] = randHex(2) + "-" + randHex(2)
-		hashes[i] = sha256Hex(codes[i])
+		codes[i] = randHex(8) + "-" + randHex(8)
+		hashes[i] = recoveryHashV2(codes[i])
 	}
 	since := time.Now().Unix()
 	_ = store.WriteJSON(s.path(".totp.json"), totpFile{
@@ -83,10 +87,9 @@ func (s *Store) TOTPVerify(code string) bool {
 	if !t.Enabled {
 		return true
 	}
-	if len(code) == 9 && strings.Contains(code, "-") {
-		h := sha256Hex(code)
-		for i, r := range t.Recovery {
-			if r == h {
+	if strings.Contains(code, "-") {
+		for i, stored := range t.Recovery {
+			if recoveryMatch(stored, code) {
 				t.Recovery = append(t.Recovery[:i:i], t.Recovery[i+1:]...)
 				_ = s.writeTOTP(t)
 				return true
@@ -101,6 +104,35 @@ func (s *Store) TOTPVerify(code string) bool {
 	t.LastStep = step
 	_ = s.writeTOTP(t)
 	return true
+}
+
+func recoveryHashV2(code string) string {
+	salt := randBytes(16)
+	m := hmac.New(sha256.New, salt)
+	m.Write([]byte(code))
+	return "v2:" + hex.EncodeToString(salt) + ":" + hex.EncodeToString(m.Sum(nil))
+}
+
+// recoveryMatch checks a v2 salted HMAC, or a v1 unsalted SHA-256 hex.
+// The next release drops v1 (the old 32-bit codes stored as sha256).
+func recoveryMatch(stored, code string) bool {
+	if strings.HasPrefix(stored, "v2:") {
+		saltHex, macHex, ok := strings.Cut(strings.TrimPrefix(stored, "v2:"), ":")
+		if !ok {
+			return false
+		}
+		salt, err1 := hex.DecodeString(saltHex)
+		want, err2 := hex.DecodeString(macHex)
+		if err1 != nil || err2 != nil || len(salt) == 0 || len(want) == 0 {
+			return false
+		}
+		m := hmac.New(sha256.New, salt)
+		m.Write([]byte(code))
+		return hmac.Equal(m.Sum(nil), want)
+	}
+	sum := sha256.Sum256([]byte(code))
+	got := hex.EncodeToString(sum[:])
+	return hmac.Equal([]byte(got), []byte(stored))
 }
 
 // writeTOTP keeps "recovery": [] when every code is used (recovery_left = 0, like Python).

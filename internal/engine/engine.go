@@ -40,6 +40,9 @@ type Engine struct {
 
 	cacheMu, reportMu, appsMu sync.Mutex
 	sizes                     sizeCache
+	retMu                     sync.Mutex
+	retDirty                  bool
+	retLoop                   bool
 }
 
 func New(cfg config.Config, st *settings.Store, hist *history.History, dk *docker.Client) (*Engine, error) {

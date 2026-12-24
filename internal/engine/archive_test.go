@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"archive/tar"
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -115,5 +117,32 @@ func TestExtractSymlinkDoesNotCreateOutside(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(out, "l")); err != nil {
 		t.Fatal("the symlink itself should still be extracted")
+	}
+}
+
+func TestExtractRejectsHugeHeader(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "big", Mode: 0o644, Size: extractMaxBytes + 1}); err != nil {
+		t.Fatal(err)
+	}
+	err := extract(&buf, t.TempDir(), func() error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "restore size") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestExtractBudgetCaps(t *testing.T) {
+	var entries int
+	var used int64
+	if err := checkExtractBudget(&entries, &used, extractMaxBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkExtractBudget(&entries, &used, 1); err == nil {
+		t.Fatal("byte cap")
+	}
+	entries, used = extractMaxEntries, 0
+	if err := checkExtractBudget(&entries, &used, 0); err == nil {
+		t.Fatal("entry cap")
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +25,42 @@ func TestWriteJSONPrivate(t *testing.T) {
 	}
 	if _, err := os.Stat(p + ".tmp"); !os.IsNotExist(err) {
 		t.Fatal("tmp file left behind")
+	}
+	ents, _ := os.ReadDir(filepath.Dir(p))
+	for _, e := range ents {
+		if strings.Contains(e.Name(), ".tmp") {
+			t.Fatal("temp left", e.Name())
+		}
+	}
+}
+
+func TestWritePrivateReplacesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside")
+	if err := os.WriteFile(outside, []byte("safe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "secret")
+	if err := os.Symlink(outside, p); err != nil {
+		t.Fatal(err)
+	}
+	planted := p + ".tmp"
+	if err := os.Symlink(outside, planted); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePrivate(p, []byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(outside)
+	if string(b) != "safe" {
+		t.Fatalf("wrote through symlink: %q", b)
+	}
+	fi, err := os.Lstat(p)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("path still a symlink")
+	}
+	got, _ := os.ReadFile(p)
+	if string(got) != "ok" || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("file %q mode %v", got, fi.Mode())
 	}
 }

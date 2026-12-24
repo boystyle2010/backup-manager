@@ -5,7 +5,8 @@
     <div class="ios-label" x-text="t('recoveryExport')"></div>
     <div class="ios-group">
       <div class="ios-row"><input type="password" x-model="rk.pass" autocomplete="new-password" :placeholder="t('recoveryPass')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
-      <button type="button" class="ios-row text-sky-400 font-bold text-[14.5px] justify-center" :disabled="rk.pass.length < 8 || rk.busy" @click="exportKey()" x-text="t('recoveryCopy')"></button>
+      <div class="ios-row" x-show="data.auth && data.auth.mode !== 'disabled'"><input type="password" x-model="rk.accountPw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+      <button type="button" class="ios-row text-sky-400 font-bold text-[14.5px] justify-center" :disabled="rk.pass.length < 8 || rk.busy || (data.auth.mode !== 'disabled' && !rk.accountPw)" @click="exportKey()" x-text="t('recoveryCopy')"></button>
       <div class="ios-row" x-show="rk.out"><textarea readonly x-model="rk.out" rows="3" @focus="$event.target.select()" class="glass-input w-full p-3 font-mono text-[11.5px]"></textarea></div>
     </div>
     <div class="ios-foot" x-text="t('recoveryExportFoot')"></div>
@@ -15,6 +16,7 @@
     <div class="ios-group">
       <div class="ios-row"><textarea x-model.trim="rk.key" rows="3" spellcheck="false" placeholder="CBMKEY2:…" class="glass-input w-full p-3 font-mono text-[12px]"></textarea></div>
       <div class="ios-row"><input type="password" x-model="rk.importPass" autocomplete="off" :placeholder="t('recoveryPassImport')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
+      <div class="ios-row" x-show="data.auth && data.auth.mode !== 'disabled'"><input type="password" x-model="rk.importAccount" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-full h-10 px-3 text-[14px]" /></div>
       <button type="button" class="ios-row text-violet-400 font-bold text-[14.5px] justify-center" :disabled="!rk.key || rk.busy" @click="importKey()" x-text="t('recoveryApply')"></button>
     </div>
     <div class="ios-foot" x-text="t('recoveryImportFoot')"></div>

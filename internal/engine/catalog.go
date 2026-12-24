@@ -58,6 +58,8 @@ func (e *Engine) RefreshCloudCache(ctx context.Context) map[string]map[string]an
 	}
 	cache := e.loadCloudCache()
 	found := map[string]bool{}
+	cats := 0
+	const cloudCatLimit = 64 // leftover unknown manifests are fetched on the next refresh
 	for _, line := range strings.Split(res.Stdout, "\n") {
 		parts := strings.Split(strings.TrimSpace(line), "/")
 		if len(parts) < 3 || parts[len(parts)-1] != "manifest.json" {
@@ -80,6 +82,10 @@ func (e *Engine) RefreshCloudCache(ctx context.Context) map[string]map[string]an
 			}
 			continue
 		}
+		if cats >= cloudCatLimit {
+			continue
+		}
+		cats++
 		cat, err := e.Rclone.Run(ctx, 12*time.Second, "cat", remote+"/apps/"+app+"/"+ver+"/manifest.json")
 		if err == nil && cat.Code == 0 && len(cat.Stdout) < 1<<20 {
 			if m, err := decodeObject([]byte(cat.Stdout)); err == nil && str(m, "app_name") == app {

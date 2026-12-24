@@ -33,6 +33,8 @@ func testRead(run *Run, archive string, manifest map[string]any, st settings.S) 
 	defer closeArc()
 	names := map[string]bool{}
 	tr := tar.NewReader(r)
+	var entries int
+	var used int64
 	for {
 		if err := check(); err != nil {
 			return "", err
@@ -43,6 +45,9 @@ func testRead(run *Run, archive string, manifest map[string]any, st settings.S) 
 		}
 		if err != nil {
 			return readProblem(decompressErr(err, encrypted)), nil
+		}
+		if err := checkExtractBudget(&entries, &used, h.Size); err != nil {
+			return err.Error(), nil
 		}
 		names[strings.SplitN(strings.TrimLeft(h.Name, "/"), "/", 2)[0]] = true
 		if _, err := io.Copy(io.Discard, tr); err != nil {

@@ -76,6 +76,9 @@
   <div>
     <div class="ios-label">rclone.conf</div>
     <div class="ios-group">
+      <div class="ios-row" x-show="data.auth && data.auth.mode !== 'disabled'">
+        <input type="password" x-model="rclone.pw" autocomplete="current-password" :placeholder="t('pwCurrent')" class="glass-input w-full h-10 px-3 text-[14px]" />
+      </div>
       <button type="button" class="ios-row" @click="toggleRcloneEditor()">
         <span class="flex items-center gap-3"><span class="ios-ic bg-gradient-to-br from-slate-500 to-slate-700"><svg><use href="#i-terminal"/></svg></span><span class="text-[14.5px] font-semibold" x-text="t('editRclone')"></span></span>
         <svg class="ios-chevron transition-transform" :class="rclone.open ? 'rotate-90' : ''"><use href="#i-chevron-right"/></svg>

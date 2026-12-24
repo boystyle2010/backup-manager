@@ -80,9 +80,14 @@ func (s *Server) taskRoutes() {
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	e := s.eng
+	cloudBusy := false
 	if queryBool(r, "refresh_cloud") {
-		e.RefreshCloudCache(r.Context())
-		e.InvalidateSizes()
+		if e.Tasks.State().Active {
+			cloudBusy = true // keep the cache; do not fail the overview
+		} else {
+			e.RefreshCloudCache(r.Context())
+			e.InvalidateSizes()
+		}
 	}
 	total, used, free := engine.Disk(s.cfg.BackupRoot)
 	merged := e.MergedBackups()
@@ -143,13 +148,14 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		"containers": containers, "app_names": sorted(all), "ssd_apps": sorted(ssd), "cloud_apps": sorted(cloud),
 		"backups": backups, "settings": settings.Public(st), "last_report": e.LastReport(),
 		// rclone.conf (OAuth tokens) is NOT sent here: GET /api/rclone/config when the editor opens
-		"rclone":          map[string]any{"configured": len(remotes) > 0, "remotes": remotes},
-		"task":            e.Tasks.State(),
-		"schedule_next":   e.ScheduleNext(),
-		"verify":          verify,
-		"apps_config":     e.LoadAppsConfig(),
-		"notify_channels": notifyChannels(st),
-		"zstd_available":  true,
+		"rclone":             map[string]any{"configured": len(remotes) > 0, "remotes": remotes},
+		"task":               e.Tasks.State(),
+		"cloud_refresh_busy": cloudBusy,
+		"schedule_next":      e.ScheduleNext(),
+		"verify":             verify,
+		"apps_config":        e.LoadAppsConfig(),
+		"notify_channels":    notifyChannels(st),
+		"zstd_available":     true,
 	})
 }
 

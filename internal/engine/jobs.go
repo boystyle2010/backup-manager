@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/boystyle2010/backup-manager/internal/safety"
 	"github.com/boystyle2010/backup-manager/internal/schedule"
 	"github.com/boystyle2010/backup-manager/internal/settings"
+	"github.com/boystyle2010/backup-manager/internal/store"
 )
 
 // RestoreJob runs a restore task with history and notification.
@@ -170,13 +170,7 @@ func (e *Engine) ImportRecoveryKey(raw, passphrase string) error {
 }
 
 func writeRcloneConf(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		return err
-	}
-	return os.Chmod(path, 0o600)
+	return store.WritePrivate(path, []byte(text))
 }
 
 // SaveRcloneConf writes rclone.conf (0600).

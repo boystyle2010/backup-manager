@@ -37,6 +37,19 @@ var (
 	ErrNotCBMENC     = errors.New("not a CBMENC1 file")
 )
 
+// scryptParams are the (log2N, r, p) tuples Encrypt has written. Append a row when those constants
+// change. Decrypt rejects every other tuple before scrypt.Key: the old wide range could allocate gigabytes.
+var scryptParams = [][3]int{{log2N, paramR, paramP}}
+
+func scryptAllowed(n, r, p int) bool {
+	for _, row := range scryptParams {
+		if n == row[0] && r == row[1] && p == row[2] {
+			return true
+		}
+	}
+	return false
+}
+
 func newGCM(password string, salt []byte, n, r, p int) (cipher.AEAD, error) {
 	key, err := scrypt.Key([]byte(password), salt, 1<<n, r, p, 32)
 	if err != nil {
@@ -125,7 +138,7 @@ func Decrypt(dst io.Writer, src io.Reader, password string, check func() error) 
 	n, r, p := int(header[8]), int(header[9]), int(header[10])
 	salt, prefix := header[11:27], header[27:34]
 	chunk := int(binary.BigEndian.Uint32(header[34:38]))
-	if n < 10 || n > 20 || r < 1 || r > 32 || p < 1 || p > 16 || chunk < 1024 || chunk > 16<<20 {
+	if !scryptAllowed(n, r, p) || chunk < 1024 || chunk > 16<<20 {
 		return errors.New("unsupported parameters")
 	}
 	g, err := newGCM(password, salt, n, r, p)

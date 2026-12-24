@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/boystyle2010/backup-manager/internal/store"
 )
 
 func newStore(t *testing.T, o Options) *Store {
@@ -104,8 +106,8 @@ func TestTOTPFlow(t *testing.T) {
 	now := time.Now().Unix() / 30
 	code, _ := TOTPCode(secret, now)
 	codes := s.TOTPConfirm(code)
-	if len(codes) != 8 || !s.TOTPEnabled() {
-		t.Fatal("confirm failed")
+	if len(codes) != 8 || !s.TOTPEnabled() || len(codes[0]) != 33 {
+		t.Fatal("confirm failed", codes)
 	}
 	if s.TOTPVerify(code) {
 		t.Fatal("code reused")
@@ -118,6 +120,22 @@ func TestTOTPFlow(t *testing.T) {
 		t.Fatal("recovery code not one-time")
 	}
 	if s.TOTPStatus()["recovery_left"] != 7 {
+		t.Fatal(s.TOTPStatus())
+	}
+}
+
+func TestRecoveryV1StillAccepted(t *testing.T) {
+	s := newStore(t, Options{AdminPass: "secretpass"})
+	code := "ab12-cd34"
+	if err := store.WriteJSON(s.path(".totp.json"), map[string]any{
+		"enabled": true, "secret": b32.EncodeToString(randBytes(20)), "recovery": []string{sha256Hex(code)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.TOTPVerify(code) || s.TOTPVerify(code) {
+		t.Fatal("v1 recovery code")
+	}
+	if s.TOTPStatus()["recovery_left"] != 0 {
 		t.Fatal(s.TOTPStatus())
 	}
 }
@@ -219,9 +237,21 @@ func TestAccessGuard(t *testing.T) {
 	if s2.LockState("1.1.1.1") == "blocked" {
 		t.Fatal("trusted IP blocked")
 	}
-	h := map[string][]string{"X-Forwarded-For": {"9.9.9.9, 10.0.0.2"}}
+	h := map[string][]string{"X-Real-Ip": {"9.9.9.9"}}
 	if s.ClientIP("10.1.2.3", h) != "9.9.9.9" || s.ClientIP("8.8.8.8", h) != "8.8.8.8" || s.ClientIP("192.168.1.1", h) != "9.9.9.9" {
 		t.Fatal("client ip")
+	}
+	xff := map[string][]string{"X-Forwarded-For": {"9.9.9.9, 10.0.0.2"}}
+	if s.ClientIP("10.1.2.3", xff) != "10.1.2.3" {
+		t.Fatal("xff must be ignored")
+	}
+	bad := map[string][]string{"X-Real-Ip": {"not-an-ip"}}
+	if s.ClientIP("10.1.2.3", bad) != "10.1.2.3" {
+		t.Fatal("non-ip header")
+	}
+	cf := map[string][]string{"Cf-Connecting-Ip": {"203.0.113.9"}, "X-Real-Ip": {"9.9.9.9"}}
+	if s.ClientIP("10.1.2.3", cf) != "203.0.113.9" {
+		t.Fatal("cf-connecting-ip")
 	}
 }
 

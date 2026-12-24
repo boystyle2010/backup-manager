@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"sort"
@@ -63,11 +62,15 @@ func (s *Server) settingsRoutes() {
 	m.HandleFunc("POST /api/recovery-key/export", func(w http.ResponseWriter, r *http.Request) {
 		b := readBody(r)
 		pass := b.str("passphrase", true, "")
+		account := b.str("password", false, "")
 		if b.invalid(w) {
 			return
 		}
 		if n := len([]rune(pass)); n < 8 || n > 256 {
 			fail(w, 400, "Cụm mật khẩu bảo vệ khoá cần ít nhất 8 ký tự")
+			return
+		}
+		if !s.confirmAccount(w, r, account) {
 			return
 		}
 		key, err := s.eng.ExportRecoveryKey(pass)
@@ -85,7 +88,7 @@ func (s *Server) settingsRoutes() {
 			return
 		}
 		// Import rewrites the signing keys. Same bar as export, except AUTH_DISABLED (no password to check).
-		if s.auth.Mode() != "disabled" && !s.requirePassword(w, r, accountPass) {
+		if !s.confirmAccount(w, r, accountPass) {
 			return
 		}
 		if err := s.eng.ImportRecoveryKey(key, pass); err != nil {
@@ -109,6 +112,25 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Dữ liệu không hợp lệ")
 		return
 	}
+	cur, err := s.eng.Settings.Load()
+	if err != nil {
+		fail(w, 503, err.Error())
+		return
+	}
+	if encryptionTouched(b.m, cur) {
+		pw := ""
+		if v, ok := b.m["password"]; ok && v != nil {
+			s, isStr := v.(string)
+			if !isStr {
+				fail(w, 400, "bad_password")
+				return
+			}
+			pw = s
+		}
+		if !s.confirmAccount(w, r, pw) {
+			return
+		}
+	}
 	st, err := s.eng.Settings.Change(func(cur settings.S) (settings.S, error) { return settings.Sanitize(b.m, cur) })
 	var verr *settings.ValidationError
 	if errors.As(err, &verr) {
@@ -119,7 +141,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.eng.ReloadScheduler()
-	go s.eng.EnforceAllRetentions()
+	s.eng.ScheduleRetention()
 	writeJSON(w, 200, map[string]any{"status": "saved", "settings": settings.Public(st)})
 }
 
@@ -176,8 +198,24 @@ func (s *Server) saveAppSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
-	go s.eng.ApplyRetention(context.Background(), app, nil)
+	s.eng.ScheduleRetention()
 	writeJSON(w, 200, map[string]any{"ok": true, "settings": appSettingsJSON(cfg, auto)})
+}
+
+func encryptionTouched(body map[string]any, cur settings.S) bool {
+	if v, ok := body["encryption_enabled"]; ok {
+		b, isBool := v.(bool)
+		if !isBool || b != cur.Bool("encryption_enabled") {
+			return true
+		}
+	}
+	if v, ok := body["encryption_password"]; ok && v != nil {
+		s, isStr := v.(string)
+		if !isStr || s != cur.Str("encryption_password") {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- small helpers ----

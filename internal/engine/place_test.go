@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -133,4 +134,38 @@ func TestPlaceMountKeptLink(t *testing.T) {
 	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
 		t.Fatalf("wrote through a kept link: %v", ents)
 	}
+	fi, err := os.Lstat(filepath.Join(dest, "app-backups"))
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("kept symlink was not preserved")
+	}
+}
+
+func TestPlaceMountChangesInode(t *testing.T) {
+	dir := t.TempDir()
+	src, dest := filepath.Join(dir, "src"), filepath.Join(dir, "dest")
+	writeTree(t, src, map[string]string{"a": "new", "app-backups/x": "archived"})
+	writeTree(t, dest, map[string]string{"a": "old", "app-backups/x": "live"})
+	before := inodeOf(t, dest)
+	if err := placeMount(src, dest, []string{"app-backups"}); err != nil {
+		t.Fatal(err)
+	}
+	if inodeOf(t, dest) == before {
+		t.Fatal("dest directory inode was preserved")
+	}
+	if got := readTree(t, dest); got["a"] != "new" || got["app-backups/x"] != "live" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func inodeOf(t *testing.T, p string) uint64 {
+	t.Helper()
+	fi, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Fatal("no stat")
+	}
+	return st.Ino
 }
