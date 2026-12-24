@@ -177,6 +177,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) clientIP(r *http.Request) string { return s.auth.ClientIP(peerIP(r), r.Header) }
 
+// recordFail counts a failure of ip; the address of a reverse proxy is only ever locked, not blocked.
+func (s *Server) recordFail(r *http.Request, ip, what string) {
+	if s.auth.SharedIP(ip, peerIP(r), r.Header) {
+		s.auth.RecordSharedFail(ip, what)
+		return
+	}
+	s.auth.RecordFail(ip, what)
+}
+
 // damagedFiles is .auth.json and/or settings.json. .manifest_keys is not here: a bad key file
 // only blocks backup, restore and verify.
 func (s *Server) damagedFiles() []string {

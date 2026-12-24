@@ -75,7 +75,7 @@ func (s *Server) totpConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	codes := s.auth.TOTPConfirm(truncate(code, 20))
 	if codes == nil {
-		s.auth.RecordFail(ip, "totp")
+		s.recordFail(r, ip, "totp")
 		fail(w, 400, "totp_invalid")
 		return
 	}
@@ -95,7 +95,7 @@ func (s *Server) totpDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.auth.TOTPEnabled() && !s.auth.TOTPVerify(truncate(code, 80)) {
-		s.auth.RecordFail(ip, "totp")
+		s.recordFail(r, ip, "totp")
 		fail(w, 400, "totp_invalid")
 		return
 	}
@@ -132,7 +132,7 @@ func (s *Server) homeosSignIn(w http.ResponseWriter, r *http.Request) {
 	locked := s.auth.IsLocked(ip)
 	if mode == "setup" || locked || !s.auth.HomeOSVerify(ticket) {
 		if ticket != "" && mode != "setup" && !locked {
-			s.auth.RecordFail(ip, "homeos")
+			s.recordFail(r, ip, "homeos")
 			log.Printf("[auth] rejected Home OS ticket from %s", ip)
 		}
 		g.release()

@@ -132,6 +132,9 @@ func TestRecoveryV1StillAccepted(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if s.TOTPStatus()["recovery_old"] != 1 {
+		t.Fatal("v1 codes must be reported")
+	}
 	if !s.TOTPVerify(code) || s.TOTPVerify(code) {
 		t.Fatal("v1 recovery code")
 	}
@@ -193,7 +196,7 @@ func TestTokens(t *testing.T) {
 }
 
 func TestAccessGuard(t *testing.T) {
-	s := newStore(t, Options{TrustedProxies: "10.0.0.0/8, 192.168.1.1", LockSeconds: 2})
+	s := newStore(t, Options{TrustedProxies: "10.0.0.0/8, 192.168.1.1", ProxyHeader: "x-real-ip", LockSeconds: 2})
 	var events []string
 	s.OnEvent = func(kind, ip string, _ map[string]any) { events = append(events, kind+" "+ip) }
 	fail3 := func(ip string) {
@@ -250,8 +253,44 @@ func TestAccessGuard(t *testing.T) {
 		t.Fatal("non-ip header")
 	}
 	cf := map[string][]string{"Cf-Connecting-Ip": {"203.0.113.9"}, "X-Real-Ip": {"9.9.9.9"}}
-	if s.ClientIP("10.1.2.3", cf) != "203.0.113.9" {
-		t.Fatal("cf-connecting-ip")
+	if s.ClientIP("10.1.2.3", cf) != "9.9.9.9" {
+		t.Fatal("only TRUSTED_PROXY_HEADER counts: a client can send the other one")
+	}
+	twice := map[string][]string{"X-Real-Ip": {"1.2.3.4", "9.9.9.9"}}
+	if s.ClientIP("10.1.2.3", twice) != "10.1.2.3" {
+		t.Fatal("a repeated header is ambiguous")
+	}
+	for _, name := range []string{"", "X-Forwarded-For"} {
+		none := newStore(t, Options{TrustedProxies: "10.0.0.0/8", ProxyHeader: name})
+		if none.ClientIP("10.1.2.3", h) != "10.1.2.3" || none.ClientIP("10.1.2.3", map[string][]string{"X-Forwarded-For": {"9.9.9.9"}}) != "10.1.2.3" {
+			t.Fatalf("header %q must trust nothing", name)
+		}
+	}
+}
+
+// The address of a reverse proxy is everybody behind it: locked, never blocked for good.
+func TestSharedProxyIsNotBlocked(t *testing.T) {
+	s := newStore(t, Options{LockSeconds: 1})
+	xff := map[string][]string{"X-Forwarded-For": {"9.9.9.9"}}
+	if !s.SharedIP("172.17.0.1", "172.17.0.1", xff) || s.SharedIP("172.17.0.1", "172.17.0.1", nil) ||
+		s.SharedIP("8.8.8.8", "8.8.8.8", xff) || s.SharedIP("9.9.9.9", "172.17.0.1", xff) {
+		t.Fatal("SharedIP")
+	}
+	for i := 0; i < 9; i++ {
+		s.RecordSharedFail("172.17.0.1", "login")
+	}
+	if st := s.LockState("172.17.0.1"); st != "locked" {
+		t.Fatalf("shared address: %q", st)
+	}
+	// blocked by an older version, now configured as the proxy
+	s.g().Blocked["172.17.0.1"] = blockInfo{Since: 1, Reason: "login"}
+	s.saveGuard()
+	s2, err := New(Options{DataDir: s.dir, TrustedProxies: "172.17.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s2.SharedIP("172.17.0.1", "172.17.0.1", nil) || s2.LockState("172.17.0.1") == "blocked" {
+		t.Fatal("trusted proxy still blocked")
 	}
 }
 

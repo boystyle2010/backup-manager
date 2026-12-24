@@ -125,7 +125,7 @@ func TestLogin(t *testing.T) {
 // 3 failures lock an IP for LOGIN_LOCK_SECONDS (stored in whole seconds, so tests use 2 s); 3 more after that block an unknown IP for good.
 // A known (signed in before) or trusted IP is only ever locked. Locks and blocks go to the history.
 func TestAccessGuard(t *testing.T) {
-	s := start(t, "LOGIN_LOCK_SECONDS=2", "TRUSTED_PROXIES=127.0.0.1")
+	s := start(t, "LOGIN_LOCK_SECONDS=2", "TRUSTED_PROXIES=127.0.0.1", "TRUSTED_PROXY_HEADER=X-Real-IP")
 	c := s.setup("admin", "password1")
 	from := func(ip string) opt { return header("X-Real-IP", ip) }
 	login := func(ip, pw string) resp {
