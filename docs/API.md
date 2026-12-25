@@ -59,7 +59,7 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `GET /api/health` | – | `{"status":"ok"}` |
 | `GET /api/auth/status` | – | `{mode: "disabled"\|"env"\|"stored"\|"setup", setup_required, logged_in, blocked, totp, can_change_password, version}` (`blocked`: this IP is blocked → the login page shows only a notice) |
 | `POST /api/auth/setup` | `{username, password}` (password ≥ 8) | `{ok:true}` + session cookie. 409 `already_configured` once an account exists |
-| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; older `xxxx-xxxx` codes still work until 2.1.0) |
+| `POST /api/login` | `{username, password, remember, code}` | `{ok:true}` + cookie (30 days with `remember`, else 24 h). 401 / 409 `setup_required` / 429. With two-step verification on: 401 `totp_required` when `code` is empty, 401 `totp_invalid` when wrong. `code` = 6 digits or a recovery code (`xxxxxxxxxxxxxxxx-xxxxxxxxxxxxxxxx`; the older `xxxx-xxxx` codes are refused since 2.1.0) |
 | `POST /api/auth/password` | `{current_password, new_password}` | `{ok:true}` + new cookie (only in `stored` mode) |
 | `POST /api/logout` | – | `{ok:true}`, signs out this device, clears cookie |
 | `GET /api/auth/security` | – | `{sessions:[{id, created, last_seen, exp, ip, ua, current}], totp:{enabled, since, recovery_left, recovery_old}, tokens:[{id, name, scope, prefix, created, last_used}], can_manage, blocked_ips:[{ip, since, reason, until}], this_ip}` (`until` null = blocked, else locked until that epoch time) |
@@ -67,7 +67,7 @@ read as is.) The server reaches Docker through `DOCKER_HOST` (default `unix:///v
 | `DELETE /api/auth/sessions/{sid}` | – | `{ok, self}` |
 | `POST /api/auth/sessions/revoke-others` | – | `{ok}` |
 | `POST /api/auth/2fa/begin` | `{password}` | `{secret, uri}` (`otpauth://totp/…`, SHA-1, 6 digits, 30 s); 400 `bad_password` |
-| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). New codes are stored as `v2:<saltHex>:<hmac-sha256>`. The old unsalted SHA-256 of a 32-bit code (v1) is still accepted; `recovery_old` counts those and the UI asks for new codes. They will be dropped in 2.1.0 |
+| `POST /api/auth/2fa/confirm` | `{code}` | `{ok, recovery_codes:[8 × 32 hex with a dash]}` (shown once). Codes are stored as `v2:<saltHex>:<hmac-sha256>`. The old unsalted SHA-256 of a 32-bit code (v1) is refused since 2.1.0; `recovery_old` counts those, `recovery_left` only the ones that work |
 | `POST /api/auth/2fa/disable` | `{password, code}` | `{ok}` |
 | `POST /api/auth/tokens` | `{name (1–40), scope: "read"\|"backup", password}` | `{token}` (shown once; max 20). `password` is the account password (omitted when auth is disabled). 400 `bad_password` |
 | `DELETE /api/auth/tokens/{id}` | – | `{ok}` |

@@ -206,6 +206,8 @@ On the first visit you create the admin account. The app controls Docker through
 | `BACKUP_ROOT` | Where backups, settings and the account live (default `/DATA/Backups`) |
 | `DOCKER_HOST` | Docker Engine API to use (default `unix:///var/run/docker.sock`) |
 
+**Lost the phone and the recovery codes?** On the server, delete `.totp.json` in `BACKUP_ROOT` (e.g. `sudo rm /DATA/Backups/.totp.json`). This turns two-step verification off; sign in with the password and turn it on again. Recovery codes in the old short format (`xxxx-xxxx`, made before 2.0.7) no longer work since 2.1.0.
+
 **Failed sign-ins:** 3 wrong attempts (password, 2FA code, Home OS ticket) lock that IP for 5 minutes. 3 more within
 24 hours block an unknown IP for good; it shows up in Settings → History (Security) and is sent as a notification.
 An IP that has signed in successfully before is only ever locked for 5 minutes, never blocked. The same goes for the
