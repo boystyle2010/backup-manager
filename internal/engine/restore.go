@@ -438,9 +438,14 @@ func (e *Engine) watchStart(run *Run, id string) string {
 		switch s := ct.Status(); {
 		case s == "restarting" || again:
 			return " Cảnh báo: container khởi động lại liên tục ngay sau khi khôi phục" + startHint
-		case (s == "exited" || s == "dead") && code != "0": // a job that ends well is fine
+		case s == "exited" && code == "0": // a job that ended well
+			return ""
+		case s == "exited" || s == "dead":
 			return " Cảnh báo: container dừng ngay sau khi khởi động (mã thoát " + code + ")" + startHint
-		case s != "running" || time.Now().After(end):
+		case time.Now().After(end):
+			if s != "running" { // created, paused, ...: neither runs nor ended
+				return " Cảnh báo: container vẫn chưa chạy vài giây sau khi khởi động (trạng thái " + s + "). Hãy kiểm tra container."
+			}
 			return ""
 		}
 		select {

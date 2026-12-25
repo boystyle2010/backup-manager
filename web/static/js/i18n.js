@@ -57,6 +57,7 @@
     [/^cảnh báo: không có trong bản sao lưu, giữ nguyên trên máy:\s*(.+)$/i, 'Warning: not in the snapshot, left as it is: $1'],
     [/^cảnh báo: container khởi động lại liên tục ngay sau khi khôi phục,.+$/i, 'Warning: the container keeps restarting since the restore, maybe the data does not fit the app version. Check its log, and restore another snapshot if needed.'],
     [/^cảnh báo: container dừng ngay sau khi khởi động \(mã thoát (\d+)\),.+$/i, 'Warning: the container stopped right after its start (exit code $1), maybe the data does not fit the app version. Check its log, and restore another snapshot if needed.'],
+    [/^cảnh báo: container vẫn chưa chạy vài giây sau khi khởi động \(trạng thái (.*)\)\..+$/i, 'Warning: the container is still not running a few seconds after its start (state: $1). Check the container.'],
     [/^đang theo dõi container khởi động\.\.\.$/i, 'Watching the container start…'], [/^kiểm tra container còn chạy sau vài giây$/i, 'Checking that it still runs after a few seconds'],
     [/^cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay:\s*(.+)$/i, 'Warning: old data was not fully deleted, delete it by hand: $1'],
     [/^cần khởi động lại vì dùng chung dữ liệu vừa khôi phục:\s*(.+)$/i, 'Restart these, they share the restored data: $1'],

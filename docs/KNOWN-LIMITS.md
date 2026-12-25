@@ -10,7 +10,7 @@ are below, in Vietnamese, in the words of the maintainer.
 | Other containers that share the restored data | Named in the result of the restore; not restarted |
 | A deleted network comes back without its subnet and fixed IPs | Named in the result of the restore |
 | A fixed MAC address may be lost on recent Docker versions | Kept only when Docker reports it (`Config.MacAddress`) |
-| A container that starts and fails afterwards | Watched for 5 seconds. If it dies or keeps restarting, the result warns; container and data are not rolled back. Later failures and a red healthcheck are not detected |
+| A container that starts and fails afterwards | Watched for 5 seconds. If it dies, keeps restarting or is still not running, the result warns; container and data are not rolled back. Later failures and a red healthcheck are not detected |
 
 ## After a power loss during a restore
 

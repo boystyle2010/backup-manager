@@ -129,11 +129,11 @@ func TestRecoveryV1Refused(t *testing.T) {
 	oldCode, newCode := "ab12-cd34", "0123456789abcdef-0123456789abcdef"
 	secret := b32.EncodeToString(randBytes(20))
 	if err := store.WriteJSON(s.path(".totp.json"), map[string]any{
-		"enabled": true, "secret": secret, "recovery": []string{sha256Hex(oldCode), recoveryHashV2(newCode), "v2:", "v2:aa"},
+		"enabled": true, "secret": secret, "recovery": []string{sha256Hex(oldCode), recoveryHashV2(newCode), "v2:", "v2:aa", "v2:aa:bb", "v2:zz:" + sha256Hex("x")},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if st := s.TOTPStatus(); st["recovery_old"] != 1 || st["recovery_left"] != 3 {
+	if st := s.TOTPStatus(); st["recovery_old"] != 1 || st["recovery_left"] != 1 {
 		t.Fatal(st)
 	}
 	if s.TOTPVerify(oldCode) || s.TOTPVerify(sha256Hex(oldCode)) || s.TOTPVerify("-") {
