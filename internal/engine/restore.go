@@ -218,7 +218,8 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 				return "", err
 			}
 		}
-		if ct.Status() == "running" {
+		// "restarting" is a crash loop: often the reason for this restore, and it starts again at any moment
+		if s := ct.Status(); s == "running" || s == "restarting" {
 			if err := e.Docker.Stop(ctx, ct.ID(), 15); err != nil {
 				return "", err
 			}
@@ -301,6 +302,7 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		label = "Cloud"
 	}
 	if existing != nil && !req.Recreate {
+		id := stopped
 		if stopped != "" {
 			if err := e.Docker.Start(ctx, stopped); err != nil {
 				return "", undoSwaps(err, done)
@@ -308,6 +310,9 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 			stopped = ""
 		}
 		commit()
+		if id != "" {
+			note += e.watchStart(run, id)
+		}
 		note += e.sharedNote(ctx, app, done)
 		msg = fmt.Sprintf("Đã phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver) + note
 		run.Update(false, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
@@ -334,7 +339,7 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		note += warn
 	}
 	commit()
-	note += e.sharedNote(ctx, app, done)
+	note += e.watchStart(run, app) + e.sharedNote(ctx, app, done)
 	msg = fmt.Sprintf("Đã tái tạo & phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver) + note
 	run.Update(false, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
 	return msg, nil
@@ -408,6 +413,45 @@ func undoSwaps(err error, done []swap) error {
 	}
 	return errors.New(msg)
 }
+
+// How long a container is watched after a restore started it.
+var startWatch, startPoll = 5 * time.Second, 500 * time.Millisecond
+
+// watchStart tells when the container dies or restarts right after its start: the daemon reports a
+// successful start as soon as the main process runs. It only warns. Going back by itself would be a
+// guess, the reason may have nothing to do with the restored data.
+func (e *Engine) watchStart(run *Run, id string) string {
+	run.Update(true, "restore", "Đang theo dõi container khởi động...", "Kiểm tra container còn chạy sau vài giây", 95, "running")
+	started := ""
+	for end := time.Now().Add(startWatch); ; {
+		ct, err := e.Docker.Inspect(run.Ctx, id)
+		if err != nil { // also a cancelled task: the restore itself is done
+			logf("[restore] cannot watch the start of %s: %v", id, err)
+			return ""
+		}
+		st, _ := ct["State"].(map[string]any)
+		at, code := str(st, "StartedAt"), fmt.Sprint(st["ExitCode"])
+		if started == "" {
+			started = at
+		}
+		again := at != started
+		switch s := ct.Status(); {
+		case s == "restarting" || again:
+			return " Cảnh báo: container khởi động lại liên tục ngay sau khi khôi phục" + startHint
+		case (s == "exited" || s == "dead") && code != "0": // a job that ends well is fine
+			return " Cảnh báo: container dừng ngay sau khi khởi động (mã thoát " + code + ")" + startHint
+		case s != "running" || time.Now().After(end):
+			return ""
+		}
+		select {
+		case <-run.Ctx.Done():
+			return ""
+		case <-time.After(startPoll):
+		}
+	}
+}
+
+const startHint = ", có thể do dữ liệu không hợp với phiên bản app. Hãy xem log của container, rồi khôi phục bản khác nếu cần."
 
 // sharedNote names the other running containers that bind-mount a replaced path (or something in it).
 // They keep the old directory until they are restarted. A mount of a parent folder sees the new one.
