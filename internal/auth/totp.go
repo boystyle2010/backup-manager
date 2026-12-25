@@ -114,16 +114,21 @@ func recoveryHashV2(code string) string {
 	return "v2:" + hex.EncodeToString(salt) + ":" + hex.EncodeToString(m.Sum(nil))
 }
 
-// recoveryMatch checks a v2 salted HMAC. Other formats never match.
-func recoveryMatch(stored, code string) bool {
+// parseRecovery splits a stored v2 entry. Anything else (v1, damaged by hand) is not ok and never matches.
+func parseRecovery(stored string) (salt, mac []byte, ok bool) {
 	v2, ok := strings.CutPrefix(stored, "v2:")
 	if !ok {
-		return false
+		return nil, nil, false
 	}
 	saltHex, macHex, _ := strings.Cut(v2, ":")
 	salt, err1 := hex.DecodeString(saltHex)
-	want, err2 := hex.DecodeString(macHex)
-	if err1 != nil || err2 != nil || len(salt) == 0 || len(want) == 0 {
+	mac, err2 := hex.DecodeString(macHex)
+	return salt, mac, err1 == nil && err2 == nil && len(salt) > 0 && len(mac) == sha256.Size
+}
+
+func recoveryMatch(stored, code string) bool {
+	salt, want, ok := parseRecovery(stored)
+	if !ok {
 		return false
 	}
 	m := hmac.New(sha256.New, salt)
@@ -147,13 +152,15 @@ func (s *Store) TOTPStatus() map[string]any {
 	if t.Since != nil {
 		since = *t.Since
 	}
-	old := 0
+	left, old := 0, 0
 	for _, h := range t.Recovery {
-		if !strings.HasPrefix(h, "v2:") {
+		if _, _, ok := parseRecovery(h); ok {
+			left++
+		} else if !strings.HasPrefix(h, "v2:") {
 			old++
 		}
 	}
-	return map[string]any{"enabled": s.TOTPEnabled(), "since": since, "recovery_left": len(t.Recovery) - old, "recovery_old": old}
+	return map[string]any{"enabled": s.TOTPEnabled(), "since": since, "recovery_left": left, "recovery_old": old}
 }
 
 func (s *Store) TOTPDisable() {

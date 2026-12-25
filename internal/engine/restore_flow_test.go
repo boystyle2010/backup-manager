@@ -387,13 +387,22 @@ func TestRestoreWarnsWhenContainerDies(t *testing.T) {
 	x := newFlow(t, "a")
 	x.put("a/x", "saved")
 	ver := x.backup()
-	n := 0
+	n, slow := 0, 0
 	for name, c := range map[string]struct {
 		state func() map[string]any
 		want  string
 	}{
-		"runs":  {func() map[string]any { return map[string]any{"Status": "running", "StartedAt": "1"} }, ""},
-		"job":   {func() map[string]any { return map[string]any{"Status": "exited", "ExitCode": 0} }, ""},
+		"runs":    {func() map[string]any { return map[string]any{"Status": "running", "StartedAt": "1"} }, ""},
+		"job":     {func() map[string]any { return map[string]any{"Status": "exited", "ExitCode": 0} }, ""},
+		"paused":  {func() map[string]any { return map[string]any{"Status": "paused", "StartedAt": "1"} }, "(trạng thái paused)"},
+		"created": {func() map[string]any { return map[string]any{"Status": "created", "ExitCode": 0} }, "(trạng thái created)"},
+		"slow": {func() map[string]any { // created at first, then runs
+			if slow++; slow%3 != 0 {
+				return map[string]any{"Status": "created", "StartedAt": "1"}
+			}
+			slow--
+			return map[string]any{"Status": "running", "StartedAt": "1"}
+		}, ""},
 		"dies":  {func() map[string]any { return map[string]any{"Status": "exited", "ExitCode": 3} }, "(mã thoát 3)"},
 		"loops": {func() map[string]any { return map[string]any{"Status": "restarting", "ExitCode": 3} }, "khởi động lại liên tục"},
 		"between": {func() map[string]any {
