@@ -1,23 +1,24 @@
 <!-- VERIFY -->
 <div x-show="page === 'verify'" class="space-y-6 pt-3">
   <div class="glass-card rounded-card p-4 flex items-center gap-3">
-    <span class="ios-ic !w-11 !h-11 !rounded-xl" :class="!vr.report?.at ? 'bg-gradient-to-br from-slate-400 to-slate-600' : vr.report.problems ? 'bg-gradient-to-br from-rose-400 to-rose-600' : 'bg-gradient-to-br from-emerald-400 to-emerald-600'">
-      <svg :class="vr.busy ? 'animate-spin' : ''"><use :href="vr.busy ? '#i-spinner' : (vr.report?.problems ? '#i-warn' : '#i-check-circle')"/></svg>
+    <span class="ios-ic !w-11 !h-11 !rounded-xl" :class="!vr.report?.at ? 'bg-gradient-to-br from-slate-400 to-slate-600' : vr.report.problems ? 'bg-gradient-to-br from-rose-400 to-rose-600' : vr.report.warnings ? 'bg-gradient-to-br from-amber-400 to-orange-500' : 'bg-gradient-to-br from-emerald-400 to-emerald-600'">
+      <svg :class="vr.busy ? 'animate-spin' : ''"><use :href="vr.busy ? '#i-spinner' : (vr.report?.problems || vr.report?.warnings ? '#i-warn' : '#i-check-circle')"/></svg>
     </span>
     <div class="min-w-0 flex-1">
-      <div class="text-[15px] font-bold" x-text="vr.busy ? t('vRunning') : !vr.report?.at ? t('vNever') : vr.report.problems ? vr.report.problems + ' ' + t('vProblems') : t('vAllOk')"></div>
+      <div class="text-[15px] font-bold" x-text="vr.busy ? t('vRunning') : !vr.report?.at ? t('vNever') : vr.report.problems ? vr.report.problems + ' ' + t('vProblems') : vr.report.warnings ? vr.report.warnings + ' ' + t('vWarnings') : t('vAllOk')"></div>
       <div class="text-[12px] text-muted" x-show="vr.report?.at" x-text="t('vLast') + ' ' + epochRel(vr.report?.at).toLowerCase() + ' · ' + (vr.report?.checked || 0) + ' ' + t('vChecks')"></div>
     </div>
     <button type="button" @click="runVerify()" :disabled="vr.busy" class="glass-btn-primary capsule h-9 px-4 text-[13px] font-bold shrink-0" x-text="t('vRunNow')"></button>
   </div>
-  <div x-show="(vr.report?.items || []).some(i => !i.ok)">
+  <div x-show="(vr.report?.items || []).some(i => !i.ok || i.warnings?.length)">
     <div class="ios-label" x-text="t('vIssues')"></div>
     <div class="ios-group">
-      <template x-for="(it, i) in (vr.report?.items || []).filter(i => !i.ok).slice(0, 50)" :key="i">
+      <template x-for="(it, i) in (vr.report?.items || []).filter(i => !i.ok || i.warnings?.length).sort((a, b) => a.ok - b.ok).slice(0, 50)" :key="i">
         <div class="ios-row !items-start">
           <span class="min-w-0">
             <span class="block text-[14px] font-semibold"><span x-text="it.app === '*' ? t('allApps') : it.app"></span> <span class="text-[11.5px] text-muted font-mono" x-text="it.version"></span></span>
             <template x-for="(iss, j) in it.issues" :key="j"><span class="block text-[12px] text-rose-400" x-text="vIssue(iss)"></span></template>
+            <template x-for="(w, j) in it.warnings || []" :key="'w' + j"><span class="block text-[12px] text-amber-400" x-text="vIssue(w)"></span></template>
           </span>
           <span class="text-[11px] font-bold uppercase text-subtle shrink-0" x-text="it.where === 'ssd' ? 'SSD' : it.where"></span>
         </div>

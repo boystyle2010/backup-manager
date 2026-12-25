@@ -10,6 +10,10 @@
       <div x-show="data.settings.last_cloud_error_2" class="text-[12px] text-rose-400 truncate" x-text="t('mirror') + ': ' + data.settings.last_cloud_error_2"></div>
     </div>
   </div>
+  <button type="button" x-show="data.rclone.configured && data.settings.rclone_remote && !data.settings.encryption_enabled" @click="page = 'encryption'" class="glass-card rounded-card p-4 flex items-start gap-3 w-full text-left">
+    <svg class="w-5 h-5 shrink-0 text-amber-400"><use href="#i-warn"/></svg>
+    <span class="text-[13px]" x-text="t('cloudPlain')"></span>
+  </button>
   <div>
     <div class="ios-label" x-text="t('remotePath')"></div>
     <div class="ios-group">

@@ -240,6 +240,11 @@ func (c *Client) NetworkCreate(ctx context.Context, name string) error {
 	return c.do(ctx, "POST", "/networks/create", nil, map[string]any{"Name": name, "Driver": "bridge"}, nil)
 }
 
+// NetworkConnect attaches a container to one more network. cfg is an EndpointSettings object.
+func (c *Client) NetworkConnect(ctx context.Context, network, id string, cfg map[string]any) error {
+	return c.do(ctx, "POST", "/networks/"+url.PathEscape(network)+"/connect", nil, map[string]any{"Container": id, "EndpointConfig": cfg}, nil)
+}
+
 func (c *Client) ImageExists(ctx context.Context, name string) (bool, error) {
 	err := c.do(ctx, "GET", "/images/"+name+"/json", nil, nil, nil)
 	if errors.Is(err, ErrNotFound) {

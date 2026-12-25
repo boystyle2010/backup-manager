@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/boystyle2010/backup-manager/internal/config"
 	"github.com/boystyle2010/backup-manager/internal/docker"
@@ -26,6 +27,8 @@ type flowDocker struct {
 	running               map[string]bool
 	inspect, created      map[string]any
 	failCreate, failStart bool
+	failConnect           bool
+	nets                  []string                  // network calls
 	others                map[string]map[string]any // running, only listed and inspected
 }
 
@@ -43,6 +46,20 @@ func (f *flowDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.Unlock()
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	refuse := func(code int) { w.WriteHeader(code); io.WriteString(w, `{"message":"refused"}`) }
+	if parts[0] == "networks" && r.Method == "POST" {
+		var b map[string]any
+		json.NewDecoder(r.Body).Decode(&b)
+		if parts[1] == "create" {
+			f.nets = append(f.nets, "create "+b["Name"].(string))
+			return
+		}
+		j, _ := json.Marshal(b["EndpointConfig"])
+		f.nets = append(f.nets, "connect "+parts[1]+" "+string(j))
+		if f.failConnect {
+			refuse(500)
+		}
+		return
+	}
 	if parts[0] != "containers" {
 		io.WriteString(w, `[]`)
 		return
@@ -326,17 +343,23 @@ func TestRecreateKeepsOldContainerUntilNewOneRuns(t *testing.T) {
 	for k, v := range extra {
 		host[k] = v
 	}
+	x.d.inspect["NetworkSettings"] = map[string]any{"Networks": map[string]any{"second": map[string]any{}}}
 	ver := x.backup()
-	for _, c := range []struct{ create, start bool }{{true, false}, {false, true}} {
-		x.d.failCreate, x.d.failStart = c.create, c.start
+	for _, c := range []struct{ create, start, connect bool }{{true, false, false}, {false, true, false}, {false, false, true}} {
+		x.put("a/x", "live")
+		x.d.failCreate, x.d.failStart, x.d.failConnect = c.create, c.start, c.connect
 		if _, err := x.restore(RestoreRequest{Version: ver, Recreate: true}); err == nil {
 			t.Fatal("must fail")
 		}
 		if len(x.d.names) != 1 || x.d.names["old"] != "app" || !x.d.running["old"] {
 			t.Fatalf("%+v: old container not put back: %v %v", c, x.d.names, x.d.running)
 		}
+		x.want("a/x", "live") // and its data
+		if got := names(x.data); got != "a" {
+			t.Fatalf("left behind: %s", got)
+		}
 	}
-	x.d.failCreate, x.d.failStart = false, false
+	x.d.failCreate, x.d.failStart, x.d.failConnect = false, false, false
 	if _, err := x.restore(RestoreRequest{Version: ver, Recreate: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -350,6 +373,60 @@ func TestRecreateKeepsOldContainerUntilNewOneRuns(t *testing.T) {
 		if string(a) != string(b) {
 			t.Errorf("%s = %s, want %s", k, a, b)
 		}
+	}
+}
+
+func TestRestoreWithoutOldContainerKeepsData(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	ver := x.backup()
+	x.put("a/x", "live")
+	x.d.names, x.d.failStart = map[string]string{}, true
+	if _, err := x.restore(RestoreRequest{Version: ver}); err == nil || !strings.Contains(err.Error(), "Dữ liệu đã khôi phục xong") {
+		t.Fatal(err)
+	}
+	x.want("a/x", "saved")
+	if got := names(x.data); got != "a" || len(x.d.names) != 0 {
+		t.Fatalf("%s %v", got, x.d.names)
+	}
+}
+
+func TestContainerBodyAndNetworks(t *testing.T) {
+	var spec map[string]any
+	json.Unmarshal([]byte(`{"Id":"0123456789abcdef","Config":{"Image":"img","Hostname":"h","Tty":true,"AttachStdout":true,"Healthcheck":{"Test":["NONE"]},"StopSignal":"SIGINT","Shell":null},
+		"HostConfig":{"NetworkMode":"front","NanoCpus":5,"Ulimits":[{"Name":"nofile"}],"LogConfig":{"Type":"local"},"GroupAdd":["44"],"PidMode":"host","MaskedPaths":["/proc/kcore"],"ReadonlyPaths":[],"ContainerIDFile":"/x"},
+		"NetworkSettings":{"Networks":{"front":{"Aliases":["web","0123456789ab"],"IPAMConfig":{"IPv4Address":"10.9.0.5"},"IPAddress":"10.9.0.5","MacAddress":"02:42:0a:09:00:05"},
+			"back":{"Aliases":["db-client"],"IPAMConfig":{},"IPAddress":"10.8.0.2"},"aux":{"Aliases":null,"IPAMConfig":null}}}}`), &spec)
+	js := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	if got, want := js(containerBody(spec, "front")), `{"AttachStderr":false,"AttachStdin":false,"AttachStdout":false,"Healthcheck":{"Test":["NONE"]},`+
+		`"HostConfig":{"GroupAdd":["44"],"LogConfig":{"Type":"local"},"NanoCpus":5,"NetworkMode":"front","PidMode":"host","ReadonlyPaths":[],"Ulimits":[{"Name":"nofile"}]},`+
+		`"Hostname":"h","Image":"img","StopSignal":"SIGINT","Tty":true}`; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if b := containerBody(spec, "container:vpn"); b["Hostname"] != nil {
+		t.Fatal("the daemon refuses a hostname here")
+	}
+	got := ""
+	for _, ep := range endpoints(spec, "front") {
+		got += ep.net + js(ep.cfg) + " "
+	}
+	if want := `front{"Aliases":["web"],"IPAMConfig":{"IPv4Address":"10.9.0.5"}} aux{} back{"Aliases":["db-client"]} `; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+
+	x := newFlow(t, "a") // the fake daemon has no networks: all are made, the fixed address is dropped
+	x.put("a/x", "saved")
+	x.d.inspect["NetworkSettings"] = spec["NetworkSettings"]
+	x.d.inspect["HostConfig"] = spec["HostConfig"]
+	msg, err := x.restore(RestoreRequest{Version: x.backup(), Recreate: true})
+	if err != nil || !strings.Contains(msg, "Đã tạo lại mạng còn thiếu") {
+		t.Fatalf("%q %v", msg, err)
+	}
+	if got, want := strings.Join(x.d.nets, "|"), `create front|create aux|create back|connect aux {}|connect back {"Aliases":["db-client"]}`; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if got := js(x.d.created["NetworkingConfig"]); strings.Contains(got, "IPAMConfig") || !strings.Contains(got, `"web"`) {
+		t.Fatal(got)
 	}
 }
 
@@ -511,5 +588,61 @@ func TestBackupRefusesWhatRestoreRefuses(t *testing.T) {
 func TestRcloneEscape(t *testing.T) {
 	if got := rcloneEscape(`a[1]*?{b}\c`); got != `a\[1\]\*\?\{b\}\\c` {
 		t.Fatal(got)
+	}
+}
+
+func TestLeftoversOfOlderVersionsAreRemoved(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	ver := x.backup()
+	old := time.Now().Add(-48 * time.Hour)
+	mk := func(v string, at time.Time, files ...string) {
+		d := x.verDir("app", v)
+		os.MkdirAll(d, 0o755)
+		for _, f := range files {
+			p := filepath.Join(d, f)
+			os.WriteFile(p, []byte("x"), 0o600)
+			os.Chtimes(p, at, at)
+		}
+		os.Chtimes(d, at, at)
+	}
+	mk("20200101_000000", old, specName, "appdata.tar.gz")             // goes
+	mk("20200102_000000", old, specName, "appdata.tar.gz", "note.txt") // someone's file
+	mk("20200103_000000", time.Now(), specName)                        // maybe in use
+	mk("20200104_000000", old, specName, "manifest.json")              // has a manifest
+	mk("my-copy", old, "appdata.tar.gz")                               // not a version
+	mk("29990101_000000", old, "appdata.tar.gz")                       // nothing complete is newer
+	x.cleanIncomplete("app")
+	if got, want := names(filepath.Join(x.appsDir(), "app")), "20200102_000000 20200103_000000 20200104_000000 "+ver+" 29990101_000000 my-copy"; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestVerifyWarnsAboutPlainCloudBackups(t *testing.T) {
+	if _, err := exec.LookPath("rclone"); err != nil {
+		t.Skip("rclone not installed")
+	}
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	conf := "[loc]\ntype = local\n[enc]\ntype = crypt\nremote = " + filepath.Join(x.root, "crypt") + "\npassword = " + "Zm9v" + "\n"
+	os.WriteFile(filepath.Join(x.root, "rclone.conf"), []byte(conf), 0o600)
+	if a, b := x.Rclone.Type("loc:x"), x.Rclone.Type("enc:"); a != "local" || b != "crypt" {
+		t.Fatalf("types %q %q", a, b)
+	}
+	cloud := filepath.Join(x.root, "cloud")
+	x.set("rclone_remote", "loc:"+cloud)
+	x.backup()
+	os.MkdirAll(cloud, 0o755)
+	if out, err := exec.Command("cp", "-r", x.appsDir(), cloud+"/apps").CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	x.Verify(x.Tasks.Claim("verify", "t", "", 1), "manual")
+	m, err := readManifest(x.file("verify_report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(m)
+	if m["status"] != "success" || !strings.Contains(string(b), `"warnings":["not encrypted on cloud"]`) || !strings.Contains(string(b), `"warnings":1`) {
+		t.Fatalf("%s", b)
 	}
 }

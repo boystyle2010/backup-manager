@@ -320,6 +320,8 @@
   "cronHint2": "Chọn lịch đơn giản, hoặc \"Cron\" để nhập biểu thức tuỳ ý (phút giờ ngày tháng thứ).",
   "autoAppsFoot": "Chọn app nào chạy theo lịch. Cũng chỉnh được trong cài đặt riêng của từng app.",
   "vProblems": "lỗi",
+  "vWarnings": "cảnh báo",
+  "cloudPlain": "Mã hoá đang tắt: bản sao lưu lên Cloud chứa dữ liệu, mật khẩu và token đọc được. Bấm để bật mã hoá (không cần nếu remote là loại crypt của rclone).",
   "vAllOk": "Tất cả ổn",
   "vRunning": "Đang kiểm tra…",
   "vNever": "Chưa kiểm tra lần nào",

@@ -19,74 +19,6 @@ import (
 // ErrUnverified: an unsigned (older) backup needs the user's confirmation (HTTP 409).
 var errUnverified = &UserError{409, "Bản sao lưu này chưa có chữ ký xác thực (tạo bởi phiên bản cũ). Hãy xác nhận để khôi phục."}
 
-// recreate creates and starts the container from container_spec.json. id is set once it was created,
-// also when starting it failed.
-func (e *Engine) recreate(ctx context.Context, app string, spec map[string]any) (id string, err error) {
-	cfg, _ := spec["Config"].(map[string]any)
-	host, _ := spec["HostConfig"].(map[string]any)
-	if cfg == nil {
-		cfg = map[string]any{}
-	}
-	if host == nil {
-		host = map[string]any{}
-	}
-	image, _ := cfg["Image"].(string)
-	net, _ := host["NetworkMode"].(string)
-	if net == "" {
-		net = "bridge"
-	}
-	if net != "bridge" && net != "host" && net != "none" && net != "default" && !strings.HasPrefix(net, "container:") {
-		names, err := e.Docker.NetworkNames(ctx)
-		if err != nil {
-			return "", err
-		}
-		found := false
-		for _, n := range names {
-			found = found || n == net
-		}
-		if !found {
-			if err := e.Docker.NetworkCreate(ctx, net); err != nil {
-				return "", err
-			}
-		}
-	}
-	if ok, err := e.Docker.ImageExists(ctx, image); err != nil {
-		return "", err
-	} else if !ok {
-		if err := e.Docker.Pull(ctx, image); err != nil {
-			return "", err
-		}
-	}
-	hc := map[string]any{"NetworkMode": net}
-	for _, k := range recreateHostKeys {
-		if v, ok := host[k]; ok && v != nil {
-			hc[k] = v
-		}
-	}
-	keepVolumes(hc, spec)
-	priv, _ := host["Privileged"].(bool)
-	hc["Privileged"] = priv
-	body := map[string]any{"Image": image, "HostConfig": hc, "Tty": false, "OpenStdin": false, "StdinOnce": false,
-		"AttachStdin": false, "AttachStdout": false, "AttachStderr": false, "NetworkDisabled": false}
-	for _, k := range []string{"Hostname", "User", "Cmd", "Entrypoint", "Env", "Labels", "WorkingDir"} {
-		if v, ok := cfg[k]; ok && v != nil {
-			body[k] = v
-		}
-	}
-	if ep, ok := cfg["ExposedPorts"].(map[string]any); ok && len(ep) > 0 {
-		ports := map[string]any{}
-		for p := range ep {
-			ports[p] = map[string]any{}
-		}
-		body["ExposedPorts"] = ports
-	}
-	id, err = e.Docker.Create(ctx, app, body)
-	if err != nil {
-		return "", err
-	}
-	return id, e.Docker.Start(ctx, id)
-}
-
 // RestoreRequest of POST /api/restore.
 type RestoreRequest struct {
 	App, Version, Source      string
@@ -281,6 +213,11 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	var existing docker.Container
 	if ct, err := e.Docker.Inspect(ctx, app); err == nil {
 		existing = ct
+		if req.Recreate { // before anything stops or changes: a pull can be slow, or fail
+			if err := e.ensureImage(ctx, spec); err != nil {
+				return "", err
+			}
+		}
 		if ct.Status() == "running" {
 			if err := e.Docker.Stop(ctx, ct.ID(), 15); err != nil {
 				return "", err
@@ -348,14 +285,17 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		}
 		done = append(done, s)
 	}
-	note := missingNote(mounts, missing) + e.sharedNote(ctx, app, done)
-	for _, s := range done {
-		if err := s.commit(); err != nil { // the restored data is in place: only space is lost
-			logf("[restore] could not delete the old data of %s: %v", app, err)
-			note += " Cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay: " + s.old + "."
+	note := missingNote(mounts, missing)
+	// The old data is deleted once the container runs with the new data. Until then a failure undoes both.
+	commit := func() {
+		for _, s := range done {
+			if err := s.commit(); err != nil { // the restored data is in place: only space is lost
+				logf("[restore] could not delete the old data of %s: %v", app, err)
+				note += " Cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay: " + s.old + "."
+			}
 		}
+		e.InvalidateSizes()
 	}
-	e.InvalidateSizes()
 	label := "SSD"
 	if req.Source == "cloud" {
 		label = "Cloud"
@@ -363,10 +303,12 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if existing != nil && !req.Recreate {
 		if stopped != "" {
 			if err := e.Docker.Start(ctx, stopped); err != nil {
-				return "", err
+				return "", undoSwaps(err, done)
 			}
 			stopped = ""
 		}
+		commit()
+		note += e.sharedNote(ctx, app, done)
 		msg = fmt.Sprintf("Đã phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver) + note
 		run.Update(false, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
 		return msg, nil
@@ -374,18 +316,25 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 	if existing != nil {
 		warn, err := e.replaceContainer(ctx, app, existing.ID(), spec)
 		if err != nil {
-			return "", err // the old container has its name back; the deferred start brings it up again
+			return "", undoSwaps(err, done) // the old container has its name back; the deferred start brings it up again
 		}
 		stopped = ""
-		if warn != "" {
-			note += " " + warn
+		note += warn
+	} else {
+		id, warn, err := e.recreate(ctx, app, spec)
+		if err != nil {
+			if id != "" { // a container that cannot start would block the next try with its name
+				_ = e.Docker.Remove(context.Background(), id)
+			}
+			// No old container to go back to (a new machine): the restored data stays, so it can be used
+			// with a container made another way.
+			commit()
+			return "", fmt.Errorf("Dữ liệu đã khôi phục xong nhưng chưa tạo được container: %w", err)
 		}
-	} else if id, err := e.recreate(ctx, app, spec); err != nil {
-		if id != "" { // a container that cannot start would block the next try with its name
-			_ = e.Docker.Remove(context.Background(), id)
-		}
-		return "", err
+		note += warn
 	}
+	commit()
+	note += e.sharedNote(ctx, app, done)
 	msg = fmt.Sprintf("Đã tái tạo & phục hồi [%s] từ %s (bản %s) thành công!", app, label, ver) + note
 	run.Update(false, "restore", "Khôi phục hoàn tất!", msg, 100, "completed")
 	return msg, nil

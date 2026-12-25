@@ -10,6 +10,7 @@
   var VERIFY_VI = [
     [/^sha256 mismatch$/, 'Sai mã băm SHA-256 (gói hỏng)'], [/^signature mismatch$/, 'Sai chữ ký (gói bị sửa?)'],
     [/^container_spec missing$/, 'Thiếu container_spec (đẩy lại lên Cloud để bổ sung)'], [/^plaintext container_spec on cloud$/, 'Còn container_spec chưa mã hoá trên Cloud: nên xoá bản này và đổi mật khẩu, token trong đó'],
+    [/^not encrypted on cloud$/, 'Chưa mã hoá trên Cloud: ai vào được Cloud đều đọc được dữ liệu và mật khẩu trong bản này'],
     [/^archive missing$/, 'Thiếu gói dữ liệu'], [/^manifest missing$/, 'Thiếu manifest'],
     [/^size differs from SSD \((.+)\)$/, 'Dung lượng khác bản trên SSD ($1)'], [/^cannot list (.+)$/, 'Không đọc được $1'],
     [/^encrypted, no password set$/, 'Gói đã mã hoá nhưng chưa đặt mật khẩu'], [/^decrypt failed \(wrong password\?\)$/, 'Giải mã thất bại (sai mật khẩu?)'], [/^decrypt failed \(damaged or modified\)$/, 'Giải mã thất bại (gói bị hỏng hoặc bị sửa)'],
@@ -57,6 +58,8 @@
     [/^cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay:\s*(.+)$/i, 'Warning: old data was not fully deleted, delete it by hand: $1'],
     [/^cần khởi động lại vì dùng chung dữ liệu vừa khôi phục:\s*(.+)$/i, 'Restart these, they share the restored data: $1'],
     [/^chưa xoá được container cũ (.+), hãy xoá tay\.$/i, 'The old container $1 was not removed, delete it by hand.'],
+    [/^đã tạo lại mạng còn thiếu với cấu hình mặc định \(.+\):\s*(.+)$/i, 'Missing networks were made anew with default settings (no custom subnet or fixed IP): $1'],
+    [/^dữ liệu đã khôi phục xong nhưng chưa tạo được container:\s*(.+)$/i, 'The data was restored, but the container could not be created: $1'],
     [/^không tạo lại được container, đã giữ container cũ:\s*(.+)$/i, 'Could not recreate the container, the old one was kept: $1'],
     [/^đã đồng bộ\s*\[(.+)\]\s*lên\s+(.+?)\. Không đẩy bản chưa hoàn tất: (.+?)\.$/i, 'Synced [$1] to $2. Unfinished versions not uploaded: $3'],
     [/^chưa đồng bộ$/i, 'Never synced'], [/^chưa có$/i, 'None'],
@@ -113,7 +116,7 @@
     [/^kiểm tra\s*\((\d+\/\d+)\):\s*(.+)$/i, 'Verifying ($1): $2'], [/^kiểm tra cloud:?\s*(.*)$/i, 'Checking Cloud $1'],
     [/^kiểm tra hoàn tất$/i, 'Verification finished'], [/^kiểm tra: có lỗi$/i, 'Verification: problems found'],
     [/^đã hủy kiểm tra$/i, 'Verification cancelled'], [/^lỗi kiểm tra$/i, 'Verification failed'],
-    [/^(\d+) kiểm tra, (\d+) lỗi$/i, '$1 checks, $2 problems'], [/^chưa có bản sao lưu nào$/i, 'No snapshots yet'],
+    [/^(\d+) kiểm tra, (\d+) lỗi$/i, '$1 checks, $2 problems'], [/^(\d+) kiểm tra, (\d+) lỗi, (\d+) bản chưa mã hoá trên cloud$/i, '$1 checks, $2 problems, $3 not encrypted on the Cloud'], [/^chưa có bản sao lưu nào$/i, 'No snapshots yet'],
     [/^đẩy lên cloud \(tất cả\)$/i, 'Cloud push (all)'], [/^đẩy lên cloud \((.+)\)$/i, 'Cloud push ($1)'],
     [/^tải từ cloud \(tất cả\)$/i, 'Cloud pull (all)'], [/^tải từ cloud \((.+)\)$/i, 'Cloud pull ($1)'],
     [/^(pre_cmd|post_cmd) lỗi \(exit (\d+)\):?\s*(.*)$/i, '$1 failed (exit $2): $3'],
@@ -133,7 +136,7 @@
     server: function (lang, txt) {
       if (!txt || typeof txt !== 'string' || lang === 'vi') return txt || '';
       var s = txt.trim();
-      var parts = s.split(/ (?=Cảnh báo: |Cần khởi động lại vì |Chưa xoá được container cũ )/); // result + notes
+      var parts = s.split(/ (?=Cảnh báo: |Cần khởi động lại vì |Đã tạo lại mạng còn thiếu |Chưa xoá được container cũ )/); // result + notes
       if (parts.length > 1) return parts.map(function (p) { return window.CBM_I18N.server(lang, p); }).join('. ').replace(/\.\. /g, '. ');
       for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(s)) return s.replace(RULES[i][0], RULES[i][1]);
       return s;
