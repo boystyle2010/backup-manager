@@ -17,9 +17,9 @@ import (
 
 // Two-step verification (RFC 6238, SHA-1, 6 digits, 30 s) with 8 one-time recovery codes.
 // .totp.json: {enabled, secret, last_step, since, recovery:[v2 hashes]} or {pending, pending_at}.
-// recovery entries are "v2:<saltHex>:<hmacHex>" (HMAC-SHA256). The old unsalted SHA-256
-// hex of a 32-bit code (v1) is still accepted; TOTPStatus counts those so the UI can ask for new codes
-// before v1 is dropped in 2.1.0.
+// recovery entries are "v2:<saltHex>:<hmacHex>" (HMAC-SHA256). Since 2.1.0 anything
+// else is refused: an unsalted SHA-256 of a 32-bit code (v1) can be reversed by whoever reads the file.
+// TOTPStatus counts those so the UI can ask for new codes.
 type totpFile struct {
 	Enabled   bool     `json:"enabled,omitempty"`
 	Secret    string   `json:"secret,omitempty"`
@@ -114,25 +114,21 @@ func recoveryHashV2(code string) string {
 	return "v2:" + hex.EncodeToString(salt) + ":" + hex.EncodeToString(m.Sum(nil))
 }
 
-// recoveryMatch checks a v2 salted HMAC, or a v1 unsalted SHA-256 hex.
+// recoveryMatch checks a v2 salted HMAC. Other formats never match.
 func recoveryMatch(stored, code string) bool {
-	if strings.HasPrefix(stored, "v2:") {
-		saltHex, macHex, ok := strings.Cut(strings.TrimPrefix(stored, "v2:"), ":")
-		if !ok {
-			return false
-		}
-		salt, err1 := hex.DecodeString(saltHex)
-		want, err2 := hex.DecodeString(macHex)
-		if err1 != nil || err2 != nil || len(salt) == 0 || len(want) == 0 {
-			return false
-		}
-		m := hmac.New(sha256.New, salt)
-		m.Write([]byte(code))
-		return hmac.Equal(m.Sum(nil), want)
+	v2, ok := strings.CutPrefix(stored, "v2:")
+	if !ok {
+		return false
 	}
-	sum := sha256.Sum256([]byte(code))
-	got := hex.EncodeToString(sum[:])
-	return hmac.Equal([]byte(got), []byte(stored))
+	saltHex, macHex, _ := strings.Cut(v2, ":")
+	salt, err1 := hex.DecodeString(saltHex)
+	want, err2 := hex.DecodeString(macHex)
+	if err1 != nil || err2 != nil || len(salt) == 0 || len(want) == 0 {
+		return false
+	}
+	m := hmac.New(sha256.New, salt)
+	m.Write([]byte(code))
+	return hmac.Equal(m.Sum(nil), want)
 }
 
 // writeTOTP keeps "recovery": [] when every code is used (recovery_left = 0, like Python).
@@ -143,7 +139,8 @@ func (s *Store) writeTOTP(t totpFile) error {
 	return store.WriteJSON(s.path(".totp.json"), t)
 }
 
-// TOTPStatus is {enabled, since, recovery_left, recovery_old}; recovery_old = how many are v1.
+// TOTPStatus is {enabled, since, recovery_left, recovery_old}; recovery_left = codes that work, recovery_old = v1 codes,
+// which no longer do.
 func (s *Store) TOTPStatus() map[string]any {
 	t := s.totp()
 	var since any
@@ -156,7 +153,7 @@ func (s *Store) TOTPStatus() map[string]any {
 			old++
 		}
 	}
-	return map[string]any{"enabled": s.TOTPEnabled(), "since": since, "recovery_left": len(t.Recovery), "recovery_old": old}
+	return map[string]any{"enabled": s.TOTPEnabled(), "since": since, "recovery_left": len(t.Recovery) - old, "recovery_old": old}
 }
 
 func (s *Store) TOTPDisable() {

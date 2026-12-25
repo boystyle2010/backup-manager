@@ -96,6 +96,32 @@ docker volume inspect "$VOL" >/dev/null
 # the networks came back without the subnet, so without the fixed address; all else is the same
 diff <(tr -d ' \n' < /tmp/e2e-shape | sed 's/"IPv4Address":"10.231.7.9"//') <(shape | tr -d ' \n')
 
+# an app that crash-loops on bad data: a restore stops the loop, and warns when it starts again
+sudo mkdir -p /DATA/AppData/e2e-loop && sudo touch /DATA/AppData/e2e-loop/ok
+docker run -d --name e2e-loop --restart always -v /DATA/AppData/e2e-loop:/config busybox:stable sh -c 'test -e /config/ok && exec sleep 1d; exit 3' >/dev/null
+newest() { curl -fsS "$BASE/api/overview" | python3 -c 'import json,sys; print([b["version_id"] for b in json.load(sys.stdin)["backups"] if b["app_name"]=="e2e-loop"][0])'; }
+backup_loop() { curl -fsS "${H[@]}" -X POST "$BASE/api/backup/e2e-loop" >/dev/null; need "$(wait_task)" '"status":"completed"'; newest; }
+GOOD=$(backup_loop)
+sudo rm /DATA/AppData/e2e-loop/ok
+sleep 1 # version names have a resolution of one second
+BAD=$(backup_loop)
+[ "$GOOD" != "$BAD" ]
+docker restart -t 0 e2e-loop >/dev/null
+restore_loop() {
+  curl -fsS "${H[@]}" -X POST "$BASE/api/restore" -d "{\"app_name\": \"e2e-loop\", \"version_id\": \"$1\", \"recreate_container\": $2}" >/dev/null
+  wait_task
+}
+for recreate in false true; do
+  st=$(restore_loop "$GOOD" $recreate)
+  need "$st" '"status":"completed"'
+  ! echo "$st" | grep -q 'Cảnh báo' || { echo "unexpected warning: $st" >&2; exit 1; }
+  [ "$(docker inspect -f '{{.State.Status}}' e2e-loop)" = running ]
+  st=$(restore_loop "$BAD" $recreate)
+  need "$st" '"status":"completed"'
+  need "$st" 'khởi động lại liên tục'
+done
+docker rm -f e2e-loop >/dev/null
+
 curl -fsS "${H[@]}" -X POST "$BASE/api/verify/run" >/dev/null
 need "$(wait_task)" '"status":"completed"'
 echo "e2e OK: $IMAGE"

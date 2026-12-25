@@ -22,6 +22,8 @@ import (
 
 // flowDocker is one container "app" plus whatever a restore creates.
 type flowDocker struct {
+	stops int
+	state func() map[string]any // of a started container
 	sync.Mutex
 	names                 map[string]string // id -> name
 	running               map[string]bool
@@ -98,6 +100,7 @@ func (f *flowDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.names, id)
 	case parts[2] == "stop":
 		f.running[id] = false
+		f.stops++
 	case parts[2] == "start":
 		if id == "new" && f.failStart {
 			refuse(500)
@@ -117,6 +120,9 @@ func (f *flowDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		out["Id"] = id
 		out["State"] = map[string]any{"Status": map[bool]string{true: "running", false: "exited"}[f.running[id]]}
+		if f.running[id] && f.state != nil {
+			out["State"] = f.state()
+		}
 		json.NewEncoder(w).Encode(out)
 	}
 }
@@ -129,6 +135,7 @@ type flow struct {
 }
 
 func newFlow(t *testing.T, mounts ...string) *flow {
+	startWatch, startPoll = 60*time.Millisecond, 10*time.Millisecond
 	root := t.TempDir()
 	x := &flow{T: t, root: root, data: filepath.Join(root, "data")}
 	var ms []any
@@ -373,6 +380,58 @@ func TestRecreateKeepsOldContainerUntilNewOneRuns(t *testing.T) {
 		if string(a) != string(b) {
 			t.Errorf("%s = %s, want %s", k, a, b)
 		}
+	}
+}
+
+func TestRestoreWarnsWhenContainerDies(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	ver := x.backup()
+	n := 0
+	for name, c := range map[string]struct {
+		state func() map[string]any
+		want  string
+	}{
+		"runs":  {func() map[string]any { return map[string]any{"Status": "running", "StartedAt": "1"} }, ""},
+		"job":   {func() map[string]any { return map[string]any{"Status": "exited", "ExitCode": 0} }, ""},
+		"dies":  {func() map[string]any { return map[string]any{"Status": "exited", "ExitCode": 3} }, "(mã thoát 3)"},
+		"loops": {func() map[string]any { return map[string]any{"Status": "restarting", "ExitCode": 3} }, "khởi động lại liên tục"},
+		"between": {func() map[string]any {
+			n++
+			return map[string]any{"Status": "running", "StartedAt": string(rune('a' + n))}
+		}, "khởi động lại liên tục"},
+	} {
+		for _, recreate := range []bool{false, true} {
+			x.d.names, x.d.running, x.d.state = map[string]string{"old": "app"}, map[string]bool{"old": true}, nil
+			x.put("a/x", "live")
+			// only after the start: before it the container runs normally
+			stopped := false
+			x.d.state = func() map[string]any {
+				if b, _ := os.ReadFile(filepath.Join(x.data, "a/x")); string(b) == "saved" {
+					stopped = true
+				}
+				if !stopped {
+					return map[string]any{"Status": "running"}
+				}
+				return c.state()
+			}
+			msg, err := x.restore(RestoreRequest{Version: ver, Recreate: recreate})
+			if err != nil || strings.Contains(msg, "Cảnh báo") != (c.want != "") || !strings.Contains(msg, c.want) {
+				t.Errorf("%s recreate=%v: %q %v", name, recreate, msg, err)
+			}
+			x.want("a/x", "saved") // never undone
+		}
+	}
+}
+
+func TestRestoreStopsACrashLoop(t *testing.T) {
+	x := newFlow(t, "a")
+	x.put("a/x", "saved")
+	ver := x.backup()
+	x.d.state = func() map[string]any { return map[string]any{"Status": "restarting"} }
+	x.d.stops = 0
+	if _, err := x.restore(RestoreRequest{Version: ver}); err != nil || x.d.stops != 1 || !x.d.running["old"] {
+		t.Fatalf("stops %d %v", x.d.stops, err)
 	}
 }
 

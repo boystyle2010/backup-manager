@@ -124,22 +124,28 @@ func TestTOTPFlow(t *testing.T) {
 	}
 }
 
-func TestRecoveryV1StillAccepted(t *testing.T) {
+func TestRecoveryV1Refused(t *testing.T) {
 	s := newStore(t, Options{AdminPass: "secretpass"})
-	code := "ab12-cd34"
+	oldCode, newCode := "ab12-cd34", "0123456789abcdef-0123456789abcdef"
+	secret := b32.EncodeToString(randBytes(20))
 	if err := store.WriteJSON(s.path(".totp.json"), map[string]any{
-		"enabled": true, "secret": b32.EncodeToString(randBytes(20)), "recovery": []string{sha256Hex(code)},
+		"enabled": true, "secret": secret, "recovery": []string{sha256Hex(oldCode), recoveryHashV2(newCode), "v2:", "v2:aa"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if s.TOTPStatus()["recovery_old"] != 1 {
-		t.Fatal("v1 codes must be reported")
+	if st := s.TOTPStatus(); st["recovery_old"] != 1 || st["recovery_left"] != 3 {
+		t.Fatal(st)
 	}
-	if !s.TOTPVerify(code) || s.TOTPVerify(code) {
-		t.Fatal("v1 recovery code")
+	if s.TOTPVerify(oldCode) || s.TOTPVerify(sha256Hex(oldCode)) || s.TOTPVerify("-") {
+		t.Fatal("v1 recovery code accepted")
 	}
-	if s.TOTPStatus()["recovery_left"] != 0 {
-		t.Fatal(s.TOTPStatus())
+	// the other ways in still work
+	if !s.TOTPVerify(newCode) || s.TOTPVerify(newCode) {
+		t.Fatal("v2 recovery code")
+	}
+	code, _ := TOTPCode(secret, time.Now().Unix()/30)
+	if !s.TOTPVerify(code) {
+		t.Fatal("authenticator code")
 	}
 }
 
