@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.1
+_Released: 2026-12-24_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.1.0` ➡️ **`v2.1.1`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.1.1` (`sha256:d8e9bf5402918267ca108e04477c283aa350eb41ce635eb869b3e7e91ba50e53`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- fix: count only usable recovery codes
+- fix: warn about a container that never runs, count only usable recovery codes
+
+---
+
 ## 2.1.0
 _Released: 2026-12-24_
 
@@ -76,22 +96,3 @@ _Released: 2026-12-24_
 - docs: proxy header, Cloud cleanup of plaintext specs, backup layout
 - fix: trust one configured proxy header and never block a proxy for good
 - fix: keep every backup restorable and restores reversible
-
----
-
-## 2.0.8
-_Released: 2026-12-24_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v2.0.7` ➡️ **`v2.0.8`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
-- **Rclone Engine:** `v1.76.1`
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.8` (`sha256:1a9244bce3254f9e0e9b883b3a2364cdbdd501c889c28496a254fb77cde99ff6`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** fix: hold the task slot for delete and cloud refresh
