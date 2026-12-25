@@ -320,6 +320,8 @@
   "cronHint2": "Pick a simple schedule, or \"Cron\" for any expression (minute hour day month weekday).",
   "autoAppsFoot": "Choose which apps run on the schedule. Also available in each app's own settings.",
   "vProblems": "problems",
+  "vWarnings": "warnings",
+  "cloudPlain": "Encryption is off: snapshots on the Cloud hold readable data, passwords and tokens. Tap to turn it on (not needed if the remote is an rclone crypt remote).",
   "vAllOk": "All good",
   "vRunning": "Verifying…",
   "vNever": "Never verified",

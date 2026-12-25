@@ -180,7 +180,7 @@ The server reads the public latest GitHub Release of this repository (`vX.Y.Z`),
 | `POST /api/notify/test` | – | `{results: {<channel>: "ok" \| "<error>"}}`; 400 `no_channels` |
 | `POST /api/cloud/test` | `{which: 1\|2}` (primary / mirror) | `{ok, ms, remote, about: {total, used, free} \| null}` or `{ok:false, error}` |
 | `POST /api/verify/run` | – | starts a `verify` task |
-| `GET /api/verify/report` | – | `{at, status, checked, problems, trigger, items:[{app, version, where: "ssd"\|"cloud"\|"mirror", ok, issues[], notes[]}]}` |
+| `GET /api/verify/report` | – | `{at, status, checked, problems, warnings, trigger, items:[{app, version, where: "ssd"\|"cloud"\|"mirror", ok, issues[], warnings[], notes[]}]}`. `warnings` (Cloud items): `not encrypted on cloud`; they do not change `ok`, `problems` or `status`. Not given for rclone `crypt` remotes |
 | `GET /api/history?limit=&kind=` | – | `{items:[{id, kind: backup\|restore\|verify\|cloud_sync\|cloud_pull\|security, status, title, detail, trigger, started, duration_s, size_mb, items[]}]}` (newest first, 300 kept) |
 | `DELETE /api/history` | – | `{ok}` |
 
@@ -193,7 +193,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 |---|---|---|
 | `POST /api/backup/{app}` | – | `app` = name or `ALL` |
 | `POST /api/backup-batch` | `{app_names: [...]}` (1–500) | |
-| `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified, allow_missing}` | Every mount is checked before the first one is replaced. A mounted file that the backup left out by name (`.old`, `.db-wal`, …; versions up to 2.0.8) → `needs_confirm`; other missing mounts (sockets, paths gone while packing) are left as they are and named in the result. `recreate_container` renames the old container to `<app>-cbm-old-<hex>` and removes it only after the new one has started; on failure it gets its name back. Anonymous volumes are attached again. If a mount cannot be replaced, the ones before it get their old data back; the result names other running containers that share a restored path and need a restart |
+| `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified, allow_missing}` | Every mount is checked before the first one is replaced. A mounted file that the backup left out by name (`.old`, `.db-wal`, …; versions up to 2.0.8) → `needs_confirm`; other missing mounts (sockets, paths gone while packing) are left as they are and named in the result. `recreate_container` renames the old container to `<app>-cbm-old-<hex>` and removes it only after the new one has started; on failure it gets its name back. The new container gets all of `Config` and `HostConfig` and every network with its aliases and fixed IP; a MAC address only when `Config.MacAddress` has it. Missing networks are created with default settings. Anonymous volumes are attached again. The old data is deleted only after the container has started: if that fails, data and container are both put back. With no old container (a new machine) the restored data stays. If a mount cannot be replaced, the ones before it get their old data back; the result names other running containers that share a restored path and need a restart |
 | `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. Holds the single task slot until the purge finishes (400 with the usual busy detail if another task holds it). `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
 | `POST /api/cloud/sync-up` | `{app_name: "ALL"\|name}` | push SSD → Cloud |
 | `POST /api/cloud/pull-catalog` | `{app_name}` | refresh the Cloud catalog |
@@ -227,7 +227,8 @@ BACKUP_ROOT/
   `.manifest_keys` (exported inside the recovery key so another machine can verify Cloud backups).
 - `apps/` is 0700 (tightened at start). `BACKUP_ROOT` and the rclone folder are created 0700; existing ones keep their mode.
 - `manifest.json` is written last and atomically: a folder without it is unfinished. The next backup of that app removes
-  unfinished folders that have `.incomplete`. Only complete versions are uploaded, and of those only `manifest.json`, the
+  unfinished folders that have `.incomplete`, and those without it when they hold only this app's files, are a day old and a newer
+  complete version exists. Only complete versions are uploaded, and of those only `manifest.json`, the
   `archive_file` and the spec (`.enc` for an encrypted backup).
 - `spec_sha256` is the hash of `container_spec.json.enc` (encrypted, since 2.0.5) or of the plaintext spec (all others). For
   an encrypted backup made before 2.0.5 the Cloud push adds an `.enc` whose **decrypted** content has the signed hash. It is

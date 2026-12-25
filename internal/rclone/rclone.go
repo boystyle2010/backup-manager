@@ -115,6 +115,26 @@ func (r R) Remotes() []string {
 	return out
 }
 
+// Type is the backend of a remote path ("gdrive:x" -> "drive"), "" when unknown.
+func (r R) Type(remote string) string {
+	name, _, ok := strings.Cut(remote, ":")
+	if !ok || name == "" {
+		return ""
+	}
+	res, err := r.Run(context.Background(), 8*time.Second, "listremotes", "--long")
+	if err != nil || res.Code != 0 {
+		return ""
+	}
+	for _, l := range Lines(res.Stdout) {
+		if n, t, ok := strings.Cut(l, ":"); ok && n == name {
+			if f := strings.Fields(t); len(f) > 0 {
+				return f[0]
+			}
+		}
+	}
+	return ""
+}
+
 // Lines splits output into trimmed non-empty lines.
 func Lines(s string) []string {
 	var out []string

@@ -135,7 +135,7 @@ func (e *Engine) Verify(run *Run, trigger string) {
 	}
 	run.Update(true, "verify", "Đang kiểm tra bản sao lưu...", "Đọc danh sách bản lưu", 3, "running")
 	items := []map[string]any{}
-	problems := 0
+	problems, warnings := 0, 0
 	err = func() error {
 		var ssd []map[string]any
 		for _, b := range e.MergedBackups() {
@@ -220,6 +220,7 @@ func (e *Engine) Verify(run *Run, trigger string) {
 						"issues": []string{"cannot list " + remote}, "notes": []string{}})
 					continue
 				}
+				sealed := e.Rclone.Type(remote) == "crypt" // rclone encrypts everything on this remote
 				versions := map[string]map[string]int64{}
 				for k, size := range idx {
 					parts := strings.SplitN(k, "/", 3)
@@ -243,7 +244,7 @@ func (e *Engine) Verify(run *Run, trigger string) {
 						continue
 					}
 					files := versions[key]
-					issues := []string{}
+					issues, warns := []string{}, []string{}
 					var arch []string
 					for f := range files {
 						if strings.HasPrefix(f, "appdata.tar") {
@@ -265,6 +266,10 @@ func (e *Engine) Verify(run *Run, trigger string) {
 					if plainSpec && len(arch) > 0 && strings.HasSuffix(arch[len(arch)-1], ".enc") {
 						issues = append(issues, "plaintext container_spec on cloud") // from before 2.0.5: secrets in the open
 					}
+					if len(arch) > 0 && !strings.HasSuffix(arch[len(arch)-1], ".enc") && !sealed {
+						warns = append(warns, "not encrypted on cloud") // the user's choice: a warning, not a problem
+						warnings++
+					}
 					for _, f := range arch {
 						if fi, err := os.Stat(filepath.Join(e.verDir(app, ver), f)); err == nil && fi.Size() != files[f] {
 							issues = append(issues, fmt.Sprintf("size differs from SSD (%s)", f))
@@ -273,7 +278,7 @@ func (e *Engine) Verify(run *Run, trigger string) {
 					if len(issues) > 0 {
 						problems++
 					}
-					items = append(items, map[string]any{"app": app, "version": ver, "where": label, "ok": len(issues) == 0, "issues": issues, "notes": []string{}})
+					items = append(items, map[string]any{"app": app, "version": ver, "where": label, "ok": len(issues) == 0, "issues": issues, "warnings": warns, "notes": []string{}})
 				}
 			}
 		}
@@ -295,13 +300,16 @@ func (e *Engine) Verify(run *Run, trigger string) {
 	}
 	if len(items) > 0 {
 		summary = fmt.Sprintf("%d kiểm tra, %d lỗi", len(items), problems)
+		if warnings > 0 {
+			summary += fmt.Sprintf(", %d bản chưa mã hoá trên Cloud", warnings)
+		}
 	}
 	kept := items
 	if len(kept) > 500 {
 		kept = kept[:500]
 	}
 	_ = writeJSON(e.file("verify_report.json"), map[string]any{"at": time.Now().Unix(), "status": status,
-		"checked": len(items), "problems": problems, "trigger": trigger, "items": kept})
+		"checked": len(items), "problems": problems, "warnings": warnings, "trigger": trigger, "items": kept})
 	var bad []map[string]any
 	var lines []string
 	for _, x := range items {
