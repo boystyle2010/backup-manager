@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.11
+_Released: 2026-12-24_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.0.10` ➡️ **`v2.0.11`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.11` (`sha256:097c41b9b91ef7127eff732dca3bee9ae517ba3f35faaca7633f3ea54ee45e13`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- fix: recreate with the full configuration, undo data when the new container fails
+
+---
+
 ## 2.0.10
 _Released: 2026-12-24_
 
@@ -75,26 +94,3 @@ _Released: 2026-12-24_
 
 ### 🚀 What's Changed
 - **Update:** fix: close the medium-severity backup gaps
-
----
-
-## 2.0.6
-_Released: 2026-12-24_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v2.0.5` ➡️ **`v2.0.6`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
-- **Rclone Engine:** `v1.76.1`
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.6` (`sha256:be41cc157f4096e9b6f9a474b3e6705ade3b635e59ae2a30bc5e81d2bb881a43`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- **Update:** fix: name damaged-config codes and keep env login
-- 503 JSON adds code and codes (auth_damaged, settings_damaged); health stays {status:ok}
-- ADMIN_PASS and AUTH_DISABLED ignore a damaged .auth.json; stored mode still fail-closes
-- settings.json with no known key is damaged; a known key still keeps unknown siblings
-- batch summary says Lỗi for hard failures and Bỏ qua only for oversize
