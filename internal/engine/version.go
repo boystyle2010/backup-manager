@@ -57,10 +57,17 @@ func (e *Engine) newVersion(ctx context.Context, app string, st settings.S) (str
 	return "", time.Time{}, fmt.Errorf("không tạo được mã phiên bản mới cho %s", app)
 }
 
+// isVersionID: the form of the names that newVersion makes, and a date that exists. (time.Parse alone
+// would also take fractions of a second.)
+func isVersionID(ver string) bool {
+	_, err := time.Parse(versionLayout, ver)
+	return err == nil && versionName.MatchString(ver)
+}
+
 // genuine tells whether a manifest may count as a version: right shape and names, a version id, and a
 // signature that verifies. signed is false for one from an older release, which has no signature.
 func (e *Engine) genuine(m map[string]any, app, ver string) (signed, ok bool) {
-	if _, err := time.Parse(versionLayout, ver); err != nil || safety.CheckManifestShape(m, app, ver) != nil {
+	if !isVersionID(ver) || safety.CheckManifestShape(m, app, ver) != nil {
 		return false, false
 	}
 	if _, has := m["sig"]; !has {

@@ -64,6 +64,7 @@
     [/^đã tải và kiểm tra (\d+) bản, giữ nguyên (\d+) bản đã có trên ssd$/i, 'Downloaded and checked: $1, already on the SSD: $2'],
     [/^không đọc được: (.+)$/i, 'Could not be read: $1'], [/^không nhận (\d+) bản: (.+)$/i, 'Refused $1: $2'],
     [/^không đọc được cloud: (.+)$/i, 'Could not read the Cloud: $1'], [/^không tìm thấy dữ liệu trên cloud$/i, 'Nothing found on the Cloud'],
+    [/^không thể tải từ cloud: tên phiên bản không đúng dạng ngày giờ \(.+\)$/i, 'Not downloaded from the Cloud: the version name is not a date and time (YYYYMMDD_HHMMSS)'],
     [/^không thể tải từ cloud: (.+)$/i, 'Could not download from the Cloud: $1'], [/^đọc danh sách trên cloud$/i, 'Reading the Cloud listing'],
     [/^đang tải từ cloud\s*\((\d+\/\d+)\):\s*(.+)$/i, 'Pulling from Cloud ($1): $2'],
     [/^cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay:\s*(.+)$/i, 'Warning: old data was not fully deleted, delete it by hand: $1'],
