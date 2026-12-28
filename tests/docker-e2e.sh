@@ -8,7 +8,7 @@ BASE=http://127.0.0.1:18095
 H=(-H "X-CBM-CSRF: 1" -H "Content-Type: application/json")
 
 MEDIA=/DATA/AppData/e2e-app/media # another disk, mounted inside the data of the app
-cleanup() { docker rm -f bm-e2e e2e-app e2e-other >/dev/null 2>&1 || true; sudo umount "$MEDIA" 2>/dev/null || true; mountpoint -q "$MEDIA" && exit 1; sudo rm -rf /DATA/AppData/e2e-app /DATA/Backups; }
+cleanup() { docker rm -f bm-e2e e2e-app e2e-other e2e-guest >/dev/null 2>&1 || true; sudo umount "$MEDIA" 2>/dev/null || true; mountpoint -q "$MEDIA" && exit 1; sudo rm -rf /DATA/AppData/e2e-app /DATA/Backups; }
 trap 'docker logs bm-e2e 2>&1 | tail -50; cleanup' EXIT
 cleanup
 
@@ -19,8 +19,10 @@ sudo chown -R 999:998 /DATA/AppData/e2e-app/db && sudo chmod 700 /DATA/AppData/e
 
 sudo mkdir -p "$MEDIA" /DATA/AppData/e2e-app/shared && sudo mount -t tmpfs tmpfs "$MEDIA"
 echo film | sudo tee "$MEDIA/film" >/dev/null
-# another container with its own folder in there
-docker run -d --name e2e-other -v /DATA/AppData/e2e-app/shared:/data busybox:stable sh -c 'echo theirs > /data/f; exec sleep 1d' >/dev/null
+# another container of the same compose project with its own folder in there: it is backed up with that one
+docker run -d --name e2e-other --label com.docker.compose.project=e2e-app -v /DATA/AppData/e2e-app/shared:/data busybox:stable sh -c 'echo theirs > /data/f; exec sleep 1d' >/dev/null
+# and one that only uses a folder of the app: nobody else would back it up, so it stays in this backup
+docker run -d --name e2e-guest -v /DATA/AppData/e2e-app/used:/data busybox:stable sh -c 'echo ours > /data/g; exec sleep 1d' >/dev/null
 
 docker network create --subnet 10.231.7.0/24 e2e-front >/dev/null
 docker network create e2e-back >/dev/null
@@ -65,6 +67,7 @@ VER=$(curl -fsS "$BASE/api/overview" | python3 -c 'import json,sys; print([b["ve
 
 LIST=$(sudo tar -tzf "/DATA/Backups/apps/e2e-app/$VER/appdata.tar.gz")
 ! echo "$LIST" | grep -E 'media/film|shared/f' || { echo "packed what is not the app's" >&2; exit 1; }
+echo "$LIST" | grep -q 'used/g' || { echo "used/g is in no backup" >&2; exit 1; }
 docker exec e2e-other sh -c 'echo newer > /data/f'
 
 check() {
