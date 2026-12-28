@@ -231,15 +231,16 @@ BACKUP_ROOT/
   unfinished folders that have `.incomplete`, and those without it when they hold only this app's files, are a day old and a newer
   complete version exists. Only complete versions are uploaded, and of those only `manifest.json`, the
   `archive_file` and the spec (`.enc` for an encrypted backup).
-- Retention only counts versions that can be restored: a version id as name, a manifest of the right shape whose signature
-  verifies (or that has none, from an old release), and an archive that is there and not empty. Anything else is neither
+- Retention counts a version by these signs: a version id as name, a manifest of the right shape whose signature
+  verifies (or that has none, from an old release), and an archive that is there and not empty. It does not read
+  the archive: damage inside it is found by the verification, not here. Anything else is neither
   counted nor deleted, apart from folders without a manifest that are older than every kept version. Unsigned versions never
   push a signed one out. If the primary remote cannot be read, no remote is purged and only the versions on the SSD count
   there; an unreadable mirror is left alone.
 - Backup and restore stop at every mount point inside a mount, and at sub-folders that another container mounts for writing
   and that are backed up with it. These are not packed (`skipped_mounts`, and named in the result), and a restore leaves them
   in place, also when an older archive holds a copy. Mounts made on the host after the Backup Manager container started are
-  only seen when `/DATA` is mounted with `rslave` propagation.
+  only seen when `/DATA` is mounted with `rslave` propagation, as in `docker-compose.yml`.
 - Whatever comes from the Cloud (pull, or restore with `source: "cloud"`) lands in `.cloud-staging` first: manifest and signature,
   then size (`max_app_size_gb`, `min_free_ssd_gb`), then the archive with its SHA-256 and the spec. Only a version that passed is
   moved to `apps/`, in one rename. A copy that fails is tried from the mirror. A good version on the SSD is never replaced; a

@@ -41,6 +41,8 @@ services:
       - type: bind
         source: /DATA
         target: /DATA
+        bind:
+          propagation: rslave # also see disks that are mounted below /DATA later (see README)
       - type: bind
         source: /var/lib/docker/volumes
         target: /var/lib/docker/volumes

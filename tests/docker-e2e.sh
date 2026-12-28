@@ -17,8 +17,7 @@ echo "hello" | sudo tee /DATA/AppData/e2e-app/data.txt >/dev/null
 echo "rows" | sudo tee /DATA/AppData/e2e-app/db/table >/dev/null
 sudo chown -R 999:998 /DATA/AppData/e2e-app/db && sudo chmod 700 /DATA/AppData/e2e-app/db
 
-sudo mkdir -p "$MEDIA" /DATA/AppData/e2e-app/shared && sudo mount -t tmpfs tmpfs "$MEDIA"
-echo film | sudo tee "$MEDIA/film" >/dev/null
+sudo mkdir -p "$MEDIA" /DATA/AppData/e2e-app/shared
 # another container of the same compose project with its own folder in there: it is backed up with that one
 docker run -d --name e2e-other --label com.docker.compose.project=e2e-app -v /DATA/AppData/e2e-app/shared:/data busybox:stable sh -c 'echo theirs > /data/f; exec sleep 1d' >/dev/null
 # and one that only uses a folder of the app: nobody else would back it up, so it stays in this backup
@@ -42,8 +41,12 @@ cfg = {k: v for k, v in c["Config"].items() if not k.startswith("Attach")}
 print(json.dumps([cfg, h, n], indent=1, sort_keys=True))'
 }
 docker run -d --name bm-e2e -p 18095:8095 -e AUTH_DISABLED=1 -e BACKUP_ROOT=/DATA/Backups \
-  -v /var/run/docker.sock:/var/run/docker.sock -v /DATA:/DATA -v /var/lib/docker/volumes:/var/lib/docker/volumes "$IMAGE" >/dev/null
+  -v /var/run/docker.sock:/var/run/docker.sock -v /DATA:/DATA:rslave -v /var/lib/docker/volumes:/var/lib/docker/volumes "$IMAGE" >/dev/null
 for i in $(seq 1 40); do curl -fsS "$BASE/api/health" >/dev/null 2>&1 && break; sleep 1; done
+# mounted while Backup Manager runs: it only sees it because of rslave, which the compose file must have too
+sudo mount -t tmpfs tmpfs "$MEDIA"
+echo film | sudo tee "$MEDIA/film" >/dev/null
+docker compose -f "$(dirname "$0")/../docker-compose.yml" config | grep -q 'propagation: rslave'
 
 wait_task() {
   for i in $(seq 1 120); do

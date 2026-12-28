@@ -11,6 +11,11 @@ are below, in Vietnamese, in the words of the maintainer.
 | A deleted network comes back without its subnet and fixed IPs | Named in the result of the restore |
 | A fixed MAC address may be lost on recent Docker versions | Kept only when Docker reports it (`Config.MacAddress`) |
 | A container that starts and fails afterwards | Watched for 5 seconds. If it dies, keeps restarting or is still not running, the result warns; container and data are not rolled back. Later failures and a red healthcheck are not detected |
+| A disk mounted below `/DATA` while Backup Manager runs without `rslave` | Not seen: a restore moves its mount point into `.cbm-old-*` and the app finds an empty folder. Use `propagation: rslave` (README), or restart Backup Manager after mounting |
+| Power loss while restoring an app with a mount inside its data | Entries are swapped one by one there, so old and restored data can be mixed. Restore the same snapshot again |
+| A container without the app's compose project that writes into the app's folder | Nobody else backs that folder up, so it is packed and restored with the app |
+| Damaged archives | Retention counts them, and a pull keeps a local archive of the same size as on the Cloud. Both only read the manifest; the scheduled verification reads the archive |
+| A version folder without a manifest | Taken for a cut-off backup: retention deletes it once it is older than every version it keeps |
 
 ## After a power loss during a restore
 
