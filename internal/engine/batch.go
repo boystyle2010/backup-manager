@@ -24,6 +24,7 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 	started := time.Now()
 	nowS, reportID := nowStr(), started.Format("20060102_150405")
 	var succeeded, skipped []map[string]any
+	var left []string // not in the backups, see bounds
 	label, final, detail := "Sao lưu", "error", ""
 	run.Update(true, "backup", "Đang chuẩn bị...", "", 5, "running")
 	single := !t.All && !t.Auto && !t.List && len(t.Names) == 1
@@ -91,6 +92,9 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 			var skip *SkipError
 			switch {
 			case err == nil:
+				if l, _ := mf["skipped_mounts"].([]string); len(l) > 0 {
+					left = append(left, l...)
+				}
 				succeeded = append(succeeded, map[string]any{"app_name": name, "size_mb": mf["size_mb"],
 					"version_id": mf["version_id"], "synced_cloud": mf["synced_cloud"]})
 			case errors.As(err, &skip):
@@ -136,6 +140,7 @@ func (e *Engine) RunBackup(run *Run, t BackupTarget, scheduled bool) {
 			detail = fmt.Sprintf("Hoàn tất %d/%d ứng dụng", len(succeeded), total)
 			final = "success"
 		}
+		detail += leftNote(left)
 		e.SaveLastReport(map[string]any{
 			"report_id": reportID, "timestamp": nowS, "trigger_type": label,
 			"unread_by_admin": scheduled || len(over)+len(hard) > 0 || !single, "has_warnings": len(over)+len(hard) > 0,

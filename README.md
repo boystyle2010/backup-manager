@@ -36,7 +36,7 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Encrypted Recovery Key (`CBMKEY2`)**: Export your Rclone configuration, settings and backup-signing keys as one string protected by your own passphrase (scrypt + AES-256-GCM) for instant setup on new servers.
 - **Secure by default**: first-run admin account (scrypt), sessions that end on password change, CSRF protection, login rate limiting, signed backup manifests (tampered Cloud backups are refused), restore paths limited to `RESTORE_ROOTS`, strict security headers, no third-party scripts.
 - **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for a newer Go toolchain, Rclone releases and Go module updates, runs the full test suite, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.
-- **Smarter retention**: keep N versions, or daily / weekly / monthly (GFS, Time Machine style), with a separate count for the Cloud and per-app overrides.
+- **Smarter retention**: keep N versions, or daily / weekly / monthly (GFS, Time Machine style), with a separate count for the Cloud and per-app overrides. Only versions that can be restored are counted.
 - **Per-app settings**: stop the container during backup (consistent databases), exclude patterns (`cache`, `*.log`), pre/post commands run inside the app's container (e.g. `pg_dumpall`).
 - **Backup verification**: scheduled SHA-256 + signature check, test-extract of the newest snapshot, and a Cloud comparison.
 - **Notifications**: Telegram, ntfy, Discord or any webhook, on errors only or every run, with a test button.

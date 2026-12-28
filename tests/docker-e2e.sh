@@ -7,7 +7,8 @@ IMAGE="$1"
 BASE=http://127.0.0.1:18095
 H=(-H "X-CBM-CSRF: 1" -H "Content-Type: application/json")
 
-cleanup() { docker rm -f bm-e2e e2e-app >/dev/null 2>&1 || true; sudo rm -rf /DATA/AppData/e2e-app /DATA/Backups; }
+MEDIA=/DATA/AppData/e2e-app/media # another disk, mounted inside the data of the app
+cleanup() { docker rm -f bm-e2e e2e-app e2e-other >/dev/null 2>&1 || true; sudo umount "$MEDIA" 2>/dev/null || true; mountpoint -q "$MEDIA" && exit 1; sudo rm -rf /DATA/AppData/e2e-app /DATA/Backups; }
 trap 'docker logs bm-e2e 2>&1 | tail -50; cleanup' EXIT
 cleanup
 
@@ -15,6 +16,11 @@ sudo mkdir -p /DATA/AppData/e2e-app/db /DATA/Backups
 echo "hello" | sudo tee /DATA/AppData/e2e-app/data.txt >/dev/null
 echo "rows" | sudo tee /DATA/AppData/e2e-app/db/table >/dev/null
 sudo chown -R 999:998 /DATA/AppData/e2e-app/db && sudo chmod 700 /DATA/AppData/e2e-app/db
+
+sudo mkdir -p "$MEDIA" /DATA/AppData/e2e-app/shared && sudo mount -t tmpfs tmpfs "$MEDIA"
+echo film | sudo tee "$MEDIA/film" >/dev/null
+# another container with its own folder in there
+docker run -d --name e2e-other -v /DATA/AppData/e2e-app/shared:/data busybox:stable sh -c 'echo theirs > /data/f; exec sleep 1d' >/dev/null
 
 docker network create --subnet 10.231.7.0/24 e2e-front >/dev/null
 docker network create e2e-back >/dev/null
@@ -57,11 +63,17 @@ need "$(wait_task)" '"status":"completed"'
 [ "$(docker inspect -f '{{.State.Running}}' e2e-app)" = true ]
 VER=$(curl -fsS "$BASE/api/overview" | python3 -c 'import json,sys; print([b["version_id"] for b in json.load(sys.stdin)["backups"] if b["app_name"]=="e2e-app"][0])')
 
+LIST=$(sudo tar -tzf "/DATA/Backups/apps/e2e-app/$VER/appdata.tar.gz")
+! echo "$LIST" | grep -E 'media/film|shared/f' || { echo "packed what is not the app's" >&2; exit 1; }
+docker exec e2e-other sh -c 'echo newer > /data/f'
+
 check() {
   [ "$(sudo cat /DATA/AppData/e2e-app/data.txt)" = hello ]
   [ "$(sudo cat /DATA/AppData/e2e-app/dump.sql)" = dumped ]
   [ "$(sudo stat -c '%a %u:%g' /DATA/AppData/e2e-app/db)" = "700 999:998" ]
   [ ! -e /DATA/AppData/e2e-app/junk ]
+  mountpoint -q "$MEDIA" && [ "$(sudo cat "$MEDIA/film")" = film ]
+  [ "$(docker exec e2e-other cat /data/f)" = newer ]
 }
 break_data() { sudo rm -rf /DATA/AppData/e2e-app/db; echo junk | sudo tee /DATA/AppData/e2e-app/junk >/dev/null; }
 
@@ -103,7 +115,6 @@ newest() { curl -fsS "$BASE/api/overview" | python3 -c 'import json,sys; print([
 backup_loop() { curl -fsS "${H[@]}" -X POST "$BASE/api/backup/e2e-loop" >/dev/null; need "$(wait_task)" '"status":"completed"'; newest; }
 GOOD=$(backup_loop)
 sudo rm /DATA/AppData/e2e-loop/ok
-sleep 1 # version names have a resolution of one second
 BAD=$(backup_loop)
 [ "$GOOD" != "$BAD" ]
 docker restart -t 0 e2e-loop >/dev/null

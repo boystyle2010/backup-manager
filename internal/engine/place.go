@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -20,7 +21,8 @@ import (
 // Paths matched by keep are taken from the live tree (copied as symlinks, not followed) and win over
 // the archive. The caller has checked that src exists (missingMounts) before the first swap.
 // The old tree is kept beside dest until commit, so undo can put it back when a later mount fails.
-func placeMount(src, dest string, keep []string) (swap, error) {
+// Mount points inside dest and the folders of other apps (foreign) are left alone, see placeInside.
+func placeMount(src, dest string, keep []string, foreign ...string) (swap, error) {
 	fi, err := os.Lstat(src)
 	if err != nil {
 		return swap{}, err
@@ -29,19 +31,40 @@ func placeMount(src, dest string, keep []string) (swap, error) {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return swap{}, err
 	}
+	b, err := boundsOf(dest, foreign)
+	if err != nil {
+		return swap{}, err
+	}
+	dfi, derr := os.Lstat(dest)
+	liveDir := derr == nil && dfi.IsDir()
+	inPlace := b.self || len(b.at) > 0
+	if inPlace && (!liveDir || !fi.IsDir()) {
+		return swap{}, fmt.Errorf("Không thay được %s: đang là điểm gắn (mount) hoặc có thư mục khác được gắn bên trong", dest)
+	}
+	if b.self {
+		parent = dest // renames only work inside one mount
+	}
 	stage, err := siblingName(parent, ".cbm-stage-")
 	if err != nil {
 		return swap{}, err
 	}
 	if err := moveEntry(src, stage, fi); err != nil {
-		os.RemoveAll(stage)
+		removeTree(stage)
 		return swap{}, err
 	}
-	if dfi, derr := os.Lstat(dest); derr == nil && dfi.IsDir() && fi.IsDir() && len(keep) > 0 {
-		if err := overlayKept(dest, stage, ".", keep); err != nil {
-			os.RemoveAll(stage)
+	if liveDir && fi.IsDir() && len(keep) > 0 {
+		if err := overlayKept(dest, stage, ".", keep, b); err != nil {
+			removeTree(stage)
 			return swap{}, err
 		}
+	}
+	if inPlace {
+		old, err := siblingName(parent, ".cbm-old-")
+		if err != nil {
+			removeTree(stage)
+			return swap{}, err
+		}
+		return placeInside(stage, dest, old, b)
 	}
 	return swapIn(stage, dest)
 }
@@ -56,7 +79,7 @@ func siblingName(dir, prefix string) (string, error) {
 
 // overlayKept copies live kept paths onto stage, replacing the archived copy of those paths.
 // A kept symlink is copied as a symlink. Failure leaves dest untouched (the caller deletes stage).
-func overlayKept(live, stage, rel string, keep []string) error {
+func overlayKept(live, stage, rel string, keep []string, b bounds) error {
 	entries, err := os.ReadDir(filepath.Join(live, rel))
 	if err != nil {
 		return err
@@ -67,9 +90,12 @@ func overlayKept(live, stage, rel string, keep []string) error {
 			r = rel + "/" + d.Name()
 		}
 		livePath := filepath.Join(live, r)
+		if b.at[r] || strings.HasPrefix(d.Name(), ".cbm-stage-") {
+			continue
+		}
 		stagePath := filepath.Join(stage, r)
 		if PathExcluded(r, keep) {
-			if err := replaceWithCopy(livePath, stagePath); err != nil {
+			if err := replaceWithCopy(livePath, stagePath, r, b); err != nil {
 				return err
 			}
 			continue
@@ -82,7 +108,7 @@ func overlayKept(live, stage, rel string, keep []string) error {
 			if err := os.MkdirAll(stagePath, 0o755); err != nil {
 				return err
 			}
-			if err := overlayKept(live, stage, r, keep); err != nil {
+			if err := overlayKept(live, stage, r, keep, b); err != nil {
 				return err
 			}
 		}
@@ -90,7 +116,7 @@ func overlayKept(live, stage, rel string, keep []string) error {
 	return nil
 }
 
-func replaceWithCopy(src, dst string) error {
+func replaceWithCopy(src, dst, rel string, b bounds) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -99,11 +125,12 @@ func replaceWithCopy(src, dst string) error {
 			return err
 		}
 	}
-	return copyTree(src, dst)
+	return copyTree(src, dst, rel, b)
 }
 
-// copyTree copies a file, symlink or directory. Symlinks are not followed.
-func copyTree(src, dst string) error {
+// copyTree copies a file, symlink or directory without what lies in a bound. rel is src inside the mount.
+// Symlinks are not followed.
+func copyTree(src, dst, rel string, b bounds) error {
 	fi, err := os.Lstat(src)
 	if err != nil {
 		return err
@@ -119,7 +146,11 @@ func copyTree(src, dst string) error {
 		return err
 	}
 	for _, d := range ents {
-		if err := copyTree(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name())); err != nil {
+		r := filepath.Join(rel, d.Name())
+		if b.at[r] {
+			continue
+		}
+		if err := copyTree(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name()), r, b); err != nil {
 			return err
 		}
 	}
@@ -129,7 +160,14 @@ func copyTree(src, dst string) error {
 }
 
 // swap is one replaced mount. old is where its previous content waits ("" = dest did not exist).
-type swap struct{ dest, old string }
+type swap struct {
+	dest, old string
+	// set by placeInside: the renames it did, folder data it changed, and the places it left alone
+	stage  string
+	moves  []move
+	meta   []dirInfo
+	bounds []string
+}
 
 // swapIn renames stage onto dest. dest is moved aside first so the swap can be undone.
 func swapIn(stage, dest string) (swap, error) {
@@ -158,11 +196,14 @@ func swapIn(stage, dest string) (swap, error) {
 		os.RemoveAll(stage)
 		return swap{}, err
 	}
-	return swap{dest, old}, nil
+	return swap{dest: dest, old: old}, nil
 }
 
 // undo puts the previous content back. The restored copy is only deleted once that worked.
 func (s swap) undo() error {
+	if s.stage != "" {
+		return s.undoInside()
+	}
 	aside, err := siblingName(filepath.Dir(s.dest), ".cbm-stage-")
 	if err != nil {
 		return err
@@ -175,7 +216,9 @@ func (s swap) undo() error {
 			return err
 		}
 	}
-	os.RemoveAll(aside)
+	if err := removeTree(aside); err != nil {
+		logf("[restore] could not delete %s: %v", aside, err)
+	}
 	return nil
 }
 
@@ -184,7 +227,12 @@ func (s swap) commit() error {
 	if s.old == "" {
 		return nil
 	}
-	return os.RemoveAll(s.old)
+	if s.stage != "" {
+		if err := removeTree(s.stage); err != nil {
+			return err
+		}
+	}
+	return removeTree(s.old)
 }
 
 // moveEntry renames src to dest (which does not exist), or copies it to another filesystem.
@@ -199,10 +247,6 @@ func moveEntry(src, dest string, fi fs.FileInfo) error {
 	}
 	var err error
 	// another filesystem: copy, then set folder modes / times deepest first
-	type dirInfo struct {
-		path string
-		fi   fs.FileInfo
-	}
 	var dirs []dirInfo
 	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

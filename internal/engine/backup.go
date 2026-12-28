@@ -13,8 +13,9 @@ import (
 	"github.com/boystyle2010/backup-manager/internal/docker"
 )
 
-// mountSize adds up a mount like the archive would (without ignored / excluded files); stops above limit.
-func (e *Engine) mountSize(p string, limit int64, excludes []string) (bool, int64) {
+// mountSize adds up a mount like the archive would (without ignored / excluded files and what lies in
+// a bound); stops above limit.
+func (e *Engine) mountSize(p string, limit int64, excludes []string, at map[string]bool) (bool, int64) {
 	fi, err := os.Stat(p)
 	if err != nil {
 		return true, 0
@@ -31,12 +32,12 @@ func (e *Engine) mountSize(p string, limit int64, excludes []string) (bool, int6
 		}
 		rel, _ := filepath.Rel(p, full)
 		if d.IsDir() {
-			if full != p && (strings.TrimRight(full, "/") == br || isExcludedDir(d.Name()) || PathExcluded(rel, excludes)) {
+			if full != p && (strings.TrimRight(full, "/") == br || isExcludedDir(d.Name()) || at[rel] || PathExcluded(rel, excludes)) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if isIgnoredFile(d.Name()) || PathExcluded(rel, excludes) || d.Type()&fs.ModeSymlink != 0 {
+		if at[rel] || isIgnoredFile(d.Name()) || PathExcluded(rel, excludes) || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 		if info, err := d.Info(); err == nil {
@@ -79,13 +80,23 @@ func (e *Engine) runHook(ctx context.Context, id, cmd, label string) error {
 // haClean removes Home Assistant junk before its backup (ha_auto_clean).
 func haClean() {
 	cfg := filepath.Join(AppDataDir, "homeassistant", "config")
+	b, err := boundsOf(cfg, nil)
+	if err != nil {
+		return
+	}
 	_ = filepath.WalkDir(cfg, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		n := d.Name()
+		if rel, _ := filepath.Rel(cfg, p); b.at[rel] { // another disk or share
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		if d.IsDir() && n == "__pycache__" {
-			os.RemoveAll(p)
+			removeTree(p)
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && d.Type().IsRegular() && (strings.Contains(n, "sync-conflict") || strings.HasSuffix(n, ".log.1") ||
@@ -143,6 +154,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	mounts := ct.Mounts()
 	aliases := composeAliases(ct.Labels())
 	excludes := excludesFor(app, ct.Image(), cfg.Excludes)
+	own := sourcesOf(mounts, func(s string) bool { return e.ShouldBackupMount(s, app, aliases) })
+	foreign, err := e.foreignMounts(ctx, app, own)
+	if err != nil {
+		return nil, err
+	}
 	var est int64
 	for _, m := range mounts {
 		if !e.ShouldBackupMount(m.Source, app, aliases) {
@@ -151,7 +167,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		if _, err := os.Stat(m.Source); err != nil {
 			continue
 		}
-		ok, sz := e.mountSize(m.Source, limit-est, excludes)
+		b, err := boundsOf(m.Source, foreign)
+		if err != nil {
+			return nil, err
+		}
+		ok, sz := e.mountSize(m.Source, limit-est, excludes, b.at)
 		est += sz
 		if !ok || est > limit {
 			return nil, &SkipError{fmt.Sprintf("Phình quá mức cho phép (nặng hơn %s GB / giới hạn %s GB)",
@@ -162,12 +182,11 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		}
 	}
 
-	now := time.Now()
-	ver := now.Format("20060102_150405")
-	target := e.verDir(app, ver)
-	if err := os.MkdirAll(target, 0o700); err != nil {
+	ver, now, err := e.newVersion(ctx, app, st)
+	if err != nil {
 		return nil, err
 	}
+	target := e.verDir(app, ver) // ours alone: the clean-up below may delete it
 	mark := filepath.Join(target, incompleteMark)
 	if err := os.WriteFile(mark, nil, 0o600); err != nil {
 		os.RemoveAll(target)
@@ -233,7 +252,7 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	if app == "homeassistant" && (st["ha_auto_clean"] == nil || st.Bool("ha_auto_clean")) {
 		haClean()
 	}
-	backedUp, err := e.writeArchive(run, archive, useZstd, specFile, mounts, app, aliases, excludes, limit, minFree, maxGB, minFreeGB)
+	backedUp, left, err := e.writeArchive(run, archive, useZstd, specFile, mounts, app, aliases, excludes, foreign, limit, minFree, maxGB, minFreeGB)
 	if err != nil {
 		return nil, err
 	}
@@ -314,6 +333,10 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 		"compression": compression, "sha256": sum, "spec_sha256": specSum, "size_mb": sizeMB,
 		"mounts_map": backedUp, "synced_cloud": false,
 	}
+	if left = notOwn(left, own); len(left) > 0 {
+		logf("[backup] %s: not packed, mounted there from elsewhere or by another app: %s", app, strings.Join(left, ", "))
+		manifest["skipped_mounts"] = left
+	}
 	// HMAC signature: a manifest / container_spec changed on the Cloud is refused at restore
 	if manifest["sig"] = e.Signer.Sign(manifest); manifest["sig"] == "" {
 		return nil, errKeysDamaged()
@@ -355,16 +378,16 @@ func (e *Engine) BackupApp(run *Run, app string, manage bool) (manifest map[stri
 	e.ApplyRetention(ctx, app, st)
 	e.InvalidateSizes()
 	if manage {
-		run.Update(false, "backup", "Hoàn tất sao lưu "+app+"!", fmt.Sprintf("Phiên bản %s (%s MB)", ver, pyFloat(sizeMB)), 100, "completed")
+		run.Update(false, "backup", "Hoàn tất sao lưu "+app+"!", fmt.Sprintf("Phiên bản %s (%s MB)", ver, pyFloat(sizeMB))+leftNote(left), 100, "completed")
 	}
 	return manifest, nil
 }
 
 func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile string, mounts []docker.Mount, app string,
-	aliases []string, excludes []string, limit, minFree int64, maxGB, minFreeGB float64) ([]any, error) {
+	aliases, excludes, foreign []string, limit, minFree int64, maxGB, minFreeGB float64) (backedUp []any, left []string, err error) {
 	w, err := newArchiveWriter(archive, useZstd)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var seen, files int64
 	var entries int
@@ -387,10 +410,10 @@ func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile s
 			}
 			return nil
 		}}
-	backedUp := []any{}
-	fail := func(err error) ([]any, error) {
+	backedUp = []any{}
+	fail := func(err error) ([]any, []string, error) {
 		w.abort()
-		return nil, err
+		return nil, nil, err
 	}
 	if err := ts.add(specFile, "container_spec.json"); err != nil {
 		return fail(err)
@@ -405,6 +428,16 @@ func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile s
 		if _, err := os.Stat(m.Source); err != nil {
 			continue
 		}
+		b, err := boundsOf(m.Source, foreign) // again: the size check was a while ago
+		if err != nil {
+			return fail(err)
+		}
+		ts.at = b.at
+		for _, p := range b.paths(m.Source) {
+			if rel, _ := filepath.Rel(m.Source, p); !PathExcluded(rel, excludes) {
+				left = append(left, p)
+			}
+		}
 		arc := fmt.Sprintf("mount_%d", idx)
 		if err := ts.addTree(m.Source, arc); err != nil {
 			return fail(err)
@@ -412,7 +445,15 @@ func (e *Engine) writeArchive(run *Run, archive string, useZstd bool, specFile s
 		backedUp = append(backedUp, map[string]any{"arcname": arc, "source": m.Source, "destination": m.Destination, "type": m.Type})
 	}
 	if err := w.Close(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return backedUp, nil
+	return backedUp, left, nil
+}
+
+// leftNote tells the user what a backup does not hold.
+func leftNote(left []string) string {
+	if len(left) == 0 {
+		return ""
+	}
+	return ". Không gồm thư mục được gắn (mount) riêng hoặc của app khác: " + shorten(left)
 }

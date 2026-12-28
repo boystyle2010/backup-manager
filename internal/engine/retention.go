@@ -4,11 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
-	"github.com/boystyle2010/backup-manager/internal/rclone"
 	"github.com/boystyle2010/backup-manager/internal/retention"
 	"github.com/boystyle2010/backup-manager/internal/safety"
 	"github.com/boystyle2010/backup-manager/internal/settings"
@@ -37,10 +35,132 @@ func union(a, b []string) []string {
 	return sortedKeys(set)
 }
 
+// versions of one app in one place (SSD or a remote).
+type versions struct {
+	signed, legacy []string // real ones: they can be restored. Legacy have no signature.
+	unfinished     []string // a version id, but no manifest: cut off
+}
+
+func (v versions) real() []string { return union(v.signed, v.legacy) }
+
+func (v *versions) add(ver string, signed bool) {
+	if signed {
+		v.signed = append(v.signed, ver)
+	} else {
+		v.legacy = append(v.legacy, ver)
+	}
+}
+
+// keepOf applies the rule to the versions of all places together. Signed versions are also counted
+// without the unsigned ones: anybody who can write to the Cloud can put an unsigned one there, and that
+// must not push a signed one out.
+func (e *Engine) keepOf(app string, st settings.S, cloud bool, places ...versions) map[string]bool {
+	var signed, all []string
+	for _, p := range places {
+		signed, all = append(signed, p.signed...), append(all, p.real()...)
+	}
+	keep := e.retentionKeep(app, signed, st, cloud)
+	for v := range e.retentionKeep(app, all, st, cloud) {
+		keep[v] = true
+	}
+	return keep
+}
+
+func (e *Engine) ssdVersions(app string) versions {
+	var out versions
+	ents, _ := os.ReadDir(filepath.Join(e.appsDir(), app))
+	for _, d := range ents {
+		ver := d.Name()
+		if !d.IsDir() {
+			continue
+		}
+		if _, signed, ok := e.realVersion(app, ver); ok {
+			out.add(ver, signed)
+		} else if _, err := os.Lstat(filepath.Join(e.verDir(app, ver), "manifest.json")); os.IsNotExist(err) && versionName.MatchString(ver) {
+			out.unfinished = append(out.unfinished, ver)
+		} else {
+			logf("[retention] %s/%s on the SSD is not a valid version: not counted, not deleted", app, ver)
+		}
+	}
+	return out
+}
+
+// cloudVersions reads what a remote really holds: the list of files, and every manifest. An error means
+// that nothing is known about the remote.
+func (e *Engine) cloudVersions(ctx context.Context, remote, app string) (versions, error) {
+	var out versions
+	files, err := e.cloudFiles(ctx, 90*time.Second, remote+"/apps/"+app)
+	if err != nil {
+		return out, err
+	}
+	dirs, manifests := map[string]bool{}, false
+	for p := range files {
+		if ver, rest, ok := strings.Cut(p, "/"); ok && safety.IsSafeName(ver) {
+			dirs[ver] = true
+			manifests = manifests || rest == "manifest.json"
+		}
+	}
+	if len(dirs) == 0 {
+		return out, nil
+	}
+	tmp, err := e.newStage()
+	if err != nil {
+		return out, err
+	}
+	defer os.RemoveAll(tmp)
+	if manifests {
+		res, err := e.Rclone.Run(ctx, 180*time.Second, "copy", remote+"/apps/"+app, tmp, "--include", "/*/manifest.json",
+			"--max-size", "1M", "--transfers", "8", "--contimeout", "15s", "--timeout", "60s")
+		if err != nil {
+			return out, err
+		}
+		if res.Code != 0 {
+			return out, rcloneError(res, "Lỗi rclone")
+		}
+	}
+	for _, ver := range sortedKeys(dirs) {
+		if _, ok := files[ver+"/manifest.json"]; !ok {
+			if versionName.MatchString(ver) {
+				out.unfinished = append(out.unfinished, ver)
+			}
+			continue
+		}
+		m, err := readManifest(filepath.Join(tmp, ver, "manifest.json"))
+		if err == nil && files[ver+"/"+str(m, "archive_file")] > 0 {
+			if signed, ok := e.genuine(m, app, ver); ok {
+				out.add(ver, signed)
+				continue
+			}
+		}
+		logf("[retention] %s/%s on %s is not a valid version: not counted, not deleted", app, ver, remote)
+	}
+	return out, nil
+}
+
+// expired lists what the rule removes from one place: real versions it does not keep, and unfinished
+// ones that are older than everything that is kept.
+func (v versions) expired(keep map[string]bool) []string {
+	var out []string
+	kept := sortedKeys(keep)
+	for _, ver := range v.real() {
+		if !keep[ver] {
+			out = append(out, ver)
+		}
+	}
+	for _, ver := range v.unfinished {
+		if len(kept) > 0 && ver < kept[0] {
+			out = append(out, ver)
+		}
+	}
+	return out
+}
+
 // ApplyRetention counts snapshots across SSD and Cloud together ("keep 3" = 3 versions in all), then
-// removes the others on both sides. A remote that cannot be listed is left alone.
+// removes the others on both sides. Only real versions count: a ghost in the cache, junk or a damaged
+// manifest never takes the place of one, and is never deleted here. When the primary remote cannot be
+// read, nothing on any remote is deleted: nobody knows which copy is the last one.
 func (e *Engine) ApplyRetention(ctx context.Context, app string, st settings.S) {
-	if !safety.IsSafeName(app) {
+	if !safety.IsSafeName(app) || e.Signer.Damaged() {
 		return
 	}
 	if st == nil {
@@ -50,106 +170,66 @@ func (e *Engine) ApplyRetention(ctx context.Context, app string, st settings.S) 
 		}
 		st = loaded
 	}
-	appDir := filepath.Join(e.appsDir(), app)
-	var ssd, unfinished []string
-	if ents, err := os.ReadDir(appDir); err == nil {
-		for _, d := range ents {
-			if !d.IsDir() || !safety.IsSafeName(d.Name()) {
-				continue
-			}
-			if _, err := os.Lstat(filepath.Join(appDir, d.Name(), "manifest.json")); os.IsNotExist(err) {
-				unfinished = append(unfinished, d.Name()) // a cut-off backup must not take the place of a good one
-			} else {
-				ssd = append(ssd, d.Name())
-			}
-		}
-	}
-	cache := e.loadCloudCache()
+	defer e.InvalidateSizes()
+	ssd := e.ssdVersions(app)
 	var remotes []string
 	if len(e.Rclone.Remotes()) > 0 {
 		remotes = st.Remotes()
 	}
-	primary := ""
+	cloud := map[string]versions{} // the remotes that could be read
+	for i, r := range remotes {
+		v, err := e.cloudVersions(ctx, r, app)
+		if err != nil {
+			logf("[retention] %s: cannot read %s, nothing is deleted there: %v", app, r, err)
+			if i == 0 {
+				break
+			}
+			continue
+		}
+		cloud[r] = v
+	}
+	places := []versions{ssd}
 	if len(remotes) > 0 {
-		primary = remotes[0]
+		places = append(places, cloud[remotes[0]])
 	}
-	var cached []string
-	for k := range cache {
-		if strings.HasPrefix(k, app+"/") {
-			cached = append(cached, k[len(app)+1:])
+	keepAll := e.keepOf(app, st, false, places...)
+	for _, v := range ssd.expired(keepAll) {
+		if err := os.RemoveAll(e.verDir(app, v)); err != nil {
+			logf("[retention] could not delete %s/%s: %v", app, v, err)
 		}
 	}
-	sort.Strings(cached)
-	cloud := map[string][]string{} // nil value = could not list
-	listed := map[string]bool{}
-	for _, r := range remotes {
-		res, err := e.Rclone.Run(ctx, 35*time.Second, "lsf", r+"/apps/"+app, "--dirs-only", "--contimeout", "15s", "--timeout", "30s")
-		var vers []string
-		ok := err == nil && res.Code == 0
-		if ok {
-			for _, l := range rclone.Lines(res.Stdout) {
-				if v := strings.TrimRight(l, "/"); safety.IsSafeName(v) {
-					vers = append(vers, v)
-				}
+	ownCount := st.Int("cloud_retention_count", 0) > 0 && e.AppConfig(app).RetentionCount <= 0
+	var purged []string
+	for i, r := range remotes {
+		here, ok := cloud[r]
+		if !ok {
+			continue
+		}
+		var keep map[string]bool
+		if ownCount {
+			keep = e.keepOf(app, st, true, here)
+		} else {
+			// the mirror may hold the last copy of a version that the primary lost: count it as well
+			keep = e.keepOf(app, st, false, append(places, here)...)
+			for v := range keepAll {
+				keep[v] = true
 			}
 		}
-		if r == primary {
-			vers, ok = union(vers, cached), true
-		}
-		if ok {
-			cloud[r], listed[r] = vers, true
-		}
-	}
-	primaryVers := cached
-	if listed[primary] {
-		primaryVers = cloud[primary]
-	}
-	keepAll := e.retentionKeep(app, union(ssd, primaryVers), st, false)
-	for _, v := range ssd {
-		if !keepAll[v] {
-			os.RemoveAll(filepath.Join(appDir, v))
-		}
-	}
-	// unfinished folders go once they are older than every version that is kept
-	if kept := sortedKeys(keepAll); len(kept) > 0 {
-		for _, v := range unfinished {
-			if v < kept[0] {
-				os.RemoveAll(filepath.Join(appDir, v))
+		for _, v := range here.expired(keep) {
+			if err := e.purgeCloud(r + "/apps/" + app + "/" + v); err != nil {
+				logf("[retention] could not delete %s/%s on %s: %v", app, v, r, err)
+			} else if i == 0 {
+				purged = append(purged, app+"/"+v)
 			}
 		}
 	}
-	crc := st.Int("cloud_retention_count", 0)
-	perApp := e.AppConfig(app).RetentionCount
-	for _, r := range remotes {
-		if !listed[r] {
-			continue // not listed (network): delete nothing rather than guess
+	if len(purged) > 0 {
+		cache := e.loadCloudCache()
+		for _, k := range purged {
+			delete(cache, k)
 		}
-		keep := keepAll
-		if crc > 0 && perApp <= 0 {
-			keep = e.retentionKeep(app, cloud[r], st, true)
-		}
-		for _, v := range cloud[r] {
-			if !keep[v] {
-				if r == primary {
-					delete(cache, app+"/"+v)
-				}
-				e.purgeCloud(r + "/apps/" + app + "/" + v)
-			}
-		}
+		e.saveCloudCache(cache)
 	}
-	if len(remotes) == 0 && len(cached) > 0 {
-		keep := keepAll
-		if crc > 0 && perApp <= 0 {
-			keep = e.retentionKeep(app, cached, st, true)
-		}
-		for _, v := range cached {
-			if !keep[v] {
-				delete(cache, app+"/"+v)
-			}
-		}
-	}
-	e.saveCloudCache(cache)
-	e.InvalidateSizes()
 }
 
 // ScheduleRetention remembers that retention must run. A pass is never dropped: if the single

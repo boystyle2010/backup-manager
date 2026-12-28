@@ -67,9 +67,9 @@ func (f *flowDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if parts[1] == "json" {
-		ids := []map[string]string{{"Id": f.byName("app")}}
-		for n := range f.others {
-			ids = append(ids, map[string]string{"Id": n})
+		ids := []map[string]any{{"Id": f.byName("app"), "Names": []string{"/app"}, "Mounts": f.inspect["Mounts"]}}
+		for n, o := range f.others {
+			ids = append(ids, map[string]any{"Id": n, "Names": []string{"/" + n}, "Mounts": o["Mounts"], "Labels": o["Labels"]})
 		}
 		json.NewEncoder(w).Encode(ids)
 		return

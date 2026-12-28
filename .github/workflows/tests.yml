@@ -41,6 +41,10 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Unit tests + parity suite
         run: go test -count=1 ./...
+      - name: Mounts inside a mount (needs root, the unit tests above skip them)
+        run: |
+          go test -c -o /tmp/engine.test ./internal/engine
+          cd internal/engine && sudo env CI_NEED_MOUNT=1 /tmp/engine.test -test.count=1 -test.v -test.run 'Mount|Bounds'
       - name: Parity suite with the race detector
         run: PARITY_RACE=1 go test -count=1 ./tests/parity
 

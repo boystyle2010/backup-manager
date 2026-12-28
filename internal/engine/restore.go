@@ -75,33 +75,12 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		if len(remotes) == 0 {
 			return "", userErr(400, "Chưa cấu hình Rclone Remote để tải từ Cloud")
 		}
-		if err := os.MkdirAll(verDir, 0o700); err != nil {
+		dir, done, err := e.fetchForRestore(run, app, ver, st, req.AllowUnverified)
+		defer func() { done() }()
+		if err != nil {
 			return "", err
 		}
-		lastErr, ok := "", false
-		for i, r := range remotes {
-			label := "Cloud"
-			if i > 0 {
-				label = "Cloud phụ"
-			}
-			run.Update(true, "restore", fmt.Sprintf("Đang tải [%s] từ %s...", app, label), "Tải phiên bản "+ver+" về SSD", 25, "running")
-			res, err := e.rcloneTask(run, time.Hour, append([]string{"copy", r + "/apps/" + app + "/" + ver, verDir, "--transfers", "4"}, bwlimit(st)...)...)
-			if err != nil {
-				if isCancel(err) {
-					return "", err
-				}
-				lastErr = err.Error()
-				continue
-			}
-			lastErr = res.Stderr
-			if _, serr := os.Stat(mfPath); res.Code == 0 && serr == nil {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return "", userErr(400, "Không thể tải từ Cloud: %s", strings.TrimSpace(lastErr))
-		}
+		verDir, mfPath = dir, filepath.Join(dir, "manifest.json")
 	}
 	if _, err := os.Stat(mfPath); err != nil {
 		return "", userErr(404, "Không tìm thấy gói backup trên cả SSD và Cloud")
@@ -197,6 +176,16 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 			" vào RESTORE_ROOTS và gắn (mount) nó vào container Backup Manager nếu đúng là của app này",
 			strings.Join(refused, ", "), strings.Join(e.Cfg.RestoreRoots, ", "))
 	}
+	var sources []string
+	for _, m := range mounts {
+		if strings.TrimSpace(m.Source) != "" {
+			sources = append(sources, m.Source)
+		}
+	}
+	foreign, err := e.foreignMounts(ctx, app, sources)
+	if err != nil {
+		return "", err
+	}
 	encrypted := truthy(manifest["encrypted"])
 	if encrypted {
 		if pwd == "" {
@@ -280,13 +269,20 @@ func (e *Engine) Restore(run *Run, req RestoreRequest) (msg string, err error) {
 		if err := run.check(cancelMsg); err != nil {
 			return "", undoSwaps(err, done)
 		}
-		s, err := placeMount(filepath.Join(tmp, m.Arcname), m.Source, keep)
+		s, err := placeMount(filepath.Join(tmp, m.Arcname), m.Source, keep, foreign...)
 		if err != nil {
 			return "", undoSwaps(err, done)
 		}
 		done = append(done, s)
 	}
 	note := missingNote(mounts, missing)
+	var left []string
+	for _, s := range done {
+		left = append(left, s.bounds...)
+	}
+	if left = notOwn(left, sources); len(left) > 0 {
+		note += " Giữ nguyên thư mục được gắn (mount) riêng hoặc của app khác: " + shorten(left) + "."
+	}
 	// The old data is deleted once the container runs with the new data. Until then a failure undoes both.
 	commit := func() {
 		for _, s := range done {
@@ -474,6 +470,9 @@ func (e *Engine) sharedNote(ctx context.Context, app string, done []swap) string
 		shares := false
 		for _, m := range ct.Mounts() {
 			for _, s := range done {
+				if s.inBounds(m.Source) {
+					continue // not touched
+				}
 				shares = shares || m.Source == s.dest || strings.HasPrefix(m.Source, strings.TrimRight(s.dest, "/")+"/")
 			}
 		}
