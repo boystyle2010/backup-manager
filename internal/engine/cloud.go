@@ -186,7 +186,7 @@ func allOr(app string) string {
 	return app
 }
 
-// CloudPullJob downloads ALL or one app from the primary remote to the SSD.
+// CloudPullJob brings the versions of ALL or one app that are missing on the SSD from the Cloud (pull).
 func (e *Engine) CloudPullJob(run *Run, app string) {
 	defer run.Finish()
 	started := time.Now()
@@ -196,40 +196,23 @@ func (e *Engine) CloudPullJob(run *Run, app string) {
 		e.Hist.Add("cloud_pull", "error", fmt.Sprintf("Tải từ Cloud (%s)", allOr(app)), started, err.Error(), "manual", nil, 0)
 		return
 	}
-	remote := st.Remote()
 	label := "Tất cả ứng dụng"
 	if app != "ALL" {
 		label = app
 	}
-	func() {
-		run.Update(true, "cloud_pull", fmt.Sprintf("Đang tải từ Cloud (%s)...", label), "Kéo dữ liệu từ "+remote, 30, "running")
-		src, dst := remote+"/apps", e.appsDir()
-		if app != "ALL" {
-			src, dst = remote+"/apps/"+app, filepath.Join(e.appsDir(), app)
-		}
-		if err := os.MkdirAll(dst, 0o700); err != nil {
-			run.Update(false, "cloud_pull", "Lỗi tải từ Cloud", err.Error(), 100, "error")
-			return
-		}
-		res, err := e.rcloneTask(run, time.Hour, append([]string{"copy", src, dst, "--transfers", "4"}, bwlimit(st)...)...)
-		switch {
-		case err != nil && isCancel(err):
-			run.Update(false, "cloud_pull", "Đã hủy tải từ Cloud", err.Error(), 100, "cancelled")
-		case err != nil:
-			run.Update(false, "cloud_pull", "Lỗi tải từ Cloud", err.Error(), 100, "error")
-		case res.Code != 0:
-			msg := strings.TrimSpace(res.Stderr)
-			if msg == "" {
-				msg = "Không tìm thấy dữ liệu trên Cloud"
-			}
-			run.Update(false, "cloud_pull", "Lỗi tải từ Cloud", msg, 100, "error")
-		default:
-			run.Update(true, "cloud_pull", "Đang cập nhật danh mục...", "Quét các gói vừa tải về...", 85, "running")
-			e.RefreshCloudCache(run.Ctx)
-			e.InvalidateSizes()
-			run.Update(false, "cloud_pull", "Tải từ Cloud hoàn tất!", fmt.Sprintf("Đã tải [%s] về SSD thành công", label), 100, "completed")
-		}
-	}()
+	run.Update(true, "cloud_pull", fmt.Sprintf("Đang tải từ Cloud (%s)...", label), "Đọc danh sách trên Cloud", 20, "running")
+	msg, err := e.pull(run, app, st)
+	e.InvalidateSizes()
+	switch {
+	case err != nil && isCancel(err):
+		run.Update(false, "cloud_pull", "Đã hủy tải từ Cloud", err.Error(), 100, "cancelled")
+	case err != nil:
+		run.Update(false, "cloud_pull", "Lỗi tải từ Cloud", err.Error(), 100, "error")
+	default:
+		run.Update(true, "cloud_pull", "Đang cập nhật danh mục...", "Quét các gói vừa tải về...", 85, "running")
+		e.RefreshCloudCache(run.Ctx)
+		run.Update(false, "cloud_pull", "Tải từ Cloud hoàn tất!", msg, 100, "completed")
+	}
 	s := run.State()
 	status := map[string]string{"completed": "success", "cancelled": "cancelled"}[s.Status]
 	if status == "" {

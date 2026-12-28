@@ -36,7 +36,7 @@ It automatically discovers running and stopped containers, extracts full contain
 - **Encrypted Recovery Key (`CBMKEY2`)**: Export your Rclone configuration, settings and backup-signing keys as one string protected by your own passphrase (scrypt + AES-256-GCM) for instant setup on new servers.
 - **Secure by default**: first-run admin account (scrypt), sessions that end on password change, CSRF protection, login rate limiting, signed backup manifests (tampered Cloud backups are refused), restore paths limited to `RESTORE_ROOTS`, strict security headers, no third-party scripts.
 - **Automated Base Updates**: GitHub Actions bot checks daily at **06:00 AM (America/Denver)** for a newer Go toolchain, Rclone releases and Go module updates, runs the full test suite, updating `CHANGELOG.md`, and publishing fresh Docker images to GHCR.
-- **Smarter retention**: keep N versions, or daily / weekly / monthly (GFS, Time Machine style), with a separate count for the Cloud and per-app overrides.
+- **Smarter retention**: keep N versions, or daily / weekly / monthly (GFS, Time Machine style), with a separate count for the Cloud and per-app overrides. Junk, cut-off versions and damaged manifests are not counted.
 - **Per-app settings**: stop the container during backup (consistent databases), exclude patterns (`cache`, `*.log`), pre/post commands run inside the app's container (e.g. `pg_dumpall`).
 - **Backup verification**: scheduled SHA-256 + signature check, test-extract of the newest snapshot, and a Cloud comparison.
 - **Notifications**: Telegram, ntfy, Discord or any webhook, on errors only or every run, with a test button.
@@ -100,6 +100,8 @@ services:
       - type: bind
         source: /DATA
         target: /DATA
+        bind:
+          propagation: rslave # also see disks that are mounted below /DATA later (see README)
       - type: bind
         source: /var/lib/docker/volumes
         target: /var/lib/docker/volumes
@@ -205,6 +207,15 @@ On the first visit you create the admin account. The app controls Docker through
 | `SELF_CONTAINER_NAME` | Name of this container if you changed it (it is never stopped or backed up by itself) |
 | `BACKUP_ROOT` | Where backups, settings and the account live (default `/DATA/Backups`) |
 | `DOCKER_HOST` | Docker Engine API to use (default `unix:///var/run/docker.sock`) |
+
+**Disks mounted below `/DATA`:** the compose file mounts `/DATA` with `propagation: rslave`, so Backup Manager also sees a disk or
+share that you mount there later, and a backup or restore leaves it alone.
+- **Existing installs (CasaOS, AppManager, Portainer):** a new image does not change your compose file. Add the two `bind:` lines
+  under the `/DATA` volume yourself and apply it, so that the container is recreated. Check it with
+  `docker inspect -f '{{range .Mounts}}{{.Destination}} {{.Propagation}}{{println}}{{end}}' backup-manager` (`/DATA rslave`).
+- **Without `rslave`:** restart Backup Manager after every disk you mount below `/DATA`, before the next backup or restore.
+- **If Docker refuses to start it** (`not a shared or slave mount`): the host does not share its mounts. Remove the two lines
+  and restart the container after mounting a disk, as above.
 
 **Known limits:** what a restore cannot do for you, and what to do after a power loss: [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
 

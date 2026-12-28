@@ -2,7 +2,6 @@ package engine
 
 import (
 	"archive/tar"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -94,26 +93,9 @@ func readProblem(err error) string {
 
 // cloudFileIndex: {"app/ver/file": size} under <remote>/apps, or nil when it cannot be listed.
 func (e *Engine) cloudFileIndex(run *Run, remote string) map[string]int64 {
-	res, err := e.Rclone.Run(run.Ctx, 300*time.Second, "lsjson", "-R", "--files-only", "--no-mimetype", "--no-modtime",
-		remote+"/apps", "--contimeout", "15s", "--timeout", "60s")
-	if err != nil || res.Code != 0 {
+	out, err := e.cloudFiles(run.Ctx, 300*time.Second, remote+"/apps")
+	if err != nil {
 		return nil
-	}
-	var list []map[string]any
-	if json.Unmarshal([]byte(res.Stdout), &list) != nil {
-		return nil
-	}
-	out := map[string]int64{}
-	for _, it := range list {
-		p, ok := it["Path"].(string)
-		if !ok {
-			continue
-		}
-		size := int64(-1)
-		if v, ok := it["Size"].(float64); ok {
-			size = int64(v)
-		}
-		out[p] = size
 	}
 	return out
 }

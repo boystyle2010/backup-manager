@@ -154,7 +154,10 @@ func stringMap(v any) map[string]string {
 }
 
 // Mount is one entry of "Mounts".
-type Mount struct{ Type, Source, Destination string }
+type Mount struct {
+	Type, Source, Destination string
+	ReadOnly                  bool
+}
 
 func (c Container) Mounts() []Mount {
 	var out []Mount
@@ -166,9 +169,33 @@ func (c Container) Mounts() []Mount {
 		if t == "" {
 			t = "bind"
 		}
-		out = append(out, Mount{t, get("Source"), get("Destination")})
+		out = append(out, Mount{t, get("Source"), get("Destination"), m["RW"] == false})
 	}
 	return out
+}
+
+// Summaries returns name, labels and mounts of every container in one request (List inspects each).
+func (c *Client) Summaries(ctx context.Context) ([]Container, error) {
+	var short []struct {
+		Id     string
+		Names  []string
+		Labels map[string]any
+		Mounts []any
+	}
+	if err := c.do(ctx, "GET", "/containers/json", url.Values{"all": {"1"}}, nil, &short); err != nil {
+		return nil, err
+	}
+	out := make([]Container, 0, len(short))
+	for _, s := range short {
+		name := ""
+		for _, n := range s.Names { // links add names like "/other/alias"
+			if strings.Count(n, "/") == 1 {
+				name = n
+			}
+		}
+		out = append(out, Container{"Id": s.Id, "Name": name, "Config": map[string]any{"Labels": s.Labels}, "Mounts": s.Mounts})
+	}
+	return out, nil
 }
 
 // List returns every container (inspect data).

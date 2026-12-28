@@ -45,6 +45,9 @@ func realParent(p string) string {
 	}
 }
 
+// RealParent is p with the symlinks in the folders above it resolved.
+func RealParent(p string) string { return realParent(p) }
+
 func realRoot(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r

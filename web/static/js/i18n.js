@@ -59,6 +59,13 @@
     [/^cảnh báo: container dừng ngay sau khi khởi động \(mã thoát (\d+)\),.+$/i, 'Warning: the container stopped right after its start (exit code $1), maybe the data does not fit the app version. Check its log, and restore another snapshot if needed.'],
     [/^cảnh báo: container vẫn chưa chạy vài giây sau khi khởi động \(trạng thái (.*)\)\..+$/i, 'Warning: the container is still not running a few seconds after its start (state: $1). Check the container.'],
     [/^đang theo dõi container khởi động\.\.\.$/i, 'Watching the container start…'], [/^kiểm tra container còn chạy sau vài giây$/i, 'Checking that it still runs after a few seconds'],
+    [/^không gồm thư mục được gắn \(mount\) riêng hoặc của app khác:\s*(.+)$/i, 'Not included, mounted separately or by another app: $1'],
+    [/^giữ nguyên thư mục được gắn \(mount\) riêng hoặc của app khác:\s*(.+)$/i, 'Left as they are, mounted separately or by another app: $1'],
+    [/^đã tải và kiểm tra (\d+) bản, giữ nguyên (\d+) bản đã có trên ssd$/i, 'Downloaded and checked: $1, already on the SSD: $2'],
+    [/^không đọc được: (.+)$/i, 'Could not be read: $1'], [/^không nhận (\d+) bản: (.+)$/i, 'Refused $1: $2'],
+    [/^không đọc được cloud: (.+)$/i, 'Could not read the Cloud: $1'], [/^không tìm thấy dữ liệu trên cloud$/i, 'Nothing found on the Cloud'],
+    [/^không thể tải từ cloud: (.+)$/i, 'Could not download from the Cloud: $1'], [/^đọc danh sách trên cloud$/i, 'Reading the Cloud listing'],
+    [/^đang tải từ cloud\s*\((\d+\/\d+)\):\s*(.+)$/i, 'Pulling from Cloud ($1): $2'],
     [/^cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay:\s*(.+)$/i, 'Warning: old data was not fully deleted, delete it by hand: $1'],
     [/^cần khởi động lại vì dùng chung dữ liệu vừa khôi phục:\s*(.+)$/i, 'Restart these, they share the restored data: $1'],
     [/^chưa xoá được container cũ (.+), hãy xoá tay\.$/i, 'The old container $1 was not removed, delete it by hand.'],
@@ -140,7 +147,7 @@
     server: function (lang, txt) {
       if (!txt || typeof txt !== 'string' || lang === 'vi') return txt || '';
       var s = txt.trim();
-      var parts = s.split(/ (?=Cảnh báo: |Cần khởi động lại vì |Đã tạo lại mạng còn thiếu |Chưa xoá được container cũ )/); // result + notes
+      var parts = s.split(/\.? (?=Không gồm thư mục |Giữ nguyên thư mục |Không đọc được: |Không nhận \d+ bản: |Cảnh báo: |Cần khởi động lại vì |Đã tạo lại mạng còn thiếu |Chưa xoá được container cũ )/); // result + notes
       if (parts.length > 1) return parts.map(function (p) { return window.CBM_I18N.server(lang, p); }).join('. ').replace(/\.\. /g, '. ');
       for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(s)) return s.replace(RULES[i][0], RULES[i][1]);
       return s;

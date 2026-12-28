@@ -52,6 +52,9 @@ func New(cfg config.Config, st *settings.Store, hist *history.History, dk *docke
 	}
 	e := &Engine{Cfg: cfg, Settings: st, Docker: dk, Rclone: rclone.R{ConfigPath: cfg.RcloneConfig}, Hist: hist,
 		Signer: signer, Tasks: NewTasks()}
+	if err := removeTree(e.stagingDir()); err != nil { // downloads that a crash or power loss cut off
+		logf("[cloud] could not delete %s: %v", e.stagingDir(), err)
+	}
 	e.sizes.m = map[string]sizeEntry{}
 	e.sizes.busy = map[string]bool{}
 	return e, nil

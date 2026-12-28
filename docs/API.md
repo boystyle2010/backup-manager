@@ -196,7 +196,7 @@ generic webhook POST JSON `{event, level, title, message, app, version, …, sou
 | `POST /api/restore` | `{app_name, version_id, source: "ssd"\|"cloud", recreate_container, allow_unverified, allow_missing}` | Every mount is checked before the first one is replaced. A mounted file that the backup left out by name (`.old`, `.db-wal`, …; versions up to 2.0.8) → `needs_confirm`; other missing mounts (sockets, paths gone while packing) are left as they are and named in the result. `recreate_container` renames the old container to `<app>-cbm-old-<hex>` and removes it only after the new one has started; on failure it gets its name back. The new container gets all of `Config` and `HostConfig` and every network with its aliases and fixed IP; a MAC address only when `Config.MacAddress` has it. Missing networks are created with default settings. Anonymous volumes are attached again. The old data is deleted only after the container has started: if that fails, data and container are both put back. With no old container (a new machine) the restored data stays. A started container is watched for 5 s: if it dies, restarts or is still not running, the result says so (nothing is undone). If a mount cannot be replaced, the ones before it get their old data back; the result names other running containers that share a restored path and need a restart |
 | `DELETE /api/backup/{app}/{version}?target=ssd\|cloud\|both` | – | `version` = id or `ALL`. Holds the single task slot until the purge finishes (400 with the usual busy detail if another task holds it). `{status, target}`: `deleted` / `deleted_all` when every requested side is gone (cloud not configured counts as success); `half_deleted` when one of ssd/cloud succeeded and the other failed; `delete_failed` when every requested side failed. Cloud purge is synchronous |
 | `POST /api/cloud/sync-up` | `{app_name: "ALL"\|name}` | push SSD → Cloud |
-| `POST /api/cloud/pull-catalog` | `{app_name}` | refresh the Cloud catalog |
+| `POST /api/cloud/pull-catalog` | `{app_name}` | bring the versions that are missing on the SSD from the Cloud (primary, then mirror), checked before they are stored. Task `status: "error"` when any was refused; the others are kept |
 | `GET /api/task-status` | – | `{active, task_type, title, detail, progress, status, updated_at}` |
 | `POST /api/task/cancel` | – | |
 | `POST /api/report/ack` | – | mark the last report as read |
@@ -211,10 +211,11 @@ Busy → 400.
 BACKUP_ROOT/
   .auth.json  .session_secret  .manifest_keys      (0600)
   settings.json  cloud_index_cache.json  last_run_report.json (0600)
-  apps/<app>/<version>/
+  .cloud-staging/          downloads that are not checked yet (emptied at start)
+  apps/<app>/<version>/    <version> = YYYYmmdd_HHMMSS, the second it was made in, or the next free one
     manifest.json          {app_name, version_id, timestamp_str, image, archive_file, encrypted,
                             sha256, spec_sha256, size_mb, mounts_map[{arcname, source, destination}],
-                            synced_cloud, sig}
+                            skipped_mounts[path] (only when there are any), synced_cloud, sig}
     container_spec.json    docker inspect of the container (0600); encrypted backups: container_spec.json.enc instead
     .incomplete            only while the version is being made
     appdata.tar.gz[.enc]   one top-level dir per mount: mount_0, mount_1, ...
@@ -230,6 +231,20 @@ BACKUP_ROOT/
   unfinished folders that have `.incomplete`, and those without it when they hold only this app's files, are a day old and a newer
   complete version exists. Only complete versions are uploaded, and of those only `manifest.json`, the
   `archive_file` and the spec (`.enc` for an encrypted backup).
+- Retention counts a version by these signs: a version id as name, a manifest of the right shape whose signature
+  verifies (or that has none, from an old release), and an archive that is there and not empty. It does not read
+  the archive: damage inside it is found by the verification, not here. Anything else is neither
+  counted nor deleted, apart from folders without a manifest that are older than every kept version. Unsigned versions never
+  push a signed one out. If the primary remote cannot be read, no remote is purged and only the versions on the SSD count
+  there; an unreadable mirror is left alone.
+- Backup and restore stop at every mount point inside a mount, and at sub-folders that another container mounts for writing
+  and that are backed up with it. These are not packed (`skipped_mounts`, and named in the result), and a restore leaves them
+  in place, also when an older archive holds a copy. Mounts made on the host after the Backup Manager container started are
+  only seen when `/DATA` is mounted with `rslave` propagation, as in `docker-compose.yml`.
+- Whatever comes from the Cloud (pull, or restore with `source: "cloud"`) lands in `.cloud-staging` first: manifest and signature,
+  then size (`max_app_size_gb`, `min_free_ssd_gb`), then the archive with its SHA-256 and the spec. Only a version that passed is
+  moved to `apps/`, in one rename. A copy that fails is tried from the mirror. A good version on the SSD is never replaced; a
+  damaged one only by a signed copy.
 - `spec_sha256` is the hash of `container_spec.json.enc` (encrypted, since 2.0.5) or of the plaintext spec (all others). For
   an encrypted backup made before 2.0.5 the Cloud push adds an `.enc` whose **decrypted** content has the signed hash. It is
   only made when the current password opens that archive and the spec inside it is identical, so one backup never needs

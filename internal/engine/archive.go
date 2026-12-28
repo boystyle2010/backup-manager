@@ -128,7 +128,8 @@ func (a *archiveWriter) abort() { a.f.Close() }
 type tarSource struct {
 	tw       *tar.Writer
 	excludes []string
-	skipDir  string // BACKUP_ROOT: never archived
+	skipDir  string          // BACKUP_ROOT: never archived
+	at       map[string]bool // bounds of the mount being walked: only an empty folder is written
 	onEntry  func(size int64) error
 	check    func() error // cancelled? also asked while a large file is copied
 }
@@ -276,10 +277,16 @@ func (t *tarSource) walk(root, rel, arc string) error {
 				}
 				continue
 			}
+			if t.at[r] {
+				if err := t.add(full, arc+"/"+r); err != nil {
+					return err
+				}
+				continue
+			}
 			subdirs = append(subdirs, r)
 			continue
 		}
-		if isIgnoredFile(name) || PathExcluded(r, t.excludes) {
+		if t.at[r] || isIgnoredFile(name) || PathExcluded(r, t.excludes) {
 			continue
 		}
 		if err := t.add(full, arc+"/"+r); err != nil {
