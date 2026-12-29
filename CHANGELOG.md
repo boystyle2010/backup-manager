@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.1.2
+_Released: 2026-12-28_
+
+### 📦 Component & Version Matrix
+- **Docker Image Release:** Bumped from `v2.1.1` ➡️ **`v2.1.2`**
+- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
+- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
+- **Rclone Engine:** `v1.76.1`
+- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
+
+### 🔐 Package Integrity (GHCR Multi-Arch)
+- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.1.2` (`sha256:ea7634a427b644c395f2a59091762e88b1396787a0abc25ba70385e357d4c0eb`)
+- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
+
+### 🚀 What's Changed
+- **Update:** fix: never lose a real version or live data
+- Retention: only valid, signed versions with an archive are counted. Junk, damaged manifests and cached ghosts no longer push real ones out, and nothing is purged when the primary remote cannot be read.
+- Version ids: every backup gets a folder of its own; two backups in the same second no longer share or delete one.
+- Backup and restore: disks mounted inside an app folder and folders of other apps are neither packed nor touched.
+- Cloud pull and restore from the Cloud: checked in a staging folder first (signature, size, SHA-256), the mirror is tried when the primary fails, and a good local version is never overwritten.
+- Version names that are not a date and time are neither uploaded nor taken from the Cloud.
+- Compose: /DATA is now mounted with rslave so disks mounted later are seen. Existing installs have to add this themselves, see the README.
+
+---
+
 ## 2.1.1
 _Released: 2026-12-24_
 
@@ -75,24 +100,3 @@ _Released: 2026-12-24_
 
 ### 🚀 What's Changed
 - fix: undo a failed restore, keep anonymous volumes, tighten folders
-
----
-
-## 2.0.9
-_Released: 2026-12-24_
-
-### 📦 Component & Version Matrix
-- **Docker Image Release:** Bumped from `v2.0.8` ➡️ **`v2.0.9`**
-- **Supported Architectures:** `linux/amd64` & `linux/arm64` *(Multi-Arch GHCR Manifest)*
-- **Go Toolchain:** `go 1.27.5` *(static binary on `gcr.io/distroless/static-debian13`)*
-- **Rclone Engine:** `v1.76.1`
-- **Go Modules:** `github.com/klauspost/compress v1.21.0` • `github.com/robfig/cron/v3 v3.0.1` • `golang.org/x/crypto v0.62.0`
-
-### 🔐 Package Integrity (GHCR Multi-Arch)
-- **Image Tag:** `ghcr.io/boystyle2010/backup-manager:v2.0.9` (`sha256:e8787f0821694342bf363814bc9a0358cd451a1c52e3cd80c1788a9b4ab369ee`)
-- **Latest Tag:** `ghcr.io/boystyle2010/backup-manager:latest`
-
-### 🚀 What's Changed
-- docs: proxy header, Cloud cleanup of plaintext specs, backup layout
-- fix: trust one configured proxy header and never block a proxy for good
-- fix: keep every backup restorable and restores reversible
