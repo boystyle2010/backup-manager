@@ -85,8 +85,8 @@ func (e *Engine) SyncToCloud(run *Run, app, ver string, progress bool) (bool, st
 		}
 	}
 	plan := e.planSync(app, ver, st.Str("encryption_password"))
-	if len(plan.synced) == 0 && len(plan.skipped) > 0 {
-		msg := "Không có bản sao lưu hoàn tất nào để đẩy lên Cloud. " + plan.warning()
+	if len(plan.synced) == 0 && len(plan.skipped)+len(plan.badName) > 0 {
+		msg := "Không có bản sao lưu nào đẩy được lên Cloud. " + plan.warning()
 		upd(false, "Không có dữ liệu", msg, 100, "error")
 		return false, msg
 	}

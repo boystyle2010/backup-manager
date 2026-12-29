@@ -229,7 +229,7 @@ BACKUP_ROOT/
 - `apps/` is 0700 (tightened at start). `BACKUP_ROOT` and the rclone folder are created 0700; existing ones keep their mode.
 - `manifest.json` is written last and atomically: a folder without it is unfinished. The next backup of that app removes
   unfinished folders that have `.incomplete`, and those without it when they hold only this app's files, are a day old and a newer
-  complete version exists. Only complete versions are uploaded, and of those only `manifest.json`, the
+  complete version exists. Only complete versions named with a real `YYYYmmdd_HHMMSS` date and time are uploaded (the result names the others), and of those only `manifest.json`, the
   `archive_file` and the spec (`.enc` for an encrypted backup).
 - Retention counts a version by these signs: a version id as name, a manifest of the right shape whose signature
   verifies (or that has none, from an old release), and an archive that is there and not empty. It does not read
@@ -241,7 +241,8 @@ BACKUP_ROOT/
   and that are backed up with it. These are not packed (`skipped_mounts`, and named in the result), and a restore leaves them
   in place, also when an older archive holds a copy. Mounts made on the host after the Backup Manager container started are
   only seen when `/DATA` is mounted with `rslave` propagation, as in `docker-compose.yml`.
-- Whatever comes from the Cloud (pull, or restore with `source: "cloud"`) lands in `.cloud-staging` first: manifest and signature,
+- Whatever comes from the Cloud (pull, or restore with `source: "cloud"`) lands in `.cloud-staging` first. A version whose
+  name is not a real `YYYYmmdd_HHMMSS` date and time is refused before any download, signed or not. Then: manifest and signature,
   then size (`max_app_size_gb`, `min_free_ssd_gb`), then the archive with its SHA-256 and the spec. Only a version that passed is
   moved to `apps/`, in one rename. A copy that fails is tried from the mirror. A good version on the SSD is never replaced; a
   damaged one only by a signed copy.

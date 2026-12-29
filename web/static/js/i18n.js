@@ -64,6 +64,7 @@
     [/^đã tải và kiểm tra (\d+) bản, giữ nguyên (\d+) bản đã có trên ssd$/i, 'Downloaded and checked: $1, already on the SSD: $2'],
     [/^không đọc được: (.+)$/i, 'Could not be read: $1'], [/^không nhận (\d+) bản: (.+)$/i, 'Refused $1: $2'],
     [/^không đọc được cloud: (.+)$/i, 'Could not read the Cloud: $1'], [/^không tìm thấy dữ liệu trên cloud$/i, 'Nothing found on the Cloud'],
+    [/^không thể tải từ cloud: tên phiên bản không đúng dạng ngày giờ \(.+\)$/i, 'Not downloaded from the Cloud: the version name is not a date and time (YYYYMMDD_HHMMSS)'],
     [/^không thể tải từ cloud: (.+)$/i, 'Could not download from the Cloud: $1'], [/^đọc danh sách trên cloud$/i, 'Reading the Cloud listing'],
     [/^đang tải từ cloud\s*\((\d+\/\d+)\):\s*(.+)$/i, 'Pulling from Cloud ($1): $2'],
     [/^cảnh báo: chưa xoá hết dữ liệu cũ, hãy xoá tay:\s*(.+)$/i, 'Warning: old data was not fully deleted, delete it by hand: $1'],
@@ -72,7 +73,9 @@
     [/^đã tạo lại mạng còn thiếu với cấu hình mặc định \(.+\):\s*(.+)$/i, 'Missing networks were made anew with default settings (no custom subnet or fixed IP): $1'],
     [/^dữ liệu đã khôi phục xong nhưng chưa tạo được container:\s*(.+)$/i, 'The data was restored, but the container could not be created: $1'],
     [/^không tạo lại được container, đã giữ container cũ:\s*(.+)$/i, 'Could not recreate the container, the old one was kept: $1'],
-    [/^đã đồng bộ\s*\[(.+)\]\s*lên\s+(.+?)\. Không đẩy bản chưa hoàn tất: (.+?)\.$/i, 'Synced [$1] to $2. Unfinished versions not uploaded: $3'],
+    [/^không đẩy bản chưa hoàn tất: (.+?)\.?$/i, 'Unfinished versions not uploaded: $1'],
+    [/^không đẩy bản có tên không đúng dạng ngày giờ \(.+?\): (.+?)\.?$/i, 'Not uploaded, the version name is not a date and time (YYYYMMDD_HHMMSS): $1'],
+    [/^không có bản sao lưu nào đẩy được lên cloud\.?$/i, 'No backup could be uploaded to the Cloud'],
     [/^chưa đồng bộ$/i, 'Never synced'], [/^chưa có$/i, 'None'],
     [/sao lưu tự động theo lịch( trình)?\s*\(auto cron\)/i, 'Scheduled backup (cron)'],
     [/^sao lưu thủ công \(nhóm mục đã chọn\)$/i, 'Manual backup (selected apps)'],
@@ -147,7 +150,7 @@
     server: function (lang, txt) {
       if (!txt || typeof txt !== 'string' || lang === 'vi') return txt || '';
       var s = txt.trim();
-      var parts = s.split(/\.? (?=Không gồm thư mục |Giữ nguyên thư mục |Không đọc được: |Không nhận \d+ bản: |Cảnh báo: |Cần khởi động lại vì |Đã tạo lại mạng còn thiếu |Chưa xoá được container cũ )/); // result + notes
+      var parts = s.split(/\.? (?=Không gồm thư mục |Giữ nguyên thư mục |Không đọc được: |Không nhận \d+ bản: |Không đẩy bản |Cảnh báo: |Cần khởi động lại vì |Đã tạo lại mạng còn thiếu |Chưa xoá được container cũ )/); // result + notes
       if (parts.length > 1) return parts.map(function (p) { return window.CBM_I18N.server(lang, p); }).join('. ').replace(/\.\. /g, '. ');
       for (var i = 0; i < RULES.length; i++) if (RULES[i][0].test(s)) return s.replace(RULES[i][0], RULES[i][1]);
       return s;

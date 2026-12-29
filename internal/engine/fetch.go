@@ -66,6 +66,9 @@ func rcloneError(res rclone.Result, def string) error {
 	return errors.New(def)
 }
 
+// errVersionName: retention never expires a version with another name, so none is taken from the Cloud.
+var errVersionName = errors.New("tên phiên bản không đúng dạng ngày giờ (YYYYMMDD_HHMMSS)")
+
 // copyOf is one version on one remote.
 type copyOf struct {
 	path, label string
@@ -83,6 +86,9 @@ func remoteLabel(i int) string {
 // whose copy is damaged, does not hide a good one on the next. Returns the staging folder (the caller
 // removes or installs it). A copy without signature is only taken with unsigned, and after the others.
 func (e *Engine) fetch(run *Run, app, ver string, copies []copyOf, st settings.S, unsigned bool) (string, map[string]any, error) {
+	if !isVersionID(ver) {
+		return "", nil, errVersionName
+	}
 	var last error
 	var bare []copyOf
 	try := func(c copyOf, unsigned bool) (string, map[string]any, error) {
@@ -263,6 +269,9 @@ func (e *Engine) install(stage, app, ver string, m map[string]any) (bool, error)
 // the SSD, or the staging folder when a version there must stay as it is.
 func (e *Engine) fetchForRestore(run *Run, app, ver string, st settings.S, unsigned bool) (dir string, done func(), err error) {
 	done = func() {}
+	if !isVersionID(ver) { // before anything is asked from the Cloud
+		return "", done, userErr(400, "Không thể tải từ Cloud: %v", errVersionName)
+	}
 	var copies []copyOf
 	var last error
 	for i, r := range st.Remotes() {

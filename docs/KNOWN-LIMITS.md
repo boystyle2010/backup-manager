@@ -16,6 +16,7 @@ are below, in Vietnamese, in the words of the maintainer.
 | A container without the app's compose project that writes into the app's folder | Nobody else backs that folder up, so it is packed and restored with the app |
 | Damaged archives | Retention counts them, and a pull keeps a local archive of the same size as on the Cloud. Both only read the manifest; the scheduled verification reads the archive |
 | A version folder without a manifest | Taken for a cut-off backup: retention deletes it once it is older than every version it keeps |
+| A version whose name is not a date and time (`YYYYMMDD_HHMMSS`) | Neither uploaded (the push names it) nor taken from the Cloud. If one is there from before, every pull ends with an error that names it until it is deleted there. Retention never deletes one; one that is on the SSD already can still be restored |
 
 ## After a power loss during a restore
 
