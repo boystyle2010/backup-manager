@@ -104,10 +104,11 @@ type syncPlan struct {
 	filters []string // rclone --exclude arguments, anchored to the source folder
 	synced  [][2]string
 	skipped []string // app/version folders that are not complete
+	badName []string // complete, but a pull would refuse the name (isVersionID)
 	noSpec  []string // encrypted versions uploaded without a spec file (another password)
 }
 
-// planSync decides per version which files are uploaded: only complete versions, and of those only the
+// planSync decides per version which files are uploaded: only complete versions whose name a pull accepts, and of those only the
 // manifest, the archive it names and the spec. Everything else (a cut-off version, a plaintext archive
 // or spec beside an encrypted one) stays on the SSD.
 func (e *Engine) planSync(app, ver, password string) syncPlan {
@@ -122,9 +123,14 @@ func (e *Engine) planSync(app, ver, password string) syncPlan {
 	version := func(app, ver, prefix string) {
 		d := e.verDir(app, ver)
 		m, err := e.completeVersion(app, ver)
-		if err != nil {
-			logf("[cloud] %s/%s is not a complete backup, not uploaded: %v", app, ver, err)
-			p.skipped = append(p.skipped, app+"/"+ver)
+		if err != nil || !isVersionID(ver) {
+			if err != nil {
+				logf("[cloud] %s/%s is not a complete backup, not uploaded: %v", app, ver, err)
+				p.skipped = append(p.skipped, app+"/"+ver)
+			} else {
+				logf("[cloud] %s/%s not uploaded: the name is not a date and time", app, ver)
+				p.badName = append(p.badName, app+"/"+ver)
+			}
 			if prefix != "" {
 				exclude(strings.TrimSuffix(prefix, "/"), true)
 			}
@@ -201,6 +207,9 @@ func (p syncPlan) warning() string {
 	var out []string
 	if len(p.skipped) > 0 {
 		out = append(out, "Không đẩy bản chưa hoàn tất: "+list(p.skipped)+".")
+	}
+	if len(p.badName) > 0 {
+		out = append(out, "Không đẩy bản có tên không đúng dạng ngày giờ (YYYYMMDD_HHMMSS): "+list(p.badName)+".")
 	}
 	if len(p.noSpec) > 0 {
 		out = append(out, "Bản mã hoá cũ dùng mật khẩu khác nên chưa có container_spec trên Cloud (khôi phục cần mật khẩu lúc sao lưu): "+list(p.noSpec)+".")

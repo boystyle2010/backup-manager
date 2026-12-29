@@ -229,7 +229,7 @@ BACKUP_ROOT/
 - `apps/` is 0700 (tightened at start). `BACKUP_ROOT` and the rclone folder are created 0700; existing ones keep their mode.
 - `manifest.json` is written last and atomically: a folder without it is unfinished. The next backup of that app removes
   unfinished folders that have `.incomplete`, and those without it when they hold only this app's files, are a day old and a newer
-  complete version exists. Only complete versions are uploaded, and of those only `manifest.json`, the
+  complete version exists. Only complete versions named with a real `YYYYmmdd_HHMMSS` date and time are uploaded (the result names the others), and of those only `manifest.json`, the
   `archive_file` and the spec (`.enc` for an encrypted backup).
 - Retention counts a version by these signs: a version id as name, a manifest of the right shape whose signature
   verifies (or that has none, from an old release), and an archive that is there and not empty. It does not read

@@ -70,3 +70,48 @@ func TestOddVersionNameOnTheSSD(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Pushing one would make every later pull fail, and deleting it on the Cloud would only help until the next push.
+func TestPushLeavesOddVersionNames(t *testing.T) {
+	x := newFlow(t, "a")
+	primary, mirror := x.cloud()
+	x.put("a/x", "saved")
+	x.set("retention_count", 9)
+	x.version("zzz")
+	push := func(app, ver string) (bool, string) {
+		r := x.Tasks.Claim("cloud_sync", "t", "", 1)
+		defer r.Finish()
+		return x.SyncToCloud(r, app, ver, true)
+	}
+	for _, c := range [][2]string{{"ALL", ""}, {"app", ""}, {"app", "zzz"}} { // nothing else to push
+		if ok, msg := push(c[0], c[1]); ok || !strings.Contains(msg, "app/zzz") || strings.Contains(msg, "chưa hoàn tất") {
+			t.Errorf("only zzz, %v: %v %s", c, ok, msg)
+		}
+	}
+	x.version("20260230_030000")
+	x.version(v1)
+	os.MkdirAll(x.verDir("app", "20260102_030000"), 0o700) // cut off: a warning of its own
+	for _, app := range []string{"ALL", "app"} {
+		ok, msg := push(app, "")
+		if !ok || !strings.Contains(msg, "ngày giờ (YYYYMMDD_HHMMSS): app/20260230_030000, app/zzz.") ||
+			!strings.Contains(msg, "chưa hoàn tất: app/20260102_030000.") {
+			t.Errorf("%s: %v %s", app, ok, msg)
+		}
+	}
+	for _, c := range []string{primary, mirror} {
+		if got := names(filepath.Join(c, "apps/app")); got != v1 {
+			t.Errorf("on the Cloud: %s", got)
+		}
+	}
+	for k := range x.loadCloudCache() {
+		if k != "app/"+v1 {
+			t.Errorf("in the Cloud catalog: %s", k)
+		}
+	}
+	if s := x.pull("app"); s.Status != "completed" {
+		t.Errorf("pull after the push: %+v", s)
+	}
+	if got := x.ssd(); got != v1+" 20260102_030000 20260230_030000 zzz" {
+		t.Errorf("on the SSD: %s", got)
+	}
+}
